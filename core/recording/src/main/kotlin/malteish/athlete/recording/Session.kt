@@ -1,0 +1,124 @@
+package malteish.athlete.recording
+
+/**
+ * Persisted state of the one active recorder (spec 5.2: running, paused, interrupted, finished).
+ * The stored names are part of the database contract; do not rename.
+ */
+enum class SessionState {
+    RECORDING,
+    PAUSED,
+
+    /** The process ended while the session was recording or paused; waits for the user to continue or finish. */
+    INTERRUPTED,
+    FINISHED,
+}
+
+enum class SessionCommand {
+    PAUSE,
+    RESUME,
+    STOP,
+
+    /** Detected on the next start: the process that owned the session is gone. */
+    PROCESS_LOST,
+
+    /** The user continues an interrupted session. */
+    CONTINUE,
+}
+
+object SessionStateMachine {
+    /** The state after [command], or null when the command is not allowed in [state]. */
+    fun next(state: SessionState, command: SessionCommand): SessionState? = when (state) {
+        SessionState.RECORDING -> when (command) {
+            SessionCommand.PAUSE -> SessionState.PAUSED
+            SessionCommand.STOP -> SessionState.FINISHED
+            SessionCommand.PROCESS_LOST -> SessionState.INTERRUPTED
+            else -> null
+        }
+        SessionState.PAUSED -> when (command) {
+            SessionCommand.RESUME -> SessionState.RECORDING
+            SessionCommand.STOP -> SessionState.FINISHED
+            SessionCommand.PROCESS_LOST -> SessionState.INTERRUPTED
+            else -> null
+        }
+        SessionState.INTERRUPTED -> when (command) {
+            SessionCommand.CONTINUE -> SessionState.RECORDING
+            SessionCommand.STOP -> SessionState.FINISHED
+            else -> null
+        }
+        SessionState.FINISHED -> null
+    }
+
+    /** States in which a session belongs to a live recorder; such a session found without one is orphaned. */
+    fun isLive(state: SessionState): Boolean = state == SessionState.RECORDING || state == SessionState.PAUSED
+}
+
+/**
+ * Kinds of session events. Stored by name; do not rename.
+ * START, RESUME and CONTINUE open an active interval; PAUSE, STOP and INTERRUPTED close it.
+ */
+enum class EventType {
+    START,
+    PAUSE,
+    RESUME,
+    STOP,
+
+    /** Written when an orphaned session is found; its time is the last persisted time, so the gap is not counted. */
+    INTERRUPTED,
+    CONTINUE,
+
+    /** Relates monotonic time to wall time; written at every start and continuation (spec 5.3). */
+    CLOCK_ANCHOR,
+    SENSOR_STREAMING,
+    SENSOR_LOST,
+    GPS_FIX,
+    GPS_LOST,
+
+    /** Saving exceeded the 5-second deadline or failed. */
+    PERSIST_LATE,
+    PERSIST_RECOVERED,
+}
+
+data class TimedEvent(val type: EventType, val utcMs: Long)
+
+data class Interval(val startMs: Long, val endMs: Long) {
+    val lengthMs: Long get() = endMs - startMs
+    operator fun contains(t: Long): Boolean = t in startMs..<endMs
+}
+
+/**
+ * Intervals in which the session was actively recording, from its events in order.
+ * An interval still open at the end is closed at [openEndMs] (now, for a running session) or dropped when null.
+ * Negative intervals (clock anomalies across restarts) are dropped instead of being counted.
+ */
+fun activeIntervals(events: List<TimedEvent>, openEndMs: Long? = null): List<Interval> {
+    val result = mutableListOf<Interval>()
+    var openStart: Long? = null
+    for (event in events) {
+        when (event.type) {
+            EventType.START, EventType.RESUME, EventType.CONTINUE -> if (openStart == null) openStart = event.utcMs
+            EventType.PAUSE, EventType.STOP, EventType.INTERRUPTED -> {
+                openStart?.let { if (event.utcMs > it) result += Interval(it, event.utcMs) }
+                openStart = null
+            }
+            else -> Unit
+        }
+    }
+    if (openStart != null && openEndMs != null && openEndMs > openStart) result += Interval(openStart, openEndMs)
+    return result
+}
+
+fun List<Interval>.totalMs(): Long = sumOf { it.lengthMs }
+
+fun List<Interval>.covers(t: Long): Boolean = any { t in it }
+
+/**
+ * Wall time derived from a monotonic clock, anchored once. A jump of the system clock after the anchor
+ * does not change derived times, so intervals within one anchor are never negative (spec 5.3).
+ */
+class MonotonicClock(private val anchorUtcMs: Long, private val anchorElapsedNanos: Long, private val elapsedNanos: () -> Long) {
+    fun nowElapsedNanos(): Long = elapsedNanos()
+    fun nowUtcMs(): Long = toUtcMs(elapsedNanos())
+    fun toUtcMs(elapsedNanos: Long): Long = anchorUtcMs + Math.floorDiv(elapsedNanos - anchorElapsedNanos, 1_000_000L)
+
+    val anchor: Pair<Long, Long> get() = anchorUtcMs to anchorElapsedNanos
+}
