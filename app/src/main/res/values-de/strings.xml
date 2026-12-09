@@ -1,4 +1,217 @@
 <resources>
+    <!-- Navigation -->
+    <string name="tab_today">Heute</string>
+    <string name="tab_training">Training</string>
+    <string name="tab_insights">Auswertung</string>
+    <string name="tab_plan">Plan</string>
+    <string name="title_profile">Profil</string>
+    <string name="title_live">Live</string>
+    <string name="title_session">Einheit</string>
+    <string name="title_sensor">Sensoren</string>
+    <string name="title_about">Über diese App</string>
+
+    <!-- Actions -->
+    <string name="action_back">Zurück</string>
+    <string name="action_open">Öffnen</string>
+    <string name="action_open_live">Live-Anzeige öffnen</string>
+    <string name="action_start">Start</string>
+    <string name="action_start_without_gps">Ohne GPS aufzeichnen</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Fortsetzen</string>
+    <string name="action_stop">Beenden</string>
+    <string name="action_stop_confirm">Beenden und speichern</string>
+    <string name="action_keep_recording">Weiter aufzeichnen</string>
+    <string name="action_continue">Fortsetzen</string>
+    <string name="action_finish">Abschließen</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_delete">Einheit löschen</string>
+    <string name="action_delete_confirm">Endgültig löschen</string>
+    <string name="action_app_settings">App-Einstellungen öffnen</string>
+    <string name="action_location_settings">Standorteinstellungen öffnen</string>
+    <string name="action_manage_sensor">Brustgurt verwalten</string>
+    <string name="action_enable_bluetooth">Bluetooth einschalten</string>
+    <string name="action_grant">Zugriff erlauben</string>
+    <string name="action_search">Suchen</string>
+    <string name="action_forget_sensor">Diesen Gurt vergessen</string>
+    <string name="action_open_map">In Karten-App öffnen</string>
+    <string name="action_share_gpx">GPX teilen</string>
+    <string name="action_save_gpx">GPX speichern…</string>
+
+    <!-- Sports and environment -->
+    <string name="sport_running">Laufen</string>
+    <string name="sport_walking">Gehen/Wandern</string>
+    <string name="sport_cycling">Radfahren</string>
+    <string name="sport_other">Freies Cardio</string>
+    <string name="env_outdoor">draußen</string>
+    <string name="env_indoor">drinnen</string>
+    <string name="env_outdoor_gps">Draußen (GPS)</string>
+    <string name="env_indoor_no_gps">Drinnen (ohne GPS)</string>
+
+    <!-- Today -->
+    <string name="today_running">Laufende Einheit</string>
+    <string name="today_start_endurance">Ausdauereinheit starten</string>
+    <string name="today_more_interrupted">%1$d weitere unterbrochene Einheiten stehen unter Auswertung.</string>
+    <string name="today_last_session">Letzte Einheit</string>
+    <string name="today_no_session">Noch keine Einheit aufgezeichnet.</string>
+    <string name="today_week">Diese Woche</string>
+    <string name="today_week_not_yet">Wochenplan, Soll-Ist, Wochenumfänge und Ziele kommen mit den Plänen (Etappe 3).</string>
+    <string name="interrupted_title">Aufzeichnung unterbrochen</string>
+    <string name="interrupted_text">%1$s vom %2$s wurde unerwartet beendet. Zuletzt gesichert: %3$s. Alles bis dahin bleibt erhalten; die Zeit danach ist eine Lücke.</string>
+    <string name="interrupted_hint">Fortsetzen zeichnet nach der Lücke in derselben Einheit weiter. Abschließen beendet sie zum zuletzt gesicherten Zeitpunkt.</string>
+    <string name="state_interrupted">Unterbrochen – unter „Heute“ fortsetzen oder abschließen.</string>
+    <string name="state_live">Wird aufgezeichnet</string>
+
+    <!-- Training -->
+    <string name="training_endurance">Ausdauer</string>
+    <string name="training_strength">Kraft und Benchmarks</string>
+    <string name="training_strength_not_yet">Das Kraftprotokoll kommt in Etappe 2, Benchmarks mit den Plänen in Etappe 3.</string>
+    <string name="training_already_running">Es läuft bereits eine Aufzeichnung.</string>
+    <string name="gps_permission_on_start">Die Standortfreigabe wird beim Drücken auf Start abgefragt.</string>
+    <string name="gps_disabled">Der Standort ist auf dem Telefon ausgeschaltet. Die Einheit kann starten, aber ohne Strecke, bis er eingeschaltet ist.</string>
+    <string name="gps_ready_hint">GPS wird direkt genutzt, ohne Google-Dienste. Der erste Fix kann im Freien eine Minute dauern.</string>
+    <string name="location_denied_title">Keine Standortfreigabe</string>
+    <string name="location_denied_text">Ohne Standortfreigabe lassen sich Strecke, Distanz und Tempo nicht aufzeichnen. Du kannst ohne GPS aufzeichnen (Zeit und Herzfrequenz) oder die Freigabe in den App-Einstellungen erteilen.</string>
+    <string name="start_error">Die Aufzeichnung konnte nicht starten: %1$s</string>
+
+    <!-- Live -->
+    <string name="live_recording">Aufzeichnung</string>
+    <string name="live_paused">Pausiert</string>
+    <string name="live_starting">Aufzeichnung startet…</string>
+    <string name="live_saving">Wird gespeichert…</string>
+    <string name="live_none">Es läuft keine Aufzeichnung.</string>
+    <string name="live_time">Bewegungszeit</string>
+    <string name="live_elapsed">Seit Beginn: %1$s</string>
+    <string name="live_hr">Herzfrequenz (S/min)</string>
+    <string name="live_distance">Distanz (km)</string>
+    <string name="live_pace">Tempo (min/km)</string>
+    <string name="live_avg_pace">Durchschnittstempo: %1$s min/km</string>
+    <string name="gps_state_no_permission">GPS: keine Standortfreigabe – Aufzeichnung ohne Strecke</string>
+    <string name="gps_state_disabled">GPS: Standort ausgeschaltet</string>
+    <string name="gps_state_waiting">GPS: warte auf ersten Fix</string>
+    <string name="gps_state_ok">GPS: Fix, Genauigkeit ±%1$s m</string>
+    <string name="gps_state_stale">GPS: seit %1$s s kein Fix</string>
+    <string name="persist_late">Aufzeichnung unterbrochen: Speichern hängt hinterher. Zuletzt gesichert %1$s.</string>
+    <string name="stop_title">Einheit beenden?</string>
+    <string name="stop_text">Die Einheit wird gespeichert und die Aufzeichnung endet.</string>
+
+    <!-- Sensor states -->
+    <string name="sensor_not_set_up">Kein Brustgurt eingerichtet</string>
+    <string name="sensor_no_permission">Gurt: kein Bluetooth-Zugriff</string>
+    <string name="sensor_bt_off">Gurt: Bluetooth ist aus</string>
+    <string name="sensor_idle">%1$s: nicht verbunden</string>
+    <string name="sensor_connecting">%1$s: verbinde…</string>
+    <string name="sensor_connected">%1$s: verbunden, Datenströme starten</string>
+    <string name="sensor_streaming">%1$s: empfange Daten</string>
+    <string name="sensor_reconnecting">%1$s: Verbindung verloren, verbinde neu…</string>
+    <string name="sensor_battery">Akku %1$d %%</string>
+    <string name="sensor_explain_not_set_up">Suche unten nach deinem Gurt. Einheiten lassen sich auch ohne Gurt aufzeichnen.</string>
+    <string name="sensor_explain_no_permission">Die App braucht die Berechtigung „Geräte in der Nähe“, um den Gurt zu finden und zu verbinden.</string>
+    <string name="sensor_explain_bt_off">Bluetooth ist aus. Schalte es ein, um den Gurt zu verbinden.</string>
+    <string name="sensor_explain_idle">Der Gurt wird nur verbunden, solange die App offen ist oder eine Einheit aufzeichnet.</string>
+    <string name="sensor_explain_connecting">Gurt wird gesucht und verbunden. Mit angefeuchteten Elektroden anlegen, damit er aufwacht.</string>
+    <string name="sensor_explain_connected">Verbunden; Herzfrequenz kommt noch nicht an.</string>
+    <string name="sensor_explain_streaming">Herzfrequenz kommt an. Während einer Aufzeichnung werden zusätzlich EKG und Beschleunigung aufgezeichnet.</string>
+    <string name="sensor_explain_reconnecting">Die Verbindung ist abgerissen. Die App versucht es weiter; solange hat die Aufzeichnung eine Lücke und zeigt „––“.</string>
+    <string name="sensor_current">Aktueller Gurt</string>
+    <string name="sensor_id">Geräte-ID</string>
+    <string name="sensor_firmware">Firmware</string>
+    <string name="sensor_last_disconnect">Letzte Trennung</string>
+    <string name="sensor_recovery">Empfehlung der Sensorbibliothek: %1$s</string>
+    <string name="sensor_pairing_hint">Die Kopplung scheint defekt. Entferne den Gurt in den Bluetooth-Einstellungen des Telefons, suche ihn dann hier erneut und wähle ihn aus.</string>
+    <string name="sensor_search">Gurt finden</string>
+    <string name="sensor_search_hint">Gurt anlegen (Elektroden anfeuchten), damit er sich einschaltet, dann suchen. Zum Verwenden den Gurt antippen.</string>
+    <string name="sensor_searching">Suche läuft…</string>
+    <string name="sensor_none_found">Noch kein Gurt gefunden.</string>
+    <string name="sensor_found_line">ID %1$s · Signal %2$d dBm</string>
+    <string name="sensor_permission_denied">Ohne die Berechtigung „Geräte in der Nähe“ lässt sich der Gurt nicht finden.</string>
+    <string name="sensor_log">Letzte Verbindungsereignisse</string>
+
+    <!-- Insights and detail -->
+    <string name="insights_timeline">Alle Einheiten</string>
+    <string name="insights_empty">Noch keine Einheiten.</string>
+    <string name="insights_more">Weitere Ansichten</string>
+    <string name="insights_more_not_yet">Kraftverlauf, Benchmarks, Körpermaße und Wochenumfänge folgen in späteren Etappen.</string>
+    <string name="detail_missing">Diese Einheit gibt es nicht mehr.</string>
+    <string name="detail_live">Diese Einheit wird noch aufgezeichnet; die Zahlen sind vorläufig.</string>
+    <string name="detail_figures">Kennzahlen</string>
+    <string name="detail_hr_curve">Herzfrequenz</string>
+    <string name="detail_no_hr">In dieser Einheit gibt es keine Herzfrequenzwerte.</string>
+    <string name="detail_track">Strecke</string>
+    <string name="detail_raw">Gespeicherte Rohdaten</string>
+    <string name="detail_events">Ereignisse</string>
+    <string name="metric_active">Bewegungszeit</string>
+    <string name="metric_elapsed">Verstrichene Zeit</string>
+    <string name="metric_distance">Distanz</string>
+    <string name="metric_avg_pace">Durchschnittstempo</string>
+    <string name="metric_avg_hr">Durchschnittliche Herzfrequenz</string>
+    <string name="metric_max_hr">Höchste Herzfrequenz</string>
+    <string name="metric_hr_valid">Zeit mit gültiger Herzfrequenz</string>
+    <string name="metric_hr_gaps">Herzfrequenz-Lücken</string>
+    <string name="origin_measured">gemessen vom Gurt</string>
+    <string name="origin_measured_avg">berechnet aus Messwerten des Gurts</string>
+    <string name="origin_calculated">berechnet</string>
+    <string name="origin_calculated_gps">berechnet aus GPS-Fixes</string>
+    <string name="explain_active">Summe der aufgezeichneten Abschnitte zwischen Start, Pause, Fortsetzen und Beenden. Pausen und die Lücke nach einer Unterbrechung zählen nicht.</string>
+    <string name="explain_elapsed">Vom Start bis zum Ende, einschließlich Pausen und Lücken.</string>
+    <string name="explain_distance">Distanzfilter Version %1$d: Fixes mit schlechterer Genauigkeit als %2$d m und unplausible Sprünge werden verworfen; die Distanz wächst erst nach %3$d m Bewegung, so zählt Zittern im Stand nicht; Pausen und Lücken über 15 s werden nie überbrückt. Ein individueller Fehler ist nicht bekannt; GPS-Distanzen weichen üblicherweise um einige Prozent ab.</string>
+    <string name="explain_avg_pace">Bewegungszeit geteilt durch Distanz.</string>
+    <string name="explain_avg_hr">Arithmetisches Mittel aller gültigen Werte, die während der Bewegungszeit empfangen wurden (etwa einer je Sekunde). Werte ohne Hautkontakt bleiben außen vor.</string>
+    <string name="explain_hr_valid">Bewegungszeit, die von gültigen Werten mit höchstens 5 s Abstand abgedeckt ist.</string>
+    <string name="explain_hr_gaps">Wie oft gültige Werte während der Bewegungszeit mehr als 5 s auseinanderlagen, z. B. nach einem Verbindungsabriss. Lücken werden nie aufgefüllt.</string>
+    <string name="explain_rr">Schlag-zu-Schlag-Abstände, wie der Gurt sie sendet, in Einheiten von 1/1024 s, unverändert gespeichert.</string>
+    <string name="explain_segments">Pausen und Lücken teilen die Strecke in Abschnitte; sie werden als getrennte GPX-Segmente exportiert und nie durch eine Linie verbunden.</string>
+    <string name="chart_hr_legend">Grau hinterlegt: pausiert oder unterbrochen. Unterbrechungen der Linie sind Lücken ohne Werte. Lange Aufzeichnungen werden je Bildschirmpunkt auf den niedrigsten und höchsten Wert verdichtet, so bleiben Spitzen sichtbar.</string>
+    <string name="chart_hr_description">Herzfrequenzverlauf zwischen %1$d und %2$d S/min über %3$s</string>
+    <string name="track_fixes">Gespeicherte Fixes</string>
+    <string name="track_accepted">Verwendete Fixes</string>
+    <string name="track_rejected_accuracy">Verworfen: ungenau</string>
+    <string name="track_rejected_speed">Verworfen: unplausibler Sprung</string>
+    <string name="track_paused">Nicht gezählt: pausiert</string>
+    <string name="track_segments">Abschnitte</string>
+    <string name="track_legend">Strecke ohne Kartenhintergrund, Norden oben. Kreis: Start, Quadrat: Ende. Für eine Karte in OsmAnd öffnen.</string>
+    <string name="export_hint">„In Karten-App öffnen“ übergibt nur die Strecke (z. B. an OsmAnd). Teilen und Speichern enthalten die Herzfrequenz als GPX-Erweiterung, die manche Programme ignorieren.</string>
+    <string name="export_saved">GPX gespeichert.</string>
+    <string name="export_failed">Die GPX-Datei konnte nicht geschrieben werden.</string>
+    <string name="export_no_viewer">Keine App für GPX-Dateien installiert. Bitte Teilen oder Speichern verwenden.</string>
+    <string name="raw_hr_values">Herzfrequenzwerte</string>
+    <string name="raw_rr_values">RR-Intervalle</string>
+    <string name="raw_stream_value">%1$d Messwerte, %2$s</string>
+    <string name="raw_none">Kein EKG und keine Beschleunigung aufgezeichnet.</string>
+    <string name="raw_files_total">Rohdateien auf diesem Telefon</string>
+    <string name="delete_title">Einheit löschen?</string>
+    <string name="delete_text">Die Einheit vom %1$s wird endgültig gelöscht: %2$d Herzfrequenzwerte, %3$d Standortfixes und die Rohdateien (%4$s). Planverknüpfungen gibt es noch nicht. Bereits exportierte oder geteilte Dateien bleiben unberührt.</string>
+
+    <!-- Plan -->
+    <string name="plan_title">Pläne</string>
+    <string name="plan_not_yet">Pläne mit Phasen, Wochen und Zielen sowie der Planimport kommen in Etappe 3. Das Austauschformat ist bereits festgelegt (docs/formats/plan-format.md im Repository).</string>
+
+    <!-- Profile -->
+    <string name="profile_permissions">Berechtigungen</string>
+    <string name="perm_nearby">Geräte in der Nähe (Brustgurt)</string>
+    <string name="perm_location">Genauer Standort (Strecke draußen)</string>
+    <string name="perm_notifications">Benachrichtigungen (laufende Einheit)</string>
+    <string name="perm_granted">erlaubt</string>
+    <string name="perm_not_granted">nicht erlaubt</string>
+    <string name="perm_hint">Jede Berechtigung wird erst abgefragt, wenn sie gebraucht wird. Ohne Benachrichtigungen läuft eine Aufzeichnung trotzdem, erscheint aber nicht in der Benachrichtigungsleiste.</string>
+    <string name="profile_storage">Speicher</string>
+    <string name="storage_database">Datenbank</string>
+    <string name="storage_raw">Rohdateien (EKG, Beschleunigung)</string>
+    <string name="storage_hint">Auf diesem Telefon gemessen, nicht geschätzt.</string>
+    <string name="profile_data">Daten und Sicherung</string>
+    <string name="profile_data_not_yet">Sicherung, Wiederherstellung und weitere Exporte kommen in einer späteren Version. Bis dahin liegen die Daten nur auf diesem Telefon; GPX-Export gibt es je Einheit.</string>
+    <string name="about_hint">Version, Kanal, Startzähler und Datenbankschema</string>
+
+    <!-- Notification -->
+    <string name="channel_recording">Laufende Einheit</string>
+    <string name="channel_alerts">Hinweise zur Aufzeichnung</string>
+    <string name="notification_recording">%1$s · Aufzeichnung</string>
+    <string name="notification_paused">%1$s · pausiert</string>
+    <string name="notification_hr">HF %1$s</string>
+    <string name="notification_persist_late">Speichern hängt hinterher!</string>
+    <string name="notification_interrupted_title">Aufzeichnung unterbrochen</string>
+    <string name="notification_interrupted_text">Die App wurde vom System beendet. Öffne sie, um die Einheit fortzusetzen oder abzuschließen.</string>
+
+    <!-- About (stage 0 status) -->
     <string name="status_title">Installationsprüfung</string>
     <string name="status_version">Version</string>
     <string name="status_channel">Kanal</string>
@@ -7,5 +220,5 @@
     <string name="status_schema">Datenbankschema</string>
     <string name="status_plan_schema">Planformat</string>
     <string name="status_sensor_sdk">Sensorbibliothek</string>
-    <string name="status_explanation">Diese Version prüft nur, ob Updates gespeicherte Daten erhalten. Zählt der Startzähler nach einem Update weiter, funktioniert die Pipeline.</string>
+    <string name="status_explanation">Der Startzähler zeigt, dass Updates gespeicherte Daten erhalten: Nach einem Update muss er weiterzählen.</string>
 </resources>

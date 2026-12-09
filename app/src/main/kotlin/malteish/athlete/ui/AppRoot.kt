@@ -1,0 +1,233 @@
+package malteish.athlete.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import malteish.athlete.R
+
+/** The four areas of spec 6; Profile is reached from the top bar. */
+enum class Tab(val title: Int, val icon: Int) {
+    TODAY(R.string.tab_today, R.drawable.ic_today),
+    TRAINING(R.string.tab_training, R.drawable.ic_training),
+    INSIGHTS(R.string.tab_insights, R.drawable.ic_insights),
+    PLAN(R.string.tab_plan, R.drawable.ic_plan),
+}
+
+/** Destinations, encoded as strings so the back stack survives configuration changes. */
+sealed interface Route {
+    data class Main(val tab: Tab) : Route
+    data object Live : Route
+    data class Detail(val sessionId: String) : Route
+    data object Profile : Route
+    data object Sensor : Route
+    data object About : Route
+
+    fun encode(): String = when (this) {
+        is Main -> "main:${tab.name}"
+        Live -> "live"
+        is Detail -> "detail:$sessionId"
+        Profile -> "profile"
+        Sensor -> "sensor"
+        About -> "about"
+    }
+
+    companion object {
+        fun decode(s: String): Route = when {
+            s.startsWith("main:") -> Main(Tab.valueOf(s.removePrefix("main:")))
+            s == "live" -> Live
+            s.startsWith("detail:") -> Detail(s.removePrefix("detail:"))
+            s == "profile" -> Profile
+            s == "sensor" -> Sensor
+            s == "about" -> About
+            else -> Main(Tab.TODAY)
+        }
+    }
+}
+
+class Navigator(val stack: SnapshotStateList<Route>) {
+    val current: Route get() = stack.last()
+    fun push(route: Route) {
+        if (current != route) stack.add(route)
+    }
+
+    fun replaceTop(route: Route) {
+        stack[stack.lastIndex] = route
+    }
+
+    fun selectTab(tab: Tab) {
+        stack.clear()
+        stack.add(Route.Main(tab))
+    }
+
+    fun back(): Boolean {
+        if (stack.size <= 1) return false
+        stack.removeAt(stack.lastIndex)
+        return true
+    }
+}
+
+@Composable
+fun rememberNavigator(): Navigator {
+    val stack = rememberSaveable(
+        saver = listSaver<SnapshotStateList<Route>, String>(
+            save = { list -> list.map { it.encode() } },
+            restore = { saved -> mutableStateListOf<Route>().apply { addAll(saved.map(Route::decode)) } },
+        ),
+    ) { mutableStateListOf<Route>(Route.Main(Tab.TODAY)) }
+    return Navigator(stack)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int) {
+    val live by app.live.collectAsStateWithLifecycle()
+
+    LaunchedEffect(openLiveRequests) {
+        if (openLiveRequests > 0) navigator.push(Route.Live)
+    }
+    BackHandler(enabled = navigator.stack.size > 1) { navigator.back() }
+
+    val route = navigator.current
+    if (route == Route.Live) {
+        LiveScreen(app, onClose = { navigator.back() }, onFinished = { id ->
+            if (id != null) navigator.replaceTop(Route.Detail(id)) else navigator.back()
+        })
+        return
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(titleOf(route))) },
+                navigationIcon = {
+                    if (route !is Route.Main) {
+                        IconButton(onClick = { navigator.back() }) {
+                            Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.action_back))
+                        }
+                    }
+                },
+                actions = {
+                    if (route is Route.Main) {
+                        IconButton(onClick = { navigator.push(Route.Profile) }) {
+                            Icon(painterResource(R.drawable.ic_profile), contentDescription = stringResource(R.string.title_profile))
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            Column {
+                if (live.sessionId != null) RunningBanner(app) { navigator.push(Route.Live) }
+                if (route is Route.Main) {
+                    NavigationBar {
+                        Tab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = route.tab == tab,
+                                onClick = { navigator.selectTab(tab) },
+                                icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                                label = { Text(stringResource(tab.title)) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Surface(Modifier.fillMaxSize().padding(padding), color = MaterialTheme.colorScheme.background) {
+            when (route) {
+                is Route.Main -> when (route.tab) {
+                    Tab.TODAY -> TodayScreen(app, navigator)
+                    Tab.TRAINING -> TrainingScreen(app, navigator)
+                    Tab.INSIGHTS -> HistoryScreen(app, navigator)
+                    Tab.PLAN -> PlanScreen()
+                }
+                is Route.Detail -> SessionDetailScreen(route.sessionId, app, onDeleted = { navigator.back() })
+                Route.Profile -> ProfileScreen(app, navigator)
+                Route.Sensor -> SensorScreen()
+                Route.About -> {
+                    val status by app.status.collectAsStateWithLifecycle()
+                    StatusScreen(status)
+                }
+                Route.Live -> Unit
+            }
+        }
+    }
+}
+
+private fun titleOf(route: Route): Int = when (route) {
+    is Route.Main -> route.tab.title
+    Route.Live -> R.string.title_live
+    is Route.Detail -> R.string.title_session
+    Route.Profile -> R.string.title_profile
+    Route.Sensor -> R.string.title_sensor
+    Route.About -> R.string.title_about
+}
+
+/** The running session is one tap away from every area (spec 6). */
+@Composable
+private fun RunningBanner(app: AppViewModel, onOpen: () -> Unit) {
+    val live by app.live.collectAsStateWithLifecycle()
+    val now by ticker(app)
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val stateText = stringResource(
+                if (live.state == malteish.athlete.recording.SessionState.PAUSED) R.string.live_paused else R.string.live_recording,
+            )
+            Text("● $stateText · ${stringResource(Format.sportLabel(live.sport))}", style = MaterialTheme.typography.titleSmall)
+            Text(Format.duration(live.activeMs(now)), style = MaterialTheme.typography.titleMedium.tabular())
+            Text(stringResource(R.string.action_open), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+fun PlanScreen() {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SectionCard(stringResource(R.string.plan_title)) { NotYet(stringResource(R.string.plan_not_yet)) }
+    }
+}
+
+val ScreenPadding = PaddingValues(16.dp)
