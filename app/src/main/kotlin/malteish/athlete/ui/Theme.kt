@@ -1,8 +1,10 @@
 package malteish.athlete.ui
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 
@@ -27,7 +29,11 @@ private val AthleteDarkColors = darkColorScheme(
 
 @Composable
 fun AthleteTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = AthleteDarkColors, content = content)
+    MaterialTheme(colorScheme = AthleteDarkColors) {
+        // Screens that draw their own background instead of a Surface (e.g. the live screen) would otherwise
+        // inherit the default black content colour and show black text on black.
+        CompositionLocalProvider(LocalContentColor provides AthleteDarkColors.onBackground, content = content)
+    }
 }
 
 /** Tabular figures, so live values do not jitter (research 06, 5.3). */

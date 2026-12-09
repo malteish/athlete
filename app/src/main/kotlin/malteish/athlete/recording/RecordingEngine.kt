@@ -248,6 +248,15 @@ class RecordingEngine @Inject constructor(
                 a.sensorStreaming = streaming
             }
         }
+        // Without a strap and without GPS nothing arrives, so nothing would be saved and a dead process would
+        // lose the time since the last event. The heartbeat keeps the last-saved time within 5 s of now.
+        // It pauses while saving is late, so it never claims data as saved that is still waiting.
+        a.jobs += scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(HEARTBEAT_MS)
+                if (!_live.value.persistLate) runCatching { dao.markPersisted(a.id, 0, clock.nowUtcMs()) }
+            }
+        }
         if (a.outdoor) {
             if (gps.hasPermission()) {
                 a.jobs += scope.launch {
@@ -441,6 +450,7 @@ class RecordingEngine @Inject constructor(
 
     private companion object {
         const val GPS_STALE_MS = 5_000L
+        const val HEARTBEAT_MS = 4_000L
         const val TAG = "RecordingEngine"
     }
 }
