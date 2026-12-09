@@ -1,4 +1,31 @@
 # Every permission the released APK may request. The build fails on anything else,
 # so that a library cannot add one unnoticed. INTERNET is deliberately absent.
+# One line of reason per permission; see also the comments in app/src/main/AndroidManifest.xml.
+
+# Find and connect the chest strap (runtime "Nearby devices", asked when searching).
 android.permission.BLUETOOTH_SCAN
 android.permission.BLUETOOTH_CONNECT
+
+# Recording service: keeps recording with the screen locked and the app in the background.
+android.permission.FOREGROUND_SERVICE
+# Service type "health": used by every session, also indoor without strap or GPS.
+android.permission.FOREGROUND_SERVICE_HEALTH
+# Install-time prerequisite of the "health" type; avoids a body-sensor runtime prompt.
+android.permission.HIGH_SAMPLING_RATE_SENSORS
+# Service type "connectedDevice": added when a strap is set up.
+android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE
+# Service type "location": added for outdoor sessions.
+android.permission.FOREGROUND_SERVICE_LOCATION
+
+# GPS track outdoors (runtime, asked at the first outdoor start; coarse must be requested together with fine).
+android.permission.ACCESS_FINE_LOCATION
+android.permission.ACCESS_COARSE_LOCATION
+
+# Shows the running session in the notification shade (runtime, asked at the first start).
+android.permission.POST_NOTIFICATIONS
+
+# Keeps the CPU awake only while a session records, so saving within 5 s works with the display off.
+android.permission.WAKE_LOCK
+
+# Vibration when the strap is lost or saving falls behind (must be noticed with the display off).
+android.permission.VIBRATE
