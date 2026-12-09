@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "mode": "patch",
+  "planId": "winter-a",
+  "baseRevision": "r1-2c8eac3593c7",
+  "operations": [
+    {"op": "set", "entity": "step", "id": "run-b-main", "field": "count", "value": 5},
+    {"op": "set", "entity": "session", "id": "strength-a2", "field": "window", "value": null},
+    {
+      "op": "add",
+      "entity": "set",
+      "value": {
+        "key": "b2-hang",
+        "parent": "session:strength-b2",
+        "order": 1,
+        "exercise": "local:dead-hang",
+        "sets": 2,
+        "durationSeconds": 30
+      }
+    },
+    {
+      "op": "add",
+      "entity": "session",
+      "value": {
+        "key": "walk-b",
+        "title": "Easy walk",
+        "kind": "endurance",
+        "sport": "walk",
+        "localDate": "2027-01-17",
+        "priority": "optional",
+        "steps": [
+          {"key": "walk-b-main", "type": "interval", "movement": "walk", "durationSeconds": 1800}
+        ]
+      }
+    },
+    {"op": "remove", "entity": "session", "id": "walk-a"}
+  ]
+}

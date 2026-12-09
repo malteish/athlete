@@ -1,0 +1,4 @@
+# Every permission the released APK may request. The build fails on anything else,
+# so that a library cannot add one unnoticed. INTERNET is deliberately absent.
+android.permission.BLUETOOTH_SCAN
+android.permission.BLUETOOTH_CONNECT

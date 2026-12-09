@@ -1,0 +1,30 @@
+{
+    "errors": [
+        {
+            "path": "/plan/sessions/0/sets/0/load/unit",
+            "code": "wrong_unit",
+            "message": "'pounds' is not a unit a load can have.",
+            "value": "pounds",
+            "expected": "unit of the load",
+            "allowed": [
+                "kg",
+                "lb",
+                "level"
+            ]
+        },
+        {
+            "path": "/plan/sessions/0/sets/1/exercise",
+            "code": "unknown_reference",
+            "message": "'wger:pullup' is not in the catalog of exercise entries. Use one of the allowed references.",
+            "value": "wger:pullup",
+            "expected": "catalog reference written as namespace:id",
+            "allowed": [
+                "wger:squat",
+                "wger:bench-press",
+                "local:weighted-pull-up",
+                "local:dead-hang",
+                "local:farmers-carry"
+            ]
+        }
+    ]
+}

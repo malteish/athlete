@@ -1,0 +1,675 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "plan-v1.schema.json",
+    "title": "Athlete plan exchange format, version 1",
+    "description": "A snapshot describes one plan completely; a patch lists single operations. See plan-format.md.",
+    "type": "object",
+    "required": [
+        "schemaVersion",
+        "mode",
+        "planId",
+        "baseRevision"
+    ],
+    "properties": {
+        "schemaVersion": {
+            "const": 1
+        },
+        "mode": {
+            "enum": [
+                "snapshot",
+                "patch"
+            ]
+        },
+        "planId": {
+            "$ref": "#/$defs/key"
+        },
+        "baseRevision": {
+            "description": "The baseRevision string of the export this document is based on; null only for the first import of a new plan.",
+            "type": [
+                "string",
+                "null"
+            ]
+        },
+        "plan": {
+            "$ref": "#/$defs/plan"
+        },
+        "operations": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/operation"
+            }
+        },
+        "catalog": {
+            "description": "Written by the app on export so that authors use existing references. Ignored on import.",
+            "type": "object"
+        }
+    },
+    "additionalProperties": false,
+    "oneOf": [
+        {
+            "properties": {
+                "mode": {
+                    "const": "snapshot"
+                }
+            },
+            "required": [
+                "plan"
+            ],
+            "not": {
+                "required": [
+                    "operations"
+                ]
+            }
+        },
+        {
+            "properties": {
+                "mode": {
+                    "const": "patch"
+                }
+            },
+            "required": [
+                "operations"
+            ],
+            "not": {
+                "required": [
+                    "plan"
+                ]
+            }
+        }
+    ],
+    "$defs": {
+        "key": {
+            "description": "Stable key of an object. Unique among all objects of the same type in the plan. A new key is always a new object.",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "ref": {
+            "description": "Catalog reference written as namespace:id. Must exist in the catalog of the app.",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,31}:[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "date": {
+            "description": "Local date in the time zone of the plan.",
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "load": {
+            "type": "object",
+            "required": [
+                "value",
+                "unit"
+            ],
+            "properties": {
+                "value": {
+                    "type": "number"
+                },
+                "unit": {
+                    "enum": [
+                        "kg",
+                        "lb",
+                        "level"
+                    ]
+                }
+            },
+            "additionalProperties": false
+        },
+        "window": {
+            "type": "object",
+            "required": [
+                "earliest",
+                "latest"
+            ],
+            "properties": {
+                "earliest": {
+                    "$ref": "#/$defs/date"
+                },
+                "latest": {
+                    "$ref": "#/$defs/date"
+                }
+            },
+            "additionalProperties": false
+        },
+        "criterion": {
+            "type": "object",
+            "required": [
+                "key",
+                "text"
+            ],
+            "properties": {
+                "key": {
+                    "$ref": "#/$defs/key"
+                },
+                "text": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "done": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false
+        },
+        "plan": {
+            "type": "object",
+            "required": [
+                "name",
+                "timeZone"
+            ],
+            "properties": {
+                "name": {
+                    "description": "Name of the plan.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
+                "timeZone": {
+                    "description": "IANA time zone all local dates of the plan are meant in.",
+                    "type": "string",
+                    "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+)+$"
+                },
+                "goals": {
+                    "description": "Goals the plan serves, as catalog references.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ref"
+                    },
+                    "uniqueItems": true
+                },
+                "notes": {
+                    "description": "Free text. Never interpreted.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                },
+                "phases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/phase"
+                    }
+                },
+                "weeks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/week"
+                    }
+                },
+                "sessions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/session"
+                    }
+                }
+            },
+            "additionalProperties": false
+        },
+        "phase": {
+            "type": "object",
+            "required": [
+                "key",
+                "name"
+            ],
+            "properties": {
+                "key": {
+                    "$ref": "#/$defs/key"
+                },
+                "name": {
+                    "description": "Name of the phase.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
+                "objective": {
+                    "description": "What the phase is for. Free text.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                },
+                "minWeeks": {
+                    "description": "Shortest planned duration in weeks.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 520
+                },
+                "maxWeeks": {
+                    "description": "Longest planned duration in weeks.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 520
+                },
+                "entryCriteria": {
+                    "description": "Conditions for entering the phase, ticked off by hand.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/criterion"
+                    }
+                },
+                "exitCriteria": {
+                    "description": "Conditions for leaving the phase, ticked off by hand.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/criterion"
+                    }
+                }
+            },
+            "additionalProperties": false
+        },
+        "week": {
+            "type": "object",
+            "required": [
+                "key",
+                "startDate",
+                "type"
+            ],
+            "properties": {
+                "key": {
+                    "$ref": "#/$defs/key"
+                },
+                "startDate": {
+                    "description": "Local date of the first day of the week.",
+                    "allOf": [
+                        {
+                            "$ref": "#/$defs/date"
+                        }
+                    ]
+                },
+                "type": {
+                    "description": "Kind of week.",
+                    "enum": [
+                        "load",
+                        "recovery",
+                        "taper",
+                        "race"
+                    ]
+                },
+                "phase": {
+                    "description": "Key of the phase the week belongs to.",
+                    "allOf": [
+                        {
+                            "$ref": "#/$defs/key"
+                        }
+                    ]
+                },
+                "targets": {
+                    "description": "Target values for the week: free names mapped to numbers, e.g. sessions or runMinutes.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number",
+                        "minimum": 0
+                    }
+                },
+                "notes": {
+                    "description": "Free text. Never interpreted.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                }
+            },
+            "additionalProperties": false
+        },
+        "session": {
+            "type": "object",
+            "required": [
+                "key",
+                "title",
+                "kind",
+                "localDate"
+            ],
+            "properties": {
+                "key": {
+                    "$ref": "#/$defs/key"
+                },
+                "title": {
+                    "description": "Short title shown in the calendar.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
+                "kind": {
+                    "description": "endurance sessions have steps, strength sessions have sets; event and other may have neither.",
+                    "enum": [
+                        "endurance",
+                        "strength",
+                        "event",
+                        "other"
+                    ]
+                },
+                "sport": {
+                    "description": "Sport of an endurance session or event.",
+                    "enum": [
+                        "run",
+                        "walk",
+                        "hike",
+                        "bike",
+                        "cardio",
+                        "other"
+                    ]
+                },
+                "localDate": {
+                    "description": "Local date the session is planned for.",
+                    "allOf": [
+                        {
+                            "$ref": "#/$defs/date"
+                        }
+                    ]
+                },
+                "fixedDate": {
+                    "description": "True for a date that never moves, such as a race. Excludes window.",
+                    "type": "boolean"
+                },
+                "window": {
+                    "description": "Dates between which the session may be moved. localDate must lie inside.",
+                    "allOf": [
+                        {
+                            "$ref": "#/$defs/window"
+                        }
+                    ]
+                },
+                "priority": {
+                    "description": "How important the session is within its week.",
+                    "enum": [
+                        "key",
+                        "normal",
+                        "optional"
+                    ]
+                },
+                "abilities": {
+                    "description": "What the session trains, as catalog references.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ref"
+                    },
+                    "uniqueItems": true
+                },
+                "goals": {
+                    "description": "Goals the session serves. Without it the goals of the plan apply.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ref"
+                    },
+                    "uniqueItems": true
+                },
+                "notes": {
+                    "description": "Free text. Never interpreted.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/step"
+                    }
+                },
+                "sets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/set"
+                    }
+                }
+            },
+            "additionalProperties": false
+        },
+        "step": {
+            "type": "object",
+            "required": [
+                "key",
+                "type"
+            ],
+            "properties": {
+                "key": {
+                    "$ref": "#/$defs/key"
+                },
+                "type": {
+                    "description": "interval is one timed step; repeat is a group of steps done count times.",
+                    "enum": [
+                        "interval",
+                        "repeat"
+                    ]
+                },
+                "movement": {
+                    "description": "How an interval is done. Required for interval, not allowed for repeat.",
+                    "enum": [
+                        "walk",
+                        "run",
+                        "hike",
+                        "bike",
+                        "row",
+                        "rest",
+                        "other"
+                    ]
+                },
+                "durationSeconds": {
+                    "description": "Length of an interval in seconds. Required for interval, not allowed for repeat.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400
+                },
+                "count": {
+                    "description": "How often a repeat group is done. Required for repeat, not allowed for interval.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "note": {
+                    "description": "Free text. Never interpreted.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/step"
+                    }
+                }
+            },
+            "additionalProperties": false
+        },
+        "set": {
+            "type": "object",
+            "required": [
+                "key",
+                "exercise",
+                "sets"
+            ],
+            "properties": {
+                "key": {
+                    "$ref": "#/$defs/key"
+                },
+                "exercise": {
+                    "description": "Catalog reference of the exercise. Its measurement profile decides which other fields apply.",
+                    "allOf": [
+                        {
+                            "$ref": "#/$defs/ref"
+                        }
+                    ]
+                },
+                "sets": {
+                    "description": "Number of sets.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                },
+                "reps": {
+                    "description": "Repetitions per set.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                },
+                "durationSeconds": {
+                    "description": "Duration per set in seconds.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400
+                },
+                "distanceMeters": {
+                    "description": "Distance per set in metres.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                },
+                "load": {
+                    "description": "Load per set with its unit.",
+                    "allOf": [
+                        {
+                            "$ref": "#/$defs/load"
+                        }
+                    ]
+                },
+                "note": {
+                    "description": "Free text. Never interpreted.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                }
+            },
+            "additionalProperties": false
+        },
+        "operation": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "required": [
+                        "op",
+                        "entity",
+                        "field",
+                        "value"
+                    ],
+                    "properties": {
+                        "op": {
+                            "const": "set"
+                        },
+                        "entity": {
+                            "enum": [
+                                "plan",
+                                "phase",
+                                "week",
+                                "session",
+                                "step",
+                                "set"
+                            ]
+                        },
+                        "id": {
+                            "description": "Key of the object. Not needed for entity plan.",
+                            "$ref": "#/$defs/key"
+                        },
+                        "field": {
+                            "type": "string",
+                            "description": "Name of one field of that object type."
+                        },
+                        "value": {
+                            "description": "New value of the field, in the same form as in a snapshot. null clears an optional field."
+                        }
+                    },
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "required": [
+                        "op",
+                        "entity",
+                        "value"
+                    ],
+                    "properties": {
+                        "op": {
+                            "const": "add"
+                        },
+                        "entity": {
+                            "enum": [
+                                "phase",
+                                "week",
+                                "session",
+                                "step",
+                                "set"
+                            ]
+                        },
+                        "value": {
+                            "description": "The complete new object as in a snapshot, including nested steps or sets. A phase also needs order; a step or set also needs parent and order.",
+                            "type": "object",
+                            "required": [
+                                "key"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "required": [
+                        "op",
+                        "entity",
+                        "id"
+                    ],
+                    "properties": {
+                        "op": {
+                            "const": "remove"
+                        },
+                        "entity": {
+                            "enum": [
+                                "phase",
+                                "week",
+                                "session",
+                                "step",
+                                "set"
+                            ]
+                        },
+                        "id": {
+                            "$ref": "#/$defs/key"
+                        }
+                    },
+                    "additionalProperties": false
+                }
+            ]
+        },
+        "error": {
+            "description": "One entry of the error report the app returns for a rejected document.",
+            "type": "object",
+            "required": [
+                "path",
+                "code",
+                "message"
+            ],
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "JSON Pointer into the submitted document."
+                },
+                "code": {
+                    "enum": [
+                        "invalid_json",
+                        "unsupported_schema_version",
+                        "missing_field",
+                        "unknown_field",
+                        "wrong_type",
+                        "invalid_value",
+                        "unknown_reference",
+                        "unknown_entity",
+                        "duplicate_id",
+                        "wrong_unit",
+                        "invalid_combination",
+                        "impossible_window",
+                        "cycle",
+                        "nesting_too_deep"
+                    ]
+                },
+                "message": {
+                    "type": "string"
+                },
+                "value": {
+                    "description": "The value found at path."
+                },
+                "expected": {
+                    "type": "string",
+                    "description": "Type, range or field that is expected."
+                },
+                "allowed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Values or references that would be accepted."
+                }
+            }
+        }
+    }
+}
