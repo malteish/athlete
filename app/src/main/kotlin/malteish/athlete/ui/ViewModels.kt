@@ -1,0 +1,230 @@
+package malteish.athlete.ui
+
+import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import malteish.athlete.data.AppDatabase
+import malteish.athlete.data.InstallRecordDao
+import malteish.athlete.data.SessionDao
+import malteish.athlete.data.SessionEntity
+import malteish.athlete.data.SessionListRow
+import malteish.athlete.recording.GpsLocationSource
+import malteish.athlete.recording.GpxWriter
+import malteish.athlete.recording.RawStreamStore
+import malteish.athlete.recording.RecordingEngine
+import malteish.athlete.recording.RecordingService
+import malteish.athlete.recording.SessionDetails
+import malteish.athlete.recording.SessionState
+import malteish.athlete.recording.SessionSummaries
+import malteish.athlete.recording.StartRequest
+import malteish.athlete.sensor.FoundSensor
+import malteish.athlete.sensor.HeartRateSensor
+
+/** Activity-wide state: the running session, interrupted sessions, the session list and the launch counter. */
+@HiltViewModel
+class AppViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val engine: RecordingEngine,
+    sensor: HeartRateSensor,
+    dao: SessionDao,
+    installRecordDao: InstallRecordDao,
+    private val gps: GpsLocationSource,
+    private val rawStore: RawStreamStore,
+) : ViewModel() {
+    val live = engine.live
+    val sensorStatus = sensor.status
+
+    val interrupted: StateFlow<List<SessionEntity>> = dao.observeSessionsInStates(listOf(SessionState.INTERRUPTED.name))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val sessions: StateFlow<List<SessionListRow>?> = dao.observeList()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _status = MutableStateFlow(StatusUiState())
+    val status: StateFlow<StatusUiState> = _status.asStateFlow()
+
+    init {
+        // Counted once per activity creation, as in stage 0, so the update check keeps working.
+        viewModelScope.launch {
+            val record = installRecordDao.recordLaunch(System.currentTimeMillis())
+            _status.update { it.copy(firstLaunchUtcMs = record.firstLaunchUtcMs, launchCount = record.launchCount) }
+        }
+    }
+
+    fun nowUtcMs(): Long = engine.clock.nowUtcMs()
+
+    fun start(request: StartRequest) {
+        engine.clearStartError()
+        RecordingService.start(context, request)
+    }
+
+    fun pause() = engine.pause()
+    fun resume() = engine.resume()
+    suspend fun stop(): String? = engine.stop()
+
+    fun continueSession(session: SessionEntity) {
+        engine.clearStartError()
+        RecordingService.continueSession(context, session.id, session.outdoor)
+    }
+
+    fun finishInterrupted(id: String) {
+        viewModelScope.launch { engine.finishInterrupted(id) }
+    }
+
+    fun gpsEnabled() = gps.isEnabled()
+
+    /** Bytes used by the database files and by raw stream files. */
+    suspend fun storage(): Pair<Long, Long> = withContext(Dispatchers.IO) {
+        val db = context.getDatabasePath(AppDatabase.FILE_NAME)
+        val dbBytes = listOf("", "-wal", "-shm").sumOf { File(db.path + it).takeIf(File::exists)?.length() ?: 0L }
+        dbBytes to rawStore.totalBytes()
+    }
+}
+
+@HiltViewModel
+class SessionDetailViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val summaries: SessionSummaries,
+    private val dao: SessionDao,
+    private val rawStore: RawStreamStore,
+    private val engine: RecordingEngine,
+) : ViewModel() {
+    private val _details = MutableStateFlow<SessionDetails?>(null)
+    val details: StateFlow<SessionDetails?> = _details.asStateFlow()
+    private val _missing = MutableStateFlow(false)
+    val missing: StateFlow<Boolean> = _missing.asStateFlow()
+    private var loadedId: String? = null
+
+    fun load(id: String, force: Boolean = false) {
+        if (loadedId == id && !force) return
+        loadedId = id
+        viewModelScope.launch(Dispatchers.IO) {
+            val d = summaries.details(id, engine.clock.nowUtcMs())
+            _details.value = d
+            _missing.value = d == null
+            if (d != null && d.state == SessionState.FINISHED) {
+                val stored = dao.summary(id)
+                if (stored == null || stored.algorithmVersion < SessionSummaries.ALGORITHM_VERSION) summaries.store(id)
+            }
+        }
+    }
+
+    /** Deletes the session, its rows and raw files (spec 3.3). Refuses while it is recording. */
+    suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (engine.live.value.sessionId == id) return@withContext false
+        dao.deleteSession(id)
+        rawStore.delete(id)
+        File(context.cacheDir, EXPORT_DIR).listFiles()?.forEach { it.delete() }
+        true
+    }
+
+    fun gpxFileName(d: SessionDetails): String {
+        val zone = runCatching { ZoneId.of(d.session.timeZone) }.getOrDefault(ZoneId.systemDefault())
+        val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm").withZone(zone).format(Instant.ofEpochMilli(d.session.startUtcMs))
+        return "athlete_${stamp}_${d.sport.name.lowercase()}.gpx"
+    }
+
+    fun writeGpx(d: SessionDetails, out: Appendable, withHeartRate: Boolean) {
+        val track = d.track ?: return
+        GpxWriter.write(
+            out = out,
+            name = gpxFileName(d).removeSuffix(".gpx"),
+            startUtcMs = d.session.startUtcMs,
+            segments = track.segments,
+            heartRate = if (withHeartRate) d.hr else null,
+        )
+    }
+
+    /** Writes the GPX into the app cache and returns a content URI with read access for the receiving app. */
+    suspend fun gpxForSharing(d: SessionDetails, withHeartRate: Boolean): Uri = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, EXPORT_DIR).apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, gpxFileName(d))
+        file.bufferedWriter().use { writeGpx(d, it, withHeartRate) }
+        FileProvider.getUriForFile(context, context.packageName + ".files", file)
+    }
+
+    suspend fun saveGpx(d: SessionDetails, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { writeGpx(d, it, withHeartRate = true) }
+        }.isSuccess
+    }
+
+    companion object {
+        const val EXPORT_DIR = "exports"
+    }
+}
+
+@HiltViewModel
+class SensorViewModel @Inject constructor(private val sensor: HeartRateSensor) : ViewModel() {
+    val status = sensor.status
+    val log = sensor.log
+    private val _found = MutableStateFlow<List<FoundSensor>>(emptyList())
+    val found: StateFlow<List<FoundSensor>> = _found.asStateFlow()
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+    private val _scanError = MutableStateFlow<String?>(null)
+    val scanError: StateFlow<String?> = _scanError.asStateFlow()
+    private var scanJob: Job? = null
+
+    fun scan() {
+        scanJob?.cancel()
+        _found.value = emptyList()
+        _scanError.value = null
+        _scanning.value = true
+        scanJob = viewModelScope.launch {
+            try {
+                withTimeoutOrNull(SCAN_MS) {
+                    sensor.scan().collect { f ->
+                        _found.update { list -> (list.filterNot { it.id == f.id } + f).sortedByDescending { it.rssi } }
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _scanError.value = e.message ?: e::class.simpleName
+            } finally {
+                _scanning.value = false
+            }
+        }
+    }
+
+    fun stopScan() {
+        scanJob?.cancel()
+        _scanning.value = false
+    }
+
+    fun remember(f: FoundSensor) {
+        stopScan()
+        viewModelScope.launch { sensor.remember(f) }
+    }
+
+    fun forget() {
+        viewModelScope.launch { sensor.forget() }
+    }
+
+    fun refresh() = sensor.refresh()
+
+    private companion object {
+        const val SCAN_MS = 30_000L
+    }
+}

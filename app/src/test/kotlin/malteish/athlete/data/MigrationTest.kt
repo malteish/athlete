@@ -16,35 +16,67 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Runs every migration against a database created from the exported schema of the older version
- * and compares the result with the exported schema of the newer version.
+ * and compares the result with the exported schema of the newer version: tables, columns (type, not-null,
+ * default), primary keys and indices.
  */
 class MigrationTest {
     private val schemaDir = File("schemas/${AppDatabase::class.java.name}")
 
     @Test
-    fun migration1To2KeepsRowAndMatchesExportedSchema() = runTest {
-        val connection = BundledSQLiteDriver().open(":memory:")
-        try {
-            createFromSchema(connection, version = 1)
-            connection.execSQL("INSERT INTO install_record (id, first_launch_utc_ms) VALUES (1, 1765000000000)")
+    fun migration1To2KeepsRowAndMatchesExportedSchema() = withConnection { connection ->
+        createFromSchema(connection, version = 1)
+        connection.execSQL("INSERT INTO install_record (id, first_launch_utc_ms) VALUES (1, 1765000000000)")
 
-            AppDatabase.MIGRATION_1_2.migrate(connection)
+        AppDatabase.MIGRATION_1_2.migrate(connection)
 
-            assertEquals(expectedColumns(version = 2, table = "install_record"), actualColumns(connection, "install_record"))
-            connection.prepare("SELECT first_launch_utc_ms, launch_count FROM install_record WHERE id = 1").use { row ->
-                check(row.step())
-                assertEquals(1765000000000, row.getLong(0))
-                assertEquals(0, row.getLong(1))
-            }
-        } finally {
-            connection.close()
+        assertSchema(connection, version = 2)
+        connection.prepare("SELECT first_launch_utc_ms, launch_count FROM install_record WHERE id = 1").use { row ->
+            check(row.step())
+            assertEquals(1765000000000, row.getLong(0))
+            assertEquals(0, row.getLong(1))
         }
+    }
+
+    @Test
+    fun migration2To3KeepsLaunchCounterAndMatchesExportedSchema() = withConnection { connection ->
+        createFromSchema(connection, version = 2)
+        connection.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
+
+        AppDatabase.MIGRATION_2_3.migrate(connection)
+
+        assertSchema(connection, version = 3)
+        connection.prepare("SELECT launch_count FROM install_record WHERE id = 1").use { row ->
+            check(row.step())
+            assertEquals(17, row.getLong(0))
+        }
+        // The new tables accept a session with its rows.
+        connection.execSQL(
+            "INSERT INTO session (id, sport, outdoor, state, start_utc_ms, end_utc_ms, time_zone, local_date, last_seq, " +
+                "last_persisted_utc_ms, sensor_id, sensor_name) VALUES ('s', 'RUNNING', 1, 'FINISHED', 1, 2, 'Europe/Berlin', '2026-12-09', 0, NULL, NULL, NULL)",
+        )
+        connection.execSQL("INSERT INTO hr_sample (session_id, seq, utc_ms, elapsed_ns, bpm, rr_1024, contact) VALUES ('s', 1, 1, 1, 120, x'0004', 1)")
+    }
+
+    @Test
+    fun fullChainFromVersion1() = withConnection { connection ->
+        createFromSchema(connection, version = 1)
+        AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }
+        assertSchema(connection, version = AppDatabase.VERSION)
     }
 
     @Test
     fun everyVersionStepHasAMigration() {
         val steps = AppDatabase.MIGRATIONS.map { it.startVersion to it.endVersion }
         assertEquals((1 until AppDatabase.VERSION).map { it to it + 1 }, steps)
+    }
+
+    private fun withConnection(block: suspend (SQLiteConnection) -> Unit) = runTest {
+        val connection = BundledSQLiteDriver().open(":memory:")
+        try {
+            block(connection)
+        } finally {
+            connection.close()
+        }
     }
 
     private fun entities(version: Int): List<JsonObject> =
@@ -55,22 +87,54 @@ class MigrationTest {
         entities(version).forEach { entity ->
             val table = entity.getValue("tableName").jsonPrimitive.content
             connection.execSQL(entity.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+            entity["indices"]?.jsonArray?.forEach { index ->
+                connection.execSQL(index.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+            }
         }
     }
 
-    /** Column name to (type, notNull) as declared in the exported schema. */
-    private fun expectedColumns(version: Int, table: String): Map<String, Pair<String, Boolean>> =
-        entities(version).single { it.getValue("tableName").jsonPrimitive.content == table }
-            .getValue("fields").jsonArray.associate { field ->
-                val f = field.jsonObject
-                f.getValue("columnName").jsonPrimitive.content to
-                    (f.getValue("affinity").jsonPrimitive.content to f.getValue("notNull").jsonPrimitive.boolean)
-            }
+    private data class Column(val type: String, val notNull: Boolean, val default: String?, val pkPosition: Int)
 
-    private fun actualColumns(connection: SQLiteConnection, table: String): Map<String, Pair<String, Boolean>> =
+    private fun assertSchema(connection: SQLiteConnection, version: Int) {
+        val expectedTables = entities(version).associateBy { it.getValue("tableName").jsonPrimitive.content }
+        assertEquals(expectedTables.keys.sorted(), actualTables(connection), "tables of version $version")
+        for ((table, entity) in expectedTables) {
+            assertEquals(expectedColumns(entity), actualColumns(connection, table), "columns of $table")
+            val expectedIndices = entity["indices"]?.jsonArray?.map { it.jsonObject.getValue("name").jsonPrimitive.content }.orEmpty()
+            assertEquals(expectedIndices.sorted(), actualIndices(connection, table), "indices of $table")
+        }
+    }
+
+    private fun expectedColumns(entity: JsonObject): Map<String, Column> {
+        val pk = entity.getValue("primaryKey").jsonObject.getValue("columnNames").jsonArray.map { it.jsonPrimitive.content }
+        return entity.getValue("fields").jsonArray.associate { field ->
+            val f = field.jsonObject
+            val name = f.getValue("columnName").jsonPrimitive.content
+            name to Column(
+                type = f.getValue("affinity").jsonPrimitive.content,
+                notNull = f["notNull"]?.jsonPrimitive?.boolean ?: false,
+                default = f["defaultValue"]?.jsonPrimitive?.content,
+                pkPosition = pk.indexOf(name) + 1,
+            )
+        }
+    }
+
+    private fun actualTables(connection: SQLiteConnection): List<String> =
+        connection.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'room_master_table'").use { row ->
+            buildList { while (row.step()) add(row.getText(0)) }.sorted()
+        }
+
+    private fun actualColumns(connection: SQLiteConnection, table: String): Map<String, Column> =
         connection.prepare("PRAGMA table_info($table)").use { row ->
             buildMap {
-                while (row.step()) put(row.getText(1), row.getText(2) to (row.getLong(3) == 1L))
+                while (row.step()) {
+                    put(row.getText(1), Column(row.getText(2), row.getLong(3) == 1L, if (row.isNull(4)) null else row.getText(4), row.getLong(5).toInt()))
+                }
             }
+        }
+
+    private fun actualIndices(connection: SQLiteConnection, table: String): List<String> =
+        connection.prepare("PRAGMA index_list($table)").use { row ->
+            buildList { while (row.step()) if (row.getText(3) == "c") add(row.getText(1)) }.sorted()
         }
 }

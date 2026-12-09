@@ -1,5 +1,219 @@
 <resources>
     <string name="app_name" translatable="false">Athlete</string>
+
+    <!-- Navigation -->
+    <string name="tab_today">Today</string>
+    <string name="tab_training">Training</string>
+    <string name="tab_insights">Insights</string>
+    <string name="tab_plan">Plan</string>
+    <string name="title_profile">Profile</string>
+    <string name="title_live">Live</string>
+    <string name="title_session">Session</string>
+    <string name="title_sensor">Sensors</string>
+    <string name="title_about">About this app</string>
+
+    <!-- Actions -->
+    <string name="action_back">Back</string>
+    <string name="action_open">Open</string>
+    <string name="action_open_live">Show live screen</string>
+    <string name="action_start">Start</string>
+    <string name="action_start_without_gps">Record without GPS</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_stop">Finish</string>
+    <string name="action_stop_confirm">Finish and save</string>
+    <string name="action_keep_recording">Keep recording</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_finish">Finish</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete session</string>
+    <string name="action_delete_confirm">Delete permanently</string>
+    <string name="action_app_settings">Open app settings</string>
+    <string name="action_location_settings">Open location settings</string>
+    <string name="action_manage_sensor">Manage chest strap</string>
+    <string name="action_enable_bluetooth">Turn on Bluetooth</string>
+    <string name="action_grant">Allow access</string>
+    <string name="action_search">Search</string>
+    <string name="action_forget_sensor">Forget this strap</string>
+    <string name="action_open_map">Open in map app</string>
+    <string name="action_share_gpx">Share GPX</string>
+    <string name="action_save_gpx">Save GPX…</string>
+
+    <!-- Sports and environment -->
+    <string name="sport_running">Running</string>
+    <string name="sport_walking">Walking/hiking</string>
+    <string name="sport_cycling">Cycling</string>
+    <string name="sport_other">Other cardio</string>
+    <string name="env_outdoor">outdoor</string>
+    <string name="env_indoor">indoor</string>
+    <string name="env_outdoor_gps">Outdoor (GPS)</string>
+    <string name="env_indoor_no_gps">Indoor (no GPS)</string>
+
+    <!-- Today -->
+    <string name="today_running">Running session</string>
+    <string name="today_start_endurance">Start endurance session</string>
+    <string name="today_more_interrupted">%1$d more interrupted sessions are listed under Insights.</string>
+    <string name="today_last_session">Last session</string>
+    <string name="today_no_session">No session recorded yet.</string>
+    <string name="today_week">This week</string>
+    <string name="today_week_not_yet">Weekly plan, planned versus done, weekly volumes and goals come with plans (stage 3).</string>
+    <string name="interrupted_title">Recording interrupted</string>
+    <string name="interrupted_text">%1$s from %2$s stopped unexpectedly. Last saved: %3$s. Everything up to then is kept; the time since is a gap.</string>
+    <string name="interrupted_hint">Continue adds to the same session after the gap. Finish ends it at the last saved time.</string>
+    <string name="state_interrupted">Interrupted – continue or finish it on Today.</string>
+    <string name="state_live">Recording</string>
+
+    <!-- Training -->
+    <string name="training_endurance">Endurance</string>
+    <string name="training_strength">Strength and benchmarks</string>
+    <string name="training_strength_not_yet">Strength logging comes in stage 2, benchmarks with plans in stage 3.</string>
+    <string name="training_already_running">A session is already recording.</string>
+    <string name="gps_permission_on_start">Location access will be asked for when you press Start.</string>
+    <string name="gps_disabled">Location is switched off on this phone. The session can start, but without a track until it is on.</string>
+    <string name="gps_ready_hint">GPS is used directly, without Google services. The first fix can take a minute outdoors.</string>
+    <string name="location_denied_title">No location access</string>
+    <string name="location_denied_text">Without location access no track, distance or pace can be recorded. You can record without GPS (time and heart rate) or allow access in the app settings.</string>
+    <string name="start_error">Recording could not start: %1$s</string>
+
+    <!-- Live -->
+    <string name="live_recording">Recording</string>
+    <string name="live_paused">Paused</string>
+    <string name="live_starting">Starting recording…</string>
+    <string name="live_saving">Saving…</string>
+    <string name="live_none">No session is recording.</string>
+    <string name="live_time">Moving time</string>
+    <string name="live_elapsed">Elapsed since start: %1$s</string>
+    <string name="live_hr">Heart rate (bpm)</string>
+    <string name="live_distance">Distance (km)</string>
+    <string name="live_pace">Pace (min/km)</string>
+    <string name="live_avg_pace">Average pace: %1$s min/km</string>
+    <string name="gps_state_no_permission">GPS: no location access – recording without track</string>
+    <string name="gps_state_disabled">GPS: location switched off</string>
+    <string name="gps_state_waiting">GPS: waiting for first fix</string>
+    <string name="gps_state_ok">GPS: fix, accuracy ±%1$s m</string>
+    <string name="gps_state_stale">GPS: no fix for %1$s s</string>
+    <string name="persist_late">Recording interrupted: saving is behind. Last saved %1$s.</string>
+    <string name="stop_title">Finish session?</string>
+    <string name="stop_text">The session is saved and the recording ends.</string>
+
+    <!-- Sensor states -->
+    <string name="sensor_not_set_up">No chest strap set up</string>
+    <string name="sensor_no_permission">Strap: no Bluetooth access</string>
+    <string name="sensor_bt_off">Strap: Bluetooth is off</string>
+    <string name="sensor_idle">%1$s: not connected</string>
+    <string name="sensor_connecting">%1$s: connecting…</string>
+    <string name="sensor_connected">%1$s: connected, starting data</string>
+    <string name="sensor_streaming">%1$s: receiving</string>
+    <string name="sensor_reconnecting">%1$s: connection lost, reconnecting…</string>
+    <string name="sensor_battery">battery %1$d%%</string>
+    <string name="sensor_explain_not_set_up">Search for your strap below. Sessions can be recorded without one.</string>
+    <string name="sensor_explain_no_permission">The app needs the “Nearby devices” permission to find and connect the strap.</string>
+    <string name="sensor_explain_bt_off">Bluetooth is off. Turn it on to connect the strap.</string>
+    <string name="sensor_explain_idle">The strap is connected only while the app is open or a session records.</string>
+    <string name="sensor_explain_connecting">Searching for the strap and connecting. Wear it with moistened electrodes so it wakes up.</string>
+    <string name="sensor_explain_connected">Connected; heart rate has not arrived yet.</string>
+    <string name="sensor_explain_streaming">Heart rate arrives. During a recording ECG and acceleration are recorded as well.</string>
+    <string name="sensor_explain_reconnecting">The connection was lost. The app keeps trying; while it is gone the recording has a gap and shows “––”.</string>
+    <string name="sensor_current">Current strap</string>
+    <string name="sensor_id">Device ID</string>
+    <string name="sensor_firmware">Firmware</string>
+    <string name="sensor_last_disconnect">Last disconnect</string>
+    <string name="sensor_recovery">Suggested by the sensor library: %1$s</string>
+    <string name="sensor_pairing_hint">The pairing seems broken. Remove the strap in the phone’s Bluetooth settings, then search and select it again here.</string>
+    <string name="sensor_search">Find strap</string>
+    <string name="sensor_search_hint">Put on the strap (moistened electrodes) so it switches on, then search. Tap the strap to use it.</string>
+    <string name="sensor_searching">Searching…</string>
+    <string name="sensor_none_found">No strap found yet.</string>
+    <string name="sensor_found_line">ID %1$s · signal %2$d dBm</string>
+    <string name="sensor_permission_denied">Without the “Nearby devices” permission the strap cannot be found.</string>
+    <string name="sensor_log">Recent connection events</string>
+
+    <!-- Insights and detail -->
+    <string name="insights_timeline">All sessions</string>
+    <string name="insights_empty">No sessions yet.</string>
+    <string name="insights_more">More views</string>
+    <string name="insights_more_not_yet">Strength history, benchmarks, body measures and weekly volumes follow in later stages.</string>
+    <string name="detail_missing">This session no longer exists.</string>
+    <string name="detail_live">This session is still recording; figures are preliminary.</string>
+    <string name="detail_figures">Figures</string>
+    <string name="detail_hr_curve">Heart rate</string>
+    <string name="detail_no_hr">No heart-rate values in this session.</string>
+    <string name="detail_track">Track</string>
+    <string name="detail_raw">Stored raw data</string>
+    <string name="detail_events">Events</string>
+    <string name="metric_active">Moving time</string>
+    <string name="metric_elapsed">Elapsed time</string>
+    <string name="metric_distance">Distance</string>
+    <string name="metric_avg_pace">Average pace</string>
+    <string name="metric_avg_hr">Average heart rate</string>
+    <string name="metric_max_hr">Highest heart rate</string>
+    <string name="metric_hr_valid">Time with valid heart rate</string>
+    <string name="metric_hr_gaps">Heart-rate gaps</string>
+    <string name="origin_measured">measured by the strap</string>
+    <string name="origin_measured_avg">calculated from values measured by the strap</string>
+    <string name="origin_calculated">calculated</string>
+    <string name="origin_calculated_gps">calculated from GPS fixes</string>
+    <string name="explain_active">Sum of the recorded intervals between start, pause, resume and finish. Paused time and the gap after an interruption are not counted.</string>
+    <string name="explain_elapsed">From start to finish, including pauses and gaps.</string>
+    <string name="explain_distance">Distance filter version %1$d: fixes with an accuracy worse than %2$d m and implausible jumps are dropped; distance only grows after %3$d m of movement, which ignores jitter while standing; pauses and gaps longer than 15 s are never bridged. No individual error is known; GPS distance is usually a few percent off.</string>
+    <string name="explain_avg_pace">Moving time divided by distance.</string>
+    <string name="explain_avg_hr">Arithmetic mean of all valid values received during moving time (about one per second). Values without skin contact are left out.</string>
+    <string name="explain_hr_valid">Moving time covered by valid values that are at most 5 s apart.</string>
+    <string name="explain_hr_gaps">Number of times valid values were more than 5 s apart during moving time, e.g. after a lost connection. Gaps are never filled in.</string>
+    <string name="explain_rr">Beat-to-beat intervals as the strap sends them, in units of 1/1024 s, stored unchanged.</string>
+    <string name="explain_segments">Pauses and gaps split the track into segments; they are exported as separate GPX segments and never joined by a line.</string>
+    <string name="chart_hr_legend">Shaded: paused or interrupted. Breaks in the line are gaps without values. Long recordings are reduced to the lowest and highest value per point on screen, so peaks stay visible.</string>
+    <string name="chart_hr_description">Heart-rate curve between %1$d and %2$d bpm over %3$s</string>
+    <string name="track_fixes">Fixes stored</string>
+    <string name="track_accepted">Fixes used</string>
+    <string name="track_rejected_accuracy">Dropped: inaccurate</string>
+    <string name="track_rejected_speed">Dropped: implausible jump</string>
+    <string name="track_paused">Not counted: paused</string>
+    <string name="track_segments">Segments</string>
+    <string name="track_legend">Track without map background, north up. Circle: start, square: end. For a map, open it in OsmAnd.</string>
+    <string name="export_hint">“Open in map app” hands over the track only (e.g. to OsmAnd). Share and Save include heart rate as a GPX extension, which some programs ignore.</string>
+    <string name="export_saved">GPX saved.</string>
+    <string name="export_failed">The GPX file could not be written.</string>
+    <string name="export_no_viewer">No app for GPX files is installed. Use Share or Save instead.</string>
+    <string name="raw_hr_values">Heart-rate values</string>
+    <string name="raw_rr_values">RR intervals</string>
+    <string name="raw_stream_value">%1$d samples, %2$s</string>
+    <string name="raw_none">No ECG or acceleration recorded.</string>
+    <string name="raw_files_total">Raw files on this phone</string>
+    <string name="delete_title">Delete session?</string>
+    <string name="delete_text">The session from %1$s is deleted permanently: %2$d heart-rate values, %3$d location fixes and the raw files (%4$s). There are no plan links yet. Files you already exported or shared are not affected.</string>
+
+    <!-- Plan -->
+    <string name="plan_title">Plans</string>
+    <string name="plan_not_yet">Plans with phases, weeks and goals, and plan import, come in stage 3. The exchange format is already defined (docs/formats/plan-format.md in the repository).</string>
+
+    <!-- Profile -->
+    <string name="profile_permissions">Permissions</string>
+    <string name="perm_nearby">Nearby devices (chest strap)</string>
+    <string name="perm_location">Precise location (outdoor track)</string>
+    <string name="perm_notifications">Notifications (running session)</string>
+    <string name="perm_granted">allowed</string>
+    <string name="perm_not_granted">not allowed</string>
+    <string name="perm_hint">Each permission is asked for when it is first needed. Without notifications a recording still runs, but is not shown in the notification shade.</string>
+    <string name="profile_storage">Storage</string>
+    <string name="storage_database">Database</string>
+    <string name="storage_raw">Raw files (ECG, acceleration)</string>
+    <string name="storage_hint">Measured on this phone, not estimated.</string>
+    <string name="profile_data">Data and backup</string>
+    <string name="profile_data_not_yet">Backup, restore and further exports come in a later version. Until then data exists only on this phone; GPX export is available per session.</string>
+    <string name="about_hint">Version, channel, launch counter and database schema</string>
+
+    <!-- Notification -->
+    <string name="channel_recording">Running session</string>
+    <string name="channel_alerts">Recording alerts</string>
+    <string name="notification_recording">%1$s · recording</string>
+    <string name="notification_paused">%1$s · paused</string>
+    <string name="notification_hr">HR %1$s</string>
+    <string name="notification_persist_late">Saving is behind!</string>
+    <string name="notification_interrupted_title">Recording interrupted</string>
+    <string name="notification_interrupted_text">The app was ended by the system. Open it to continue or finish the session.</string>
+
+    <!-- About (stage 0 status) -->
     <string name="status_title">Installation check</string>
     <string name="status_version">Version</string>
     <string name="status_channel">Channel</string>
@@ -8,5 +222,5 @@
     <string name="status_schema">Database schema</string>
     <string name="status_plan_schema">Plan format</string>
     <string name="status_sensor_sdk">Sensor library</string>
-    <string name="status_explanation">This build only verifies that updates keep stored data. If the launch counter keeps counting after an update, the pipeline works.</string>
+    <string name="status_explanation">The launch counter shows that updates keep stored data: it must keep counting after an update.</string>
 </resources>

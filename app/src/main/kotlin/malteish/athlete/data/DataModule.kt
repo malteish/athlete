@@ -23,4 +23,10 @@ object DataModule {
 
     @Provides
     fun installRecordDao(database: AppDatabase): InstallRecordDao = database.installRecordDao()
+
+    @Provides
+    fun sessionDao(database: AppDatabase): SessionDao = database.sessionDao()
+
+    @Provides
+    fun sensorDeviceDao(database: AppDatabase): SensorDeviceDao = database.sensorDeviceDao()
 }

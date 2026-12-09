@@ -1,0 +1,455 @@
+package malteish.athlete.sensor
+
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import android.util.Log
+import com.polar.androidcommunications.api.ble.model.DisInfo
+import com.polar.sdk.api.PolarBleApi
+import com.polar.sdk.api.PolarBleApi.PolarBleSdkFeature
+import com.polar.sdk.api.PolarBleApi.PolarDeviceDataType
+import com.polar.sdk.api.PolarBleApiCallback
+import com.polar.sdk.api.PolarBleApiDefaultImpl
+import com.polar.sdk.api.PolarBleDisconnectInfo
+import com.polar.sdk.api.model.EcgSample
+import com.polar.sdk.api.model.PolarHealthThermometerData
+import com.polar.sdk.api.model.PolarDeviceInfo
+import com.polar.sdk.api.model.PolarSensorSetting
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import malteish.athlete.data.SensorDeviceDao
+import malteish.athlete.data.SensorDeviceEntity
+
+/**
+ * Polar H10 through the Polar BLE SDK. All connection state is changed on one confined dispatcher, so SDK
+ * callbacks from any thread are serialised. Streams are restarted after every reconnection (spec 5.1), because
+ * the SDK reports the features as ready again.
+ */
+@Singleton
+class PolarHeartRateSensor @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val dao: SensorDeviceDao,
+) : HeartRateSensor {
+    private val confined = Dispatchers.Default.limitedParallelism(1)
+    private val crashGuard: CoroutineExceptionHandler = CoroutineExceptionHandler { _, e ->
+        Log.e(TAG, "sensor", e)
+        scope.launch { log("Error: ${e.message ?: e::class.simpleName}") }
+    }
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + confined + crashGuard)
+    private val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + crashGuard)
+
+    private val _status = MutableStateFlow(SensorStatus())
+    override val status: StateFlow<SensorStatus> = _status.asStateFlow()
+
+    // Large buffers: a slow collector delays the SDK flow instead of dropping values.
+    private val _heartRate = MutableSharedFlow<HrReading>(extraBufferCapacity = 256)
+    override val heartRate: SharedFlow<HrReading> = _heartRate.asSharedFlow()
+    private val _raw = MutableSharedFlow<RawBatch>(extraBufferCapacity = 256)
+    override val raw: SharedFlow<RawBatch> = _raw.asSharedFlow()
+
+    private val _log = MutableStateFlow<List<SensorLogEntry>>(emptyList())
+    override val log: StateFlow<List<SensorLogEntry>> = _log.asStateFlow()
+
+    // Confined state.
+    @Volatile
+    private var api: PolarBleApi? = null
+    private var remembered: RememberedSensor? = null
+    private var loaded = false
+    private var uiVisible = false
+    private var recording = false
+    private var connectRequested = false
+    private var connected = false
+    private var onlineStreamingReady = false
+    private var hrJob: Job? = null
+    private val rawJobs = mutableMapOf<SensorStream, Job>()
+
+    init {
+        scope.launch {
+            remembered = dao.remembered()?.let { RememberedSensor(it.id, it.name) }
+            loaded = true
+            reconcile()
+        }
+    }
+
+    override fun setUiVisible(visible: Boolean) {
+        scope.launch {
+            uiVisible = visible
+            if (visible) api?.foregroundEntered()
+            reconcile()
+        }
+    }
+
+    override fun setRecording(active: Boolean) {
+        scope.launch {
+            recording = active
+            reconcile()
+        }
+    }
+
+    override fun refresh() {
+        scope.launch { reconcile() }
+    }
+
+    override suspend fun remember(sensor: FoundSensor) {
+        dao.remember(SensorDeviceEntity(sensor.id, sensor.name, System.currentTimeMillis()))
+        scope.launch {
+            val previous = remembered
+            if (previous != null && previous.id != sensor.id) disconnect(previous.id)
+            remembered = RememberedSensor(sensor.id, sensor.name)
+            _status.update { SensorStatus(device = remembered) }
+            log("Remembered ${sensor.name}")
+            reconcile()
+        }.join()
+    }
+
+    override suspend fun forget() {
+        dao.clear()
+        scope.launch {
+            remembered?.let { disconnect(it.id) }
+            log("Forgot ${remembered?.name}")
+            remembered = null
+            _status.value = SensorStatus()
+            reconcile()
+        }.join()
+    }
+
+    override fun scan(): Flow<FoundSensor> {
+        if (!hasPermissions() || !bluetoothOn()) return emptyFlow()
+        return ensureApi().searchForDevice().map { FoundSensor(it.deviceId, it.name, it.rssi) }
+    }
+
+    /** Brings the connection in line with what is wanted. Runs on [confined]. */
+    private fun reconcile() {
+        if (!loaded) return
+        val device = remembered
+        if (device == null) {
+            _status.value = SensorStatus()
+            return
+        }
+        if (!hasPermissions()) {
+            _status.update { it.copy(device = device, connection = SensorConnection.NO_PERMISSION, streams = emptySet()) }
+            return
+        }
+        val api = ensureApi()
+        val wanted = uiVisible || recording
+        if (wanted && !connectRequested) {
+            if (!bluetoothOn()) {
+                _status.update { it.copy(device = device, connection = SensorConnection.BLUETOOTH_OFF, streams = emptySet()) }
+                return
+            }
+            try {
+                api.connectToDevice(device.id)
+                connectRequested = true
+                log("Connecting to ${device.name}")
+                _status.update { it.copy(device = device, connection = SensorConnection.CONNECTING) }
+            } catch (e: Exception) {
+                log("Connect failed: ${e.message}")
+            }
+        } else if (!wanted && connectRequested) {
+            disconnect(device.id)
+            _status.update { it.copy(device = device, connection = SensorConnection.IDLE, streams = emptySet()) }
+        } else if (!wanted) {
+            _status.update { it.copy(device = device, connection = SensorConnection.IDLE) }
+        }
+        if (connected) updateRawStreams(device.id)
+    }
+
+    private fun disconnect(id: String) {
+        stopAllStreams()
+        if (connectRequested) {
+            try {
+                api?.disconnectFromDevice(id)
+            } catch (e: Exception) {
+                log("Disconnect failed: ${e.message}")
+            }
+        }
+        connectRequested = false
+        connected = false
+        onlineStreamingReady = false
+    }
+
+    private fun ensureApi(): PolarBleApi = api ?: PolarBleApiDefaultImpl.defaultImplementation(context, FEATURES).also {
+        it.setApiCallback(callback)
+        it.setAutomaticReconnection(true)
+        api = it
+    }
+
+    private val callback = object : PolarBleApiCallback() {
+        override fun blePowerStateChanged(powered: Boolean) {
+            scope.launch {
+                log(if (powered) "Bluetooth on" else "Bluetooth off")
+                if (!powered) {
+                    connectRequested = false
+                    connected = false
+                    onlineStreamingReady = false
+                    stopAllStreams()
+                    if (remembered != null) {
+                        _status.update { it.copy(connection = SensorConnection.BLUETOOTH_OFF, streams = emptySet()) }
+                    }
+                }
+                reconcile()
+            }
+        }
+
+        override fun deviceConnecting(polarDeviceInfo: PolarDeviceInfo) {
+            scope.launch {
+                if (!isOurs(polarDeviceInfo.deviceId)) return@launch
+                _status.update {
+                    val reconnecting = it.connection == SensorConnection.RECONNECTING
+                    it.copy(connection = if (reconnecting) SensorConnection.RECONNECTING else SensorConnection.CONNECTING)
+                }
+            }
+        }
+
+        override fun deviceConnected(polarDeviceInfo: PolarDeviceInfo) {
+            scope.launch {
+                if (!isOurs(polarDeviceInfo.deviceId)) return@launch
+                connected = true
+                log("Connected")
+                _status.update { it.copy(connection = SensorConnection.CONNECTED, lastDisconnectReason = null, recoveryAction = null) }
+            }
+        }
+
+        override fun deviceDisconnected(polarDeviceInfo: PolarDeviceInfo, info: PolarBleDisconnectInfo) {
+            scope.launch {
+                if (!isOurs(polarDeviceInfo.deviceId)) return@launch
+                log("Disconnected: ${info.reason}, recovery ${info.recoveryAction}, GATT status ${info.gattStatus}")
+                _status.update { it.copy(lastDisconnectReason = info.reason.name, recoveryAction = info.recoveryAction.name) }
+                onDisconnected()
+            }
+        }
+
+        // SDK 9.0.0 calls both overloads, this one after the one above; handling is idempotent.
+        @Deprecated("Superseded by the overload with PolarBleDisconnectInfo")
+        override fun deviceDisconnected(polarDeviceInfo: PolarDeviceInfo) {
+            scope.launch { if (isOurs(polarDeviceInfo.deviceId)) onDisconnected() }
+        }
+
+        override fun bleSdkFeatureReady(identifier: String, feature: PolarBleSdkFeature) {
+            scope.launch {
+                if (!isOurs(identifier)) return@launch
+                when (feature) {
+                    PolarBleSdkFeature.FEATURE_HR -> startHr(identifier)
+                    PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING -> {
+                        onlineStreamingReady = true
+                        updateRawStreams(identifier)
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        override fun batteryLevelReceived(identifier: String, level: Int) {
+            scope.launch { if (isOurs(identifier)) _status.update { it.copy(batteryPercent = level) } }
+        }
+
+        override fun disInformationReceived(identifier: String, uuid: UUID, value: String) {
+            scope.launch {
+                if (isOurs(identifier) && uuid == FIRMWARE_REVISION) _status.update { it.copy(firmware = value) }
+            }
+        }
+
+        override fun disInformationReceived(identifier: String, disInfo: DisInfo) = Unit
+
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) = Unit
+    }
+
+    private fun isOurs(id: String) = remembered?.id == id
+
+    private fun onDisconnected() {
+        connected = false
+        onlineStreamingReady = false
+        stopAllStreams()
+        _status.update {
+            it.copy(
+                connection = if (connectRequested) SensorConnection.RECONNECTING else SensorConnection.IDLE,
+                streams = emptySet(),
+            )
+        }
+    }
+
+    private fun startHr(id: String) {
+        hrJob?.cancel()
+        hrJob = streamScope.launch {
+            while (isActive) {
+                try {
+                    val api = api ?: return@launch
+                    api.startHrStreaming(id).collect { data ->
+                        val now = SystemClock.elapsedRealtimeNanos()
+                        for (s in data.samples) {
+                            _heartRate.emit(HrReading(now, s.hr, s.rrs.toIntArray(), if (s.contactStatusSupported) s.contactStatus else null))
+                        }
+                        setStreamActive(SensorStream.HR, true)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    scope.launch { log("Heart-rate stream ended: ${e.message ?: e::class.simpleName}") }
+                }
+                setStreamActive(SensorStream.HR, false)
+                delay(RETRY_MS) // retried only while this job lives, i.e. until the next disconnect
+            }
+        }
+    }
+
+    private fun updateRawStreams(id: String) {
+        if (recording && onlineStreamingReady) {
+            for (stream in listOf(SensorStream.ECG, SensorStream.ACC)) {
+                if (rawJobs[stream]?.isActive != true) rawJobs[stream] = startRaw(id, stream)
+            }
+        } else {
+            rawJobs.values.forEach { it.cancel() }
+            rawJobs.clear()
+            _status.update { it.copy(streams = it.streams - SensorStream.ECG - SensorStream.ACC) }
+        }
+    }
+
+    private fun startRaw(id: String, stream: SensorStream): Job = streamScope.launch {
+        while (isActive) {
+            try {
+                val api = api ?: return@launch
+                when (stream) {
+                    SensorStream.ECG -> {
+                        val setting = api.requestStreamSettings(id, PolarDeviceDataType.ECG).maxSettings()
+                        val settings = describe(setting) + ("unit" to "uV")
+                        scope.launch { log("ECG stream $settings") }
+                        api.startEcgStreaming(id, setting).collect { data ->
+                            val now = SystemClock.elapsedRealtimeNanos()
+                            val samples = data.samples.filterIsInstance<EcgSample>()
+                            if (samples.isNotEmpty()) {
+                                _raw.emit(
+                                    RawBatch(
+                                        stream, now, LongArray(samples.size) { samples[it].timeStamp },
+                                        listOf(IntArray(samples.size) { samples[it].voltage }), settings,
+                                    ),
+                                )
+                            }
+                            setStreamActive(stream, true)
+                        }
+                    }
+                    SensorStream.ACC -> {
+                        val setting = accSetting(api.requestStreamSettings(id, PolarDeviceDataType.ACC))
+                        val settings = describe(setting) + ("unit" to "mG")
+                        scope.launch { log("Accelerometer stream $settings") }
+                        api.startAccStreaming(id, setting).collect { data ->
+                            val now = SystemClock.elapsedRealtimeNanos()
+                            val s = data.samples
+                            if (s.isNotEmpty()) {
+                                _raw.emit(
+                                    RawBatch(
+                                        stream, now, LongArray(s.size) { s[it].timeStamp },
+                                        listOf(IntArray(s.size) { s[it].x }, IntArray(s.size) { s[it].y }, IntArray(s.size) { s[it].z }),
+                                        settings,
+                                    ),
+                                )
+                            }
+                            setStreamActive(stream, true)
+                        }
+                    }
+                    SensorStream.HR -> return@launch
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                scope.launch { log("${stream.name} stream ended: ${e.message ?: e::class.simpleName}") }
+            }
+            setStreamActive(stream, false)
+            delay(RETRY_MS)
+        }
+    }
+
+    private fun setStreamActive(stream: SensorStream, active: Boolean) {
+        _status.update { s ->
+            val streams = if (active) s.streams + stream else s.streams - stream
+            val connection = when {
+                s.connection == SensorConnection.CONNECTED && SensorStream.HR in streams -> SensorConnection.STREAMING
+                s.connection == SensorConnection.STREAMING && SensorStream.HR !in streams -> SensorConnection.CONNECTED
+                else -> s.connection
+            }
+            if (streams == s.streams && connection == s.connection) s else s.copy(streams = streams, connection = connection)
+        }
+    }
+
+    private fun stopAllStreams() {
+        hrJob?.cancel()
+        hrJob = null
+        rawJobs.values.forEach { it.cancel() }
+        rawJobs.clear()
+        _status.update { it.copy(streams = emptySet()) }
+    }
+
+    private fun hasPermissions(): Boolean = PERMISSIONS.all {
+        context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun bluetoothOn(): Boolean =
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+
+    private fun log(message: String) {
+        _log.update { (it + SensorLogEntry(System.currentTimeMillis(), message)).takeLast(LOG_SIZE) }
+    }
+
+    companion object {
+        val PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        private val FEATURES = setOf(
+            PolarBleSdkFeature.FEATURE_HR,
+            PolarBleSdkFeature.FEATURE_BATTERY_INFO,
+            PolarBleSdkFeature.FEATURE_DEVICE_INFO,
+            PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING,
+        )
+        private val FIRMWARE_REVISION: UUID = UUID.fromString("00002a26-0000-1000-8000-00805f9b34fb")
+        private const val RETRY_MS = 2_000L
+        private const val TAG = "PolarSensor"
+        private const val LOG_SIZE = 40
+
+        /** Accelerometer: 50 Hz and ±8 g where offered (see docs/formats/raw-stream-format.md for the reasoning). */
+        private fun accSetting(available: PolarSensorSetting): PolarSensorSetting {
+            val s = available.settings
+            fun pick(type: PolarSensorSetting.SettingType, preferred: Int): Int? {
+                val options = s[type] ?: return null
+                return if (preferred in options) preferred else options.maxOrNull()
+            }
+            val chosen = buildMap {
+                pick(PolarSensorSetting.SettingType.SAMPLE_RATE, 50)?.let { put(PolarSensorSetting.SettingType.SAMPLE_RATE, it) }
+                pick(PolarSensorSetting.SettingType.RANGE, 8)?.let { put(PolarSensorSetting.SettingType.RANGE, it) }
+                s[PolarSensorSetting.SettingType.RESOLUTION]?.maxOrNull()?.let { put(PolarSensorSetting.SettingType.RESOLUTION, it) }
+                s[PolarSensorSetting.SettingType.CHANNELS]?.maxOrNull()?.let { put(PolarSensorSetting.SettingType.CHANNELS, it) }
+            }
+            return PolarSensorSetting(chosen)
+        }
+
+        private fun describe(setting: PolarSensorSetting): Map<String, String> =
+            setting.settings.entries.associate { (type, values) ->
+                when (type) {
+                    PolarSensorSetting.SettingType.SAMPLE_RATE -> "sampleRateHz"
+                    PolarSensorSetting.SettingType.RESOLUTION -> "resolutionBits"
+                    PolarSensorSetting.SettingType.RANGE -> "rangeG"
+                    PolarSensorSetting.SettingType.CHANNELS -> "channels"
+                } to values.joinToString(",")
+            }
+    }
+}

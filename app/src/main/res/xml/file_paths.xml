@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only GPX exports written to the cache are shared, with a temporary read grant (spec 5.4). -->
+<paths>
+    <cache-path name="exports" path="exports/" />
+</paths>

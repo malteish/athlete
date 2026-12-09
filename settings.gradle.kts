@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 rootProject.name = "athlete"
 include(":app")
 include(":core:plan")
+include(":core:recording")
