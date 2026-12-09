@@ -1,281 +1,449 @@
-# Athlete – Spezifikation v0.3 (Entwurf zur gemeinsamen Verfeinerung)
+# Athlete – Spezifikation v0.7 (Entwurf zur gemeinsamen Verfeinerung)
 
-Stand: 2026-12-08 · Status: Entwurf. Beschlossen sind bisher: Name „Athlete“, App-ID `malteish.athlete` (Nightly: `malteish.athlete.nightly`), Repository-Name `athlete`, MIT-Lizenz, Kraft vor Planung, Karte über OsmAnd, Code und Entwicklerdoku auf Englisch, Vorrang für Training und Trainingspläne vor Erholungs- und HRV-Auswertung.
-Grundlage sind sieben Rechercheberichte in [`docs/research/`](research/). Angaben, die dort als unbelegt markiert sind, stehen in [Abschnitt 13](#13-risiken-und-ungeprüfte-annahmen).
+Stand: 2026-12-09 · Status: Entwurf.
 
-Kennzeichnung im Text: **[MVP]** erste nutzbare Version · **[Später]** geplant, aber nicht zuerst · **[Nicht]** bewusst ausgeschlossen.
+**Beschlossen:** Name „Athlete“, App-ID `malteish.athlete` (Nightly: `malteish.athlete.nightly`), Repository-Name `athlete`, MIT-Lizenz, natives Kotlin mit Compose, Kraft vor Planung, Karte über OsmAnd, Code und Entwicklerdoku auf Englisch, Vorrang für Training und Trainingspläne vor Erholungs- und HRV-Auswertung, dunkles Design als Standard, Anbindung des H10 über das Polar-SDK mit Speicherung der Rohdaten, Freitextnotizen statt strukturierter Beschwerde-Abfragen, RIR standardmäßig ausgeblendet, Import und Export von Kraftdaten ab Etappe 2, kein FIT.
+
+**Grundlagen:** sieben Rechercheberichte in [`docs/research/`](research/) und zwei unabhängige Reviewrunden in [`docs/review/`](review/). v0.4 arbeitet die 27 Befunde der ersten Runde ein, v0.5 die zwölf der Nachprüfung; die Zuordnung steht in [`01-antwort.md`](review/01-antwort.md) und [`02-antwort.md`](review/02-antwort.md).
+
+Kennzeichnung: **[MVP]** Etappen 0–3, die erste vollständig nutzbare Version · **[Ausbau]** Etappen 4–5 · **[Zugabe]** Etappe 6, optional · **[Nicht]** bewusst ausgeschlossen.
 
 ---
 
 ## 1. Vision und Leitprinzipien
 
-Ein Trainingsbegleiter für Android, der Kraft, Ausdauer und Erholung in *einer* App zusammenführt und beim **Ausführen, Lernen und Planen** hilft. Gebaut für Menschen, die mehrere Disziplinen kombinieren, auf ein fernes Ziel hinarbeiten und ihre Daten selbst besitzen wollen.
+Ein Trainingsbegleiter für Android, der Kraft- und Ausdauertraining in *einer* App aufzeichnet und das Training nach einem Plan begleitet. Der Kernablauf lautet:
 
-1. **Lokal.** Keine Cloud, kein Konto; alle Daten liegen auf dem Gerät. Die App braucht derzeit kein Internet und fordert die Berechtigung deshalb nicht an. Das ist kein Dogma: Sobald eine Funktion davon wirklich profitiert, wird neu entschieden.
-2. **Rohdaten sind heilig.** RR-Intervalle, GPS-Punkte und Sätze werden unverändert gespeichert. Jede Auswertung ist daraus neu berechenbar und trägt eine Algorithmus-Version.
-3. **Ehrliche Zahlen.** Schätzwerte werden als Schätzung mit Fehlerbereich gezeigt, Bewertungen gegen den persönlichen Normalbereich statt gegen Bevölkerungsnormen. Kein undurchsichtiger Gesamt-Score.
-4. **Werkzeug, kein Coach.** Die App macht Pläne anlegbar, anpassbar und überprüfbar. Planinhalte und ihre Bewertung entstehen außerhalb; die App gibt keine medizinischen Ratschläge.
-5. **Daten gehören dem Nutzer.** Vollständiger, dokumentierter Export und Import von Daten *und* Einstellungen, sichtbar platziert.
-6. **Modernes UI als Kernanforderung.** Schnell, einhändig bedienbar, ohne Streak-Druck, Social Feed oder Gamification.
-7. **Zusammenstecken statt nachbauen.** Was ein anderes Werkzeug gut erledigt, bleibt dort und wird über offene Dateiformate und Android-Intents angebunden: Karten in OsmAnd, Planerstellung mit KI-Assistent oder Texteditor, Ordner-Synchronisation mit Syncthing. Die App selbst bleibt *eine* App, weil ihr Wert im gemeinsamen Datenbestand liegt (siehe [Abschnitt 8](#8-technik)).
+> **Plan importieren → heute trainieren → Abweichung festhalten → Plan fortschreiben.**
+
+1. **Lokal.** Keine Cloud, kein Konto. Daten bleiben im App-Speicher, bis der Nutzer sie ausdrücklich übergibt (Export, Backup-Ordner, Teilen). Die App braucht derzeit kein Internet und fordert die Berechtigung deshalb nicht an; das ist kein Dogma.
+2. **Aufgezeichnetes bleibt erhalten.** Empfangene Sensordaten und eingegebene Sätze werden nie überschrieben. Korrekturen liegen als eigene Schicht darüber und sind rücknehmbar. Nur ausdrückliches Löschen entfernt Daten endgültig.
+3. **Nachrechenbar.** Jede abgeleitete Zahl nennt Formel, Parameter, Eingangsdaten und Version und lässt sich daraus neu berechnen.
+4. **Ehrliche Zahlen.** Jede Kennzahl zeigt ihre Herkunft (gemessen, berechnet, geschätzt). Wo kein individueller Fehler bekannt ist, steht das dort in einem Satz, statt ein Fehlerband zu erfinden. Kein Gesamt-Score, keine Ampel für Verletzung oder Erholung.
+5. **Werkzeug, kein Coach.** Die App macht Pläne anlegbar, anpassbar und überprüfbar. Planinhalte und ihre Bewertung entstehen außerhalb. Die App gibt keine medizinischen Aussagen.
+6. **Einfach bedienbar, ohne zu verstecken.** Der häufigste Schritt braucht einen Tipp. Jede Zahl ist antippbar und führt zu Rohwert, Formel und Quelle. Nichts wird vereinfacht, indem es weggelassen wird.
+7. **Zusammenstecken statt nachbauen.** Karten in OsmAnd, Planerstellung mit KI-Assistent oder Texteditor, Ordner-Synchronisation mit Syncthing. Angebunden wird über offene Dateiformate und Android-Intents.
 
 ## 2. Zielgruppe und Referenz-Anwendungsfall
 
-Technisch versierte Freizeitsportler mit Brustgurt. Als Leitbeispiel für die Auslegung dient: kraftsporterfahrene Person, Wiedereinstieg ins Laufen nach einer Verletzung, Fernziel ein langer Hindernislauf in rund zehn Monaten. Daraus folgen die Schwerpunkte dieser Spezifikation:
+Technisch versierte Freizeitsportler mit Brustgurt. Leitbeispiel für die Auslegung: kraftsporterfahrene Person, Wiedereinstieg ins Laufen nach einer Verletzung, Fernziel ein langer Hindernislauf in rund zehn Monaten. Daraus folgen die Schwerpunkte:
 
-- Training nach **Phasen** und **Fähigkeiten** statt nach Sportarten
-- **Langzeitziele** mit Zwischenmeilensteinen und Ausweichzielen
-- **Belastungssteuerung und Verletzungsprävention** über nachvollziehbare Warnregeln
-- **Geh-Lauf-Intervalle**, Indoor-Einheiten ohne GPS (Laufband) und Alternativtraining
-- **VO2max-Verlauf** mit phasengerechten Methoden
+- Training nach **Phasen** und **Fähigkeiten**
+- **Langzeitziele** mit Meilensteinen und Ausweichzielen
+- **Belastung nachvollziehbar machen**, statt Risiko vorherzusagen
+- **Geh-Lauf-Intervalle**, Indoor-Einheiten ohne GPS, Alternativtraining
 
-**Priorität:** Zuerst kommt, was zweifelsfrei funktioniert und täglich gebraucht wird: Training aufzeichnen und nach Plan trainieren. Erholungs- und HRV-Auswertung beruht auf einer schwächeren Datenlage und ist Zugabe für später. Die RR-Intervalle werden trotzdem von Anfang an mitgespeichert, weil das nichts kostet und spätere Auswertungen rückwirkend ermöglicht.
-
-Zielsystem: Pixel 8 Pro mit GrapheneOS (derzeit Android 17), Polar H10. Andere Geräte und Gurte sollen funktionieren, werden aber nicht aktiv getestet.
+Zielsystem: Pixel 8 Pro mit GrapheneOS, Polar H10. Andere Android-Geräte sollen funktionieren, werden aber nicht aktiv getestet; andere Gurte folgen im Ausbau.
 
 ## 3. Funktionsumfang
 
-### 3.1 Aufzeichnung Ausdauer
+### 3.1 Ausdauer aufzeichnen
 
-- **[MVP]** Sportarten Laufen, Gehen/Wandern, Radfahren, freies Cardio; jeweils outdoor (GPS) oder indoor (ohne GPS, Distanz manuell nachtragbar).
-- **[MVP]** Erfasst werden Herzfrequenz, RR-Intervalle, GPS-Rohpunkte, barometrische Höhe, Runden, Pausen, Sensorlücken.
-- **[MVP]** Strukturierte Einheiten als Schrittfolge (Dauer oder Distanz, Ziel als HF-Zone, Tempo oder Belastungsempfinden, Wiederholungen), mit Sprachansage und Vibrationsmuster. Damit sind Geh-Lauf-Intervalle abgedeckt.
-- **[MVP]** Aufzeichnung läuft stundenlang bei ausgeschaltetem Bildschirm und übersteht einen Absturz der App (fortlaufendes Schreiben in die Datenbank, höchstens 5 s Verlust).
-- **[MVP]** Nach jeder Einheit: Belastungsempfinden (Session-RPE, 0–10) und optional Schmerz-Check-in.
-- **[MVP]** Auswertung je Einheit: Zeit in Zonen, Tempo, Höhenmeter, HF-Drift, Effizienzfaktor (Tempo je Herzschlag), Erholungspuls nach 60 s, Trainingslast.
-- **[MVP]** „In OsmAnd anzeigen“: Die Strecke wird als GPX an OsmAnd übergeben. Eine eigene Karte baut die App nicht; ohne OsmAnd zeigt sie die Streckenlinie ohne Hintergrund.
-- **[Später]** Live-Kopplung mit OsmAnd während der Einheit (Strecke dort mitlaufen lassen, Navigation entlang einer geplanten Route), steigungsbereinigtes Tempo, weitere Sensoren (Trittfrequenz, Leistung).
+- **[MVP]** Sportarten Laufen, Gehen/Wandern, Radfahren, freies Cardio; jeweils outdoor (mit Standort) oder indoor (ohne Standort, Distanz nachtragbar). Indoor fordert keine Standortfreigabe an.
+- **[MVP]** Erfasst werden Herzfrequenz, RR-Intervalle, EKG und Beschleunigung des Gurts (siehe [5.1](#51-brustgurt)), Standortfixes, Luftdruck, Runden, Pausen, Schrittwechsel und Empfangslücken.
+- **[MVP]** Strukturierte Einheiten als Schrittfolge mit Dauer und Wiederholungen, angesagt per Sprache, Vibration und Anzeige. Jeder Schritt trägt eine Bewegungsart (Gehen, Laufen, …), damit Lauf- und Gehanteile getrennt zählbar sind. Damit sind Geh-Lauf-Intervalle abgedeckt. Zeitintervalle funktionieren auch indoor ohne Gurt und bei gesperrtem Display. **[Ausbau]** Schritte nach Distanz und Ziele nach HF-Bereich oder Tempo.
+- **[MVP]** Zusage bei Abbruch: Siehe [Abschnitt 5.2](#52-aufzeichnungsdienst-und-zusagen).
+- **[MVP]** Nach der Einheit: Belastungsempfinden (0–10 mit beschrifteten Ankern, nachtragbar) und eine Freitextnotiz.
+- **[MVP]** Zusammenfassung: Bewegungszeit, verstrichene Zeit, Zeit mit gültiger Herzfrequenz, Distanz, Tempo, Anstieg, HF-Verlauf, Runden und Schritte. Lücken bleiben als Lücken sichtbar.
+- **[MVP]** „In OsmAnd anzeigen“ und GPX-Export; ohne OsmAnd zeigt die App die Streckenlinie ohne Kartenhintergrund.
+- **[Ausbau]** Zeit in Bereichen, Verhältnis Geschwindigkeit zu Herzfrequenz, Drift, Erholungspuls (Definitionen in [3.9](#39-tests-zonen-und-last-ausbau)).
 
-### 3.2 Kraftsport
+### 3.2 Kraft aufzeichnen
 
-- **[MVP]** Satzweises Protokoll: Übung, Last, Wiederholungen, Satztyp (Aufwärm-, Arbeits-, Drop-, AMRAP-Satz), optional „Wiederholungen in Reserve“ (RIR). Supersätze als Gruppierung. Pausenzeit ergibt sich aus den Zeitstempeln.
-- **[MVP]** Jede Übung hat ein Messprofil, das die Eingabefelder bestimmt: Gewicht×Wdh., Körpergewicht (mit Zusatzlast oder Unterstützung), nur Wdh., Zeit (Halteübungen), Gewicht×Zeit, Distanz×Gewicht (Tragen), Distanz×Zeit, Geräteeinheiten. Das deckt Calisthenics, Griff- und Trageübungen ab.
-- **[MVP]** Übungskatalog aus dem wger-Datenbestand (Texte, deutsch und englisch, Lizenz CC BY-SA) plus eigene Übungen und Varianten.
-- **[MVP]** Vorlagen, „letztes Mal“-Werte, vorgeschlagene nächste Last nach wählbarer Regel (linear, doppelte Progression, RIR-Ziel). Jeder Vorschlag zeigt seine Begründung.
-- **[MVP]** Kennzahlen: geschätztes 1RM (Epley, mit Fehlerband, nur bis 12 Wdh.), harte Sätze je Muskelgruppe und Woche, Bestleistungen (Gewicht, Wdh. bei Gewicht, Zeit, Distanz).
-- **[MVP]** Herzfrequenz läuft mit, wenn der Gurt verbunden ist; sie wird beschreibend gezeigt.
-- **[Später]** Wellen-/Blockprogramme, Entlastungswochen-Logik, Hantelscheiben-Rechner.
-- **[Nicht]** Kalorienschätzung aus Herzfrequenz im Krafttraining, „Kraftstandards“-Tabellen.
+- **[MVP]** Satzweises Protokoll: Übung, Last, Wiederholungen. Satzeigenschaften sind kombinierbar (Aufwärmen, Drop, bis zur Erschöpfung); Supersätze sind eine Gruppierung.
+- **[MVP]** **Freitextnotiz an jeder Übung** (und an der Einheit), während des Trainings mit einem Tipp erreichbar. Die Notiz vom letzten Mal steht beim nächsten Training an derselben Übung. Das ist der Ort für alles, was sich nicht in Zahlen fassen lässt: Ausführung, Tagesform, Beschwerden.
+- **[MVP]** „Wiederholungen in Reserve“ (RIR) ist standardmäßig ausgeblendet, weil die Selbsteinschätzung unzuverlässig ist. Wer es will, schaltet die Spalte in den Einstellungen ein; keine Kennzahl setzt RIR voraus.
+- **[MVP]** Jede Übung hat ein Messprofil, das die Eingabefelder bestimmt: Gewicht×Wdh., Körpergewicht (mit Zusatzlast oder Unterstützung), nur Wdh., Zeit, Gewicht×Zeit, Distanz×Gewicht, Distanz×Zeit, Gerätestufe (ordinal, wird nie in kg umgerechnet). Die Lastkonvention (je Hantel oder gesamt) gehört zur Übung.
+- **[MVP]** Übungskatalog aus freigegebenen wger-Datensätzen plus eigene Übungen und Varianten. Vergleiche („letztes Mal“, Bestleistung) gelten je Variante und Gerät.
+- **[MVP]** Vorlagen. Jede Satzzeile zeigt die Werte vom letzten vergleichbaren Training und ist damit vorbelegt; gesteigert wird nach eigenem Empfinden. **[Ausbau]** Auf Wunsch ein Lastvorschlag nach einer gewählten Regel, mit sichtbarer Begründung; standardmäßig aus.
+- **[MVP]** Pausentimer misst die Zeit seit der Satzbestätigung. Eine echte Satzpause wird nur ausgewiesen, wenn auch der Satzbeginn erfasst ist.
+- **[MVP]** Bei Übungen mit Körpergewicht wird das zeitlich passende Körpergewicht mit Quelle gespeichert.
+- **[MVP]** Kennzahlen:
+  - *Bestleistungen je Wiederholungszahl:* höchste Last für 1, 2, 3 … Wiederholungen und meiste Wiederholungen je Last. Das sind gemessene Werte; sie zeigen Fortschritt über verschiedene Wiederholungsbereiche, ohne etwas hochzurechnen.
+  - *Arbeitssätze* je Muskelgruppe und Woche als reine Zählung: alle Sätze außer Aufwärmsätzen. Ein Satz mit angehängten Drop-Teilen zählt einmal. Direkte und indirekte Beteiligung stehen nebeneinander, ohne Zielband. Die Zahl sagt nichts über die Härte der Sätze.
+  - *Bestleistungen* je Variante: Last, Wiederholungen bei Last, Zeit, Distanz.
+- **[MVP]** Herzfrequenz läuft mit, wenn der Gurt verbunden ist, und wird beschreibend gezeigt.
+- **[MVP]** **Import und Export von Kraftdaten** in einem eigenen, dokumentierten Format (JSON mit Schema, zusätzlich CSV zum Lesen): Einheiten mit Sätzen und Notizen, Vorlagen und eigene Übungen. Der Rundlauf Export → Import ergibt denselben Bestand. Für Verweise auf Übungen und für Validierungsfehler gelten dieselben Regeln wie beim Planaustausch (3.5), damit ein Assistent Kraftdaten lesen und Vorlagen schreiben kann.
+- **[Nicht]** Geschätztes 1RM (ohne grenznahe Sätze und ohne RIR nur eine unscharfe Untergrenze), Kalorienschätzung, „Kraftstandards“-Tabellen, behauptete Volumenschwellen.
 
-### 3.3 Erholung (Zugabe, nach den Kernfunktionen)
+### 3.3 Nachtragen, korrigieren, löschen
 
-Dieser Bereich ist bewusst nachrangig. Im MVP bleibt davon nur, was Training und Planung direkt brauchen.
+Ein versehentlich gestopptes Training oder ein vergessener Satz ist der Normalfall.
 
-- **[MVP]** Körpergewicht mit geglättetem Trend (wird für Übungen mit Körpergewicht gebraucht).
-- **[MVP]** Freie Tagesnotiz und Marker (krank, Reise, Pause), weil sie Plan und Ziele anhalten.
-- **[Später]** Geführte **Morgenmessung**: 3 min, davon die ersten 60 s zur Stabilisierung, freie Atmung, feste Körperposition. Ergebnis RMSSD und Ruhepuls, Signalqualität live sichtbar.
-- **[Später]** Artefakterkennung nach Lipponen & Tarvainen (das Verfahren hinter Kubios). Messungen mit über 5 % korrigierten Schlägen gehen nicht in die Basislinie ein.
-- **[Später]** Bewertung: 7-Tage-Mittel von ln(RMSSD) gegen den persönlichen 60-Tage-Normalbereich; ebenso Ruhepuls. Darstellung als Ampel *je Marker* mit einem erklärenden Satz.
-- **[Später]** Tages-Check-in mit fünf Fragen (Müdigkeit, Schlafqualität, Muskelkater, Stress, Stimmung) und Markern (krank, Alkohol, Reise, Notiz).
-- **[Später]** Schlafprotokoll manuell (unter 30 s): Bettzeit, Aufstehzeit, Qualität. Daraus Dauer, Regelmäßigkeit, Schlafschuld gegen selbst gesetzten Bedarf.
-- **[Später]** Orthostatischer Test, weitere Körpermaße. Nachtmessung mit Gurt nur als Ausnahmefall mit niedriger Priorität; die Morgenmessung ist der Standard.
-- **[Nicht]** Schlafphasen, „Stress“-Werte aus HRV, LF/HF-Verhältnis, Vorhersage von Verletzung oder Krankheit, Diagnose von Rhythmusstörungen.
+- **[MVP]** Vergangene Einheiten ohne Sensordaten manuell anlegen.
+- **[MVP]** Sätze, Distanz, Belastungsempfinden und Zuordnung zum Plan nachträglich ändern. Satzbestätigung ist sofort rücknehmbar.
+- **[MVP]** Einheiten teilen und zusammenführen; mögliche Duplikate werden angeboten, zusammengeführt wird nur auf Wunsch.
+- **[MVP]** Löschen zeigt vorher, welche Soll-Ist-Verknüpfungen betroffen sind. Endgültiges Löschen umfasst Rohdaten und Zwischenspeicher und weist auf bestehende externe Sicherungen hin.
+- **[MVP]** Zeit: lokales Trainingsdatum, Zeitzone (IANA), tatsächliche Dauer und UTC-Zeitpunkt werden getrennt gespeichert. Sommerzeit, Mitternacht und Reisen ändern die gewählte Wochenzuordnung nicht.
+- **[MVP]** Einheiten: intern einheitlich, Anzeige und Import ausdrücklich (km/h oder min/km, kg oder lb).
 
-### 3.4 Tests und Leistungsdiagnostik
+### 3.4 Pläne, Phasen und Fähigkeiten
 
-Alle Tests sind geführt (Schritt für Schritt), zeigen vorab Sicherheitsfragen und Abbruchkriterien und enden mit Ergebnis, Unsicherheit und der Frage „Zonen aktualisieren?“.
+Die App ist Plan-*Editor* und Plan-*Begleiter*. Sie erzeugt keine Pläne.
 
-| Test | Zweck | Status |
-|---|---|---|
-| HFmax-Feldtest (Laufen, Rad) | maximale Herzfrequenz, je Sportart getrennt | MVP |
-| 30-min-Zeitfahren | Herzfrequenz an der anaeroben Schwelle (Mittel der letzten 20 min) | MVP |
-| Rampentest mit DFA-α1 | aerobe Schwelle (α1 = 0,75) und anaerobe Schwelle (0,5) aus RR-Intervallen, als Schätzung gekennzeichnet; individuell gemischte Belege | Später |
-| Sprechtest | Gegenprobe für die aerobe Schwelle | MVP |
-| Rockport-Gehtest (1 Meile) | VO2max-Schätzung, solange nicht gelaufen wird | MVP |
-| Cooper-Test / 2,4 km | VO2max-Schätzung bei freigegebener Intensität | Später |
-| Passive VO2max-Schätzung | aus HF und Tempo flacher, gleichmäßiger Läufe | Später |
-| Kritische Geschwindigkeit | aus 2–4 Maximalversuchen | Später |
-| Fähigkeits-Benchmarks | frei definierbar (z. B. Hängezeit, Tragestrecke, Fersenheben) | MVP |
-| Conconi-Test | – | Nicht (unzuverlässig) |
+- **[MVP]** Ein **Plan** hat Phasen, Wochen und Termine und verweist über IDs auf Ziele und Fähigkeiten. Ein Plan kann mehreren Zielen dienen.
+  - *Phase:* Name, Zielsetzung, Dauerspanne, Ein- und Austrittsbedingungen zum manuellen Abhaken. **[Ausbau]** Bedingungen, die sich über eine deklarative Regel selbst erfüllen (z. B. „Benchmark X ≥ Wert“).
+  - *Woche:* lokales Startdatum in der Zeitzone des Plans, Typ (Belastung, Erholung, Tapering, Wettkampf), Sollwerte.
+  - *Termin (geplante Einheit):* Schrittfolge oder Satzvorgaben, Fähigkeits-Tags, Priorität und entweder festes Datum oder Fenster, in dem er verschoben werden darf.
+- **[MVP]** **Start aus dem Plan:** Beim Start wird die gültige Vorgabe als unveränderliche **Soll-Fassung** an die Einheit geheftet. Sie enthält Termin-ID, Planrevision, lokales Datum mit Zeitzone, die Schritte oder Satzvorgaben samt Einheiten sowie die damaligen Ziel- und Fähigkeitsbezüge im Wortlaut, nicht nur als Verweis. Spätere Planänderungen, Umbenennungen und Archivierungen ändern sie nicht.
+- **[MVP]** **Nachträglich zuordnen:** Ungeplantes Training lässt sich einem Termin zuordnen oder davon lösen. Die App zeigt die dafür gewählte Soll-Fassung zur Bestätigung; die Zuordnung ist rücknehmbar. Beim Teilen und Zusammenführen bleiben Zuordnungen je Abschnitt bzw. Satz erhalten.
+- **[MVP]** **Wochenbilanz:** Absolvierte Termine werden gegen ihre angeheftete Soll-Fassung bewertet, offene gegen den aktuellen Plan. Ändert ein Import einen bereits absolvierten Termin, bleibt dieser absolviert und erscheint nicht erneut als offen; die Abweichung zwischen damaligem und heutigem Soll ist einsehbar.
+- **[MVP]** **Vollständig in der App bearbeitbar:** Pläne, Phasen, Wochen und Termine anlegen, ändern, kopieren und löschen; Termine verschieben (Ziehen oder Datumsauswahl), tauschen, auslassen; Schritte und Satzvorgaben ändern. Der JSON-Austausch ist ein zweiter Weg, kein Ersatz. Jede Änderung ist rücknehmbar und steht mit Zeitpunkt und Urheber (lokal, Import) im Änderungsprotokoll.
+- **[MVP]** **Soll-Ist** neutral formuliert („4 von 5 geplanten Einheiten“). Dieselben Ist-Minuten zählen im Wochenumfang genau einmal.
+- **[MVP]** **Fähigkeiten** sind frei definierbare Tags für Termine und Benchmarks (Vorschlag: aerobe Basis, Maximalkraft, Kraftausdauer, Zugkraft, Griff, Tragen, Sprungkraft, Beweglichkeit, Technik). Ein Tag sagt, was trainiert wurde, nicht, dass sich die Fähigkeit verändert hat; das zeigen nur Benchmarks.
+- **[MVP]** **Benchmark:** frei definierter Test mit Aufbau, Seite, Hilfsmitteln, Abbruchbedingung, Messrichtung und Protokollfassung. Ergebnisse werden erfasst und als Liste gezeigt. **[Ausbau]** Verlaufsdiagramme; sie vergleichen nur Versuche derselben Fassung. Keine zusammengesetzten Fähigkeitswerte, keine allgemeinen Richtwerte.
+- **[MVP]** **Pause-Marker** (krank, Reise, Pause): markierte Tage zählen im Soll-Ist als pausiert statt als ausgelassen. **[Ausbau]** Verschieben der verschiebbaren Termine und relativen Fristen nach einer Vorschau. Feste Ereignisdaten bleiben immer fest und sichtbar.
+- **[MVP]** **Einschränkungen** mit Quelle, Gültigkeit und Geltungsbereich (z. B. „höchstens 3 Lauftage je Woche bis …“). Konflikte werden beim Planen erklärt, tatsächliche Überschreitungen protokolliert. Die App blockiert nichts.
+- **[Ausbau]** Vorlagen für ganze Pläne (Kopie mit Herkunftsfassung), Hinweise zur Verträglichkeit von Kraft und Ausdauer.
 
-**Zonen [MVP]:** fünf Zonen, verankert an den beiden Schwellen, zusätzlich als Drei-Zonen-Sicht. Ohne Testergebnis Rückfall auf Prozent der Herzfrequenzreserve, dann Prozent von HFmax (Tanaka-Formel als Startwert). Zonen sind je Sportart, datiert, frei editierbar und zeigen ihre Quelle.
+### 3.5 Planaustausch
 
-**Trainingslast [MVP]:** Banister-TRIMP sekundengenau, Session-RPE × Minuten als sportartübergreifende Größe, daraus Fitness/Ermüdung/Form (42- und 7-Tage-Mittel) rein beschreibend. **[Nicht]** Akut-Chronisch-Verhältnis (ACWR) als Warnsignal.
+Pläne entstehen mit einem KI-Assistenten oder von Hand und werden wiederholt fortgeschrieben, während lokal bereits trainiert und verschoben wurde. Das Format ist JSON mit veröffentlichtem Schema und Beispielen.
 
-### 3.5 Pläne, Phasen und Fähigkeiten
+**Identität**
 
-Die App ist Plan-*Editor* und Plan-*Begleiter*. Sie erzeugt im MVP keine Pläne selbst.
+- Jedes Dokument trägt Schemafassung, Plan-ID, Basisrevision und Modus. Eine Revision wird über eine ID mit Inhaltsprüfsumme bezeichnet, damit derselbe Stand auch nach einer Wiederherstellung oder auf einer zweiten Installation eindeutig erkannt wird. Ein Erstimport kennzeichnet eine leere Basis.
+- Phasen, Wochen, Termine, Schritte und Satzvorgaben haben dauerhafte Schlüssel. Ein erster Import darf lesbare Schlüssel verwenden (`"run-b"`); die App ordnet sie im Namensraum des Plans einmalig internen IDs zu und exportiert sie unverändert.
+- Wiederholungen einer Vorlage erhalten eigene Termin-IDs.
+- Ein neuer Schlüssel ist immer ein neues Objekt; die App rät keine Gleichheit.
+- Verweise auf Übungen und Fähigkeiten enthalten Namensraum und ID. Ein maschinenlesbarer **Katalogauszug** (inklusive eigener Übungen, Messprofile, Einheiten, Fähigkeiten) wird mit exportiert, damit der Assistent nur vorhandene Einträge referenziert.
 
-- **[MVP]** Struktur **Ziel → Plan → Phase → Woche → geplante Einheit**.
-  - *Phase:* Name, Zielsetzung, Dauerspanne, Ein- und Austrittskriterien als abhakbare Bedingungen, Gewichtung der Fähigkeiten.
-  - *Woche:* Typ (Belastung, Erholung, Tapering, Wettkampf) und Sollwerte, z. B. Laufminuten, Stoßbelastungs-Minuten, aerobe Minuten, Höhenmeter, Krafteinheiten, längste Einheit.
-  - *Geplante Einheit:* Fähigkeits-Tags, Schrittfolge (Ausdauer) oder Satzvorgaben (Kraft), Priorität, Zeitfenster, in dem sie verschoben werden darf.
-- **[MVP]** Alles ist editierbar: Einheiten verschieben, tauschen, überspringen; Wochen und Phasen strecken oder kürzen. Vorlagen werden beim Anwenden kopiert, Änderungen bleiben in der Kopie, jede Änderung landet im Änderungsprotokoll.
-- **[MVP]** **Plan-Import und -Export** in einem dokumentierten, versionierten Textformat (JSON mit veröffentlichtem JSON-Schema und Beispielen). Pläne entstehen mit einem KI-Assistenten oder von Hand; das Format ist deshalb so gebaut, dass ein Sprachmodell es anhand des Schemas zuverlässig schreiben kann. Beim Import prüft die App gegen das Schema und zeigt vor dem Übernehmen, was sich gegenüber dem bestehenden Plan ändert.
-- **[MVP]** **Auswertungs-Export** für einen wählbaren Zeitraum: kompakte Zusammenfassung (Soll-Ist, Kennzahlen, Check-ins, Schmerzeinträge) als Text/JSON zum Weitergeben an den Assistenten oder Trainer, der den Plan fortschreibt.
-- **[MVP]** Soll-Ist-Vergleich neutral formuliert („4 von 5 geplanten Einheiten“), verknüpft geplante und tatsächliche Einheit.
-- **[MVP]** **Fähigkeitenmodell:** frei erweiterbare Liste (Vorschlag: aerobe Basis, Schwelle, VO2max, Ermüdungsresistenz, Maximalkraft, Kraftausdauer, Zugkraft, Griff, Tragen, Sprungkraft, Beweglichkeit, Technik). Jede Fähigkeit hat einen oder zwei messbare Indikatoren, deren Verlauf über die Zeit gezeigt wird.
-- **[MVP]** Modus „krank / Reise / Pause“ hält Plan und Zielfristen an.
-- **[Später]** Automatisches Umplanen nach Ausfällen, Hinweise zur Verträglichkeit von Kraft und Ausdauer (z. B. Abstand zwischen hartem Lauf und schwerem Beintraining).
+**Zwei Modi**
+
+- **Snapshot** beschreibt genau einen Plan vollständig. Fehlende Objekte erscheinen in der Vorschau als *vorgeschlagene* Archivierung.
+- **Patch** enthält einzelne Operationen. Abwesenheit bedeutet keine Änderung, Löschen ist ausdrücklich.
+
+```json
+{
+  "schemaVersion": 1,
+  "planId": "winter-a",
+  "baseRevision": 7,
+  "mode": "patch",
+  "operations": [
+    {"op": "set", "entity": "session", "id": "run-b",
+     "field": "localDate", "value": "2027-01-13"}
+  ]
+}
+```
+
+**Import**
+
+- Die Vorschau vergleicht je Feld drei Stände: Basisrevision, lokaler Stand, eingehender Stand. Sie ist zuerst nach Tagen mit geändertem Training geordnet.
+- Regeln für das Zusammenführen:
+  - Änderung nur auf einer Seite: wird vorgeschlagen.
+  - Gleiche Änderung auf beiden Seiten: wird zusammengefasst.
+  - Verschiedene Änderungen am selben Feld, oder Entfernen gegen Bearbeiten: der Nutzer wählt. Vorausgewählt ist nichts.
+- Ist die Basisrevision unbekannt, bleiben alle betroffenen Änderungen unbestätigt. Die Vorschau bietet an, den aktuellen Plan neu zu exportieren, damit der Assistent auf dieser Grundlage arbeitet.
+- Archivierung plus Neuanlage (typisch bei versehentlich umbenanntem Schlüssel) zeigt ausdrücklich die Folgen für offene und absolvierte Termine. Der Import lässt sich abbrechen und mit dem ursprünglichen Schlüssel wiederholen.
+- Übernommene Dokumente werden an einer gespeicherten Identität wiedererkannt. Erneutes Einlesen erzeugt keine Revision, auch nicht nach zwischenzeitlichen lokalen Änderungen.
+- Übernahme geschieht ganz oder gar nicht und erzeugt eine rücknehmbare Revision.
+- Geprüft wird gegen das Schema *und* inhaltlich: unbekannte Verweise, doppelte IDs, falsche Einheiten, unmögliche Fenster, Zyklen, zu tief verschachtelte Wiederholungen. Eine unbekannte Hauptversion wird abgelehnt. Freitext wird nie ausgeführt oder interpretiert.
+- Fehler sind maschinenlesbar und exportierbar, damit der Assistent sie selbst beheben kann. Jeder Fehler nennt einen stabilen Code, die Stelle im tatsächlich eingereichten Dokument und was erwartet wird (Typ, Wertebereich oder zulässige Verweise):
+  `{"path":"/operations/0/value","code":"unknown_reference","value":"pullup","allowed":["local:pull-up"]}`
+- Ein Konflikt ist kein Fehler, sondern eine gültige Änderung mit Entscheidungsbedarf.
+
+**Drei Fälle als Abnahme für Etappe 0**
+
+1. *Verschoben, absolviert, extern geändert:* Basis hat Dienstag mit vier Intervallen. Lokal auf Mittwoch verschoben und absolviert. Der eingehende Plan setzt fünf Intervalle. Ergebnis: aktueller Plan Mittwoch mit fünf, die Einheit bleibt gegen ihre Soll-Fassung (vier) als absolviert gewertet.
+2. *Umbenannter Schlüssel:* Der eingehende Plan enthält `lauf-b` statt des absolvierten `run-b`. Ergebnis: Vorschau zeigt Archivierung von `run-b` und Neuanlage von `lauf-b` mit dem Hinweis, dass ein neuer offener Termin neben dem absolvierten entstünde.
+3. *Änderung gegen alte Basis:* Lokal wurde auf Donnerstag verschoben, die eingehende Änderung setzt Freitag. Ergebnis: Feldkonflikt mit Wahl; eine unabhängige Laständerung im selben Dokument wird vorgeschlagen.
+
+**Auswertungs-Export [MVP]:** kompakte Zusammenfassung eines Zeitraums für die Planfortschreibung. Vor dem Export werden Zeitraum und Felder gewählt und eine Vorschau gezeigt. Standardmäßig enthalten sind Soll-Ist, Sätze, Einheiten-Kennzahlen und die Notizen zu Übungen und Einheiten; der Standort ist standardmäßig ausgeklammert.
 
 ### 3.6 Ziele
 
-- **[MVP]** Ein Ziel ist: Messgröße, Vergleich, Zielwert, Zeitfenster (auch „n von m“, z. B. 6 von 7 Nächten), optional Stichtag. Auswertung täglich.
-- **[MVP]** Zieltypen: Prozessziele (Einheiten je Woche), Leistungsziele (Wert einer Kennzahl oder eines Benchmarks), Ereignisziele (Wettkampf mit Datum, Distanz, Höhenmetern, Zeitlimits).
-- **[MVP]** Ereignisziele haben **Meilensteine** (prüfbare Zwischenstände mit Zieldatum) und verknüpfte **Ausweichziele**. Bei verfehltem Meilenstein schlägt die App Optionen vor; entschieden wird vom Nutzer.
-- **[MVP]** Langzeitansicht: Verlauf jeder Zielgröße über Monate und Jahre, abgeschlossene Ziele bleiben als Historie erhalten.
+- **[MVP]** Ein Ziel deklariert Messgröße, Einheit, Richtung, Zielwert und Zeitfenster. Bei „n von m“ gehören Nenner, Mindestabdeckung und der Umgang mit fehlenden Tagen dazu. Ein fehlender Eintrag ist nie automatisch ein Ruhetag oder eine Null.
+- **[MVP]** Zieltypen: Prozessziele (Einheiten je Woche), Leistungsziele (Kennzahl oder Benchmark), Ereignisziele (Wettkampf mit festem Datum und Eckdaten).
+- **[MVP]** **Meilensteine** sind prüfbare Zwischenstände mit Datum.
+- **[Ausbau]** **Ausweichziele** als Verweise ohne Zyklen; aktiviert werden sie nur ausdrücklich durch den Nutzer.
+- **[MVP]** Langzeitansicht: Verlauf jeder Zielgröße über Monate und Jahre; abgeschlossene Ziele bleiben als Historie.
 - **[Nicht]** Streaks, Punkte, Abzeichen, Schuld-Benachrichtigungen.
 
-### 3.7 Belastungssteuerung und Verletzungsprävention
+### 3.7 Belastung
 
-Die App weist darauf hin, wenn die Laufbelastung sprunghaft steigt. Hinweise zeigen ihre Begründung, die Schwellen sind editierbar, und sie blockieren nichts. Nur selbst eingetragene Vorgaben (z. B. vom Physiotherapeuten) wirken als harte Grenze.
+Die App macht Belastung sichtbar. Sie sagt kein Verletzungsrisiko vorher und zeigt keine Ampel.
 
-Für solche Hinweise kursieren drei bekannte Regeln. Die App nutzt nur die, für die es Belege gibt:
-
-| Regel | Belege | In der App |
-|---|---|---|
-| **Einzelner Lauf deutlich länger als gewohnt** | Kohortenstudie mit über 5.000 Läufern: Verletzungsrisiko steigt, wenn ein Lauf den längsten der letzten 30 Tage um mehr als 10 % übertrifft | **Hinweis** ab +10 %, deutlicher Hinweis ab +30 %. Beispiel: längster Lauf im letzten Monat 5 km → Hinweis ab 5,5 km, deutlich ab 6,5 km |
-| **Wochenumfang höchstens 10 % steigern** | Kontrollierte Studie: keine weniger Verletzungen als ohne die Regel | kein Hinweis; die Wochensteigerung wird nur als Zahl gezeigt |
-| **Akut-Chronisch-Verhältnis** (Last der letzten Woche geteilt durch den Schnitt der letzten vier) | Methodisch widerlegt: rechnerische Scheinzusammenhänge, kein Ursachennachweis | wird nicht verwendet |
-
-- **[MVP]** Hinweis bei Einzellauf-Sprung wie in der Tabelle; gemessen wird im Wiedereinstieg in Laufminuten statt Kilometern.
-- **[MVP]** Hinweis, wenn der Laufumfang zweier Wochen den der beiden Wochen davor um mehr als 30 % übersteigt (im Wiedereinstieg 20 %). Schwächer belegt als der Einzellauf-Sprung.
-- **[MVP]** Getrennte Budgets für **Stoßbelastung** (Laufen, Springen) und **aerobe Minuten** (inklusive Rad, Rudern, Steigungsgehen), weil Alternativtraining die Ausdauer aufbaut, aber nicht die Belastbarkeit von Knochen und Sehnen.
-- **[MVP]** Schmerz-Check-in nach Läufen (währenddessen, eine Stunde danach, am nächsten Morgen; 0–10, mit Ort) und Verlaufsansicht. Schwellen je selbst angelegtem Verletzungsprofil.
-- **[MVP]** Eigene Einschränkungen mit Quelle und Ablaufdatum (z. B. „höchstens 3 Lauftage je Woche bis …“).
-- **[Später]** Stufenleiter für den Wiedereinstieg (Geh-Lauf-Stufen, Aufstieg nach Kriterien), Bergab-Meter-Budget.
-- **[Nicht]** Diagnose, Heilungsaussagen, Freigabe zum Laufen.
+- **[MVP]** **Umfänge je Woche**, gezählt nach aktiven Segmenten: Laufminuten, Gehminuten, aerobe Minuten gesamt (inklusive Rad und anderem Cardio). Eine Laufminute zählt in beiden Summen. Zwischen den Größen gibt es keinen Umrechnungsfaktor.
+- **[MVP]** **Vergleich mit dem längsten Lauf** (abschaltbar):
+  - Nach einem Lauf wird dessen erfasste oder nachgetragene *Laufdistanz* mit dem längsten Lauf der vorangegangenen 30 Tage verglichen, mit Differenz und Bezugsdatum. Vor einem Lauf geschieht das nur, wenn der Plan ausdrücklich eine Distanz vorgibt; aus Zeitvorgaben wird keine Distanz errechnet.
+  - Bei Geh-Lauf-Einheiten zählt nur die Distanz der Laufsegmente. Lässt sie sich nicht trennen, entfällt der Vergleich.
+  - Liegt die Distanz *mehr als* 10 % über dem Bezug (genau 10 % nicht), steht dabei ein Satz zum Hintergrund: In einer Kohorte von 5.205 Läufern war das mit mehr Überlastungsverletzungen verbunden (Frandsen et al. 2025). Das ist ein Gruppenzusammenhang, keine individuelle Vorhersage, und er wurde für Distanz gezeigt, nicht für Laufminuten.
+  - Bei leerem Bezugsfenster, fehlender Distanz oder nicht bestätigter Vollständigkeit der Historie entfällt der Prozentvergleich mit Begründung. Ein Tag ohne Eintrag gilt nicht als lauffrei.
+- **[MVP]** **Eigene Grenzen:** Der Nutzer kann Grenzen für Umfänge selbst setzen (siehe Einschränkungen in 3.4). Nur diese erzeugen Hinweise beim Planen.
+- **Beschwerden** werden nicht strukturiert abgefragt. Sie gehören in die Freitextnotiz an der Übung oder Einheit (3.2); Notizen sind in der Zeitleiste durchsuchbar.
+- **[Ausbau]** Sprungkontakte, Bergab-Meter und Untergrund als erfassbare Größen.
+- **[Nicht]** Wochenregel „höchstens 10 % mehr“ als Hinweis (ein kontrollierter Programmvergleich fand keinen Nutzen), Zwei-Wochen-Regel, Akut-Chronisch-Verhältnis (kein Nachweis, dass es individuell warnt), Diagnose, Heilungsaussagen, Freigabe zum Laufen.
 
 ### 3.8 Auswertung
 
-- **[MVP]** Eine gemeinsame Zeitleiste aller Einheiten und Messungen.
-- **[MVP]** Jede Kennzahl grafisch *und* numerisch: erst ein Satz und die Kernzahlen, dann das Diagramm. Zeiträume 7 Tage bis „alles“, Vergleich zweier Zeiträume.
-- **[MVP]** Kerndiagramme: HF mit Zonen, Tempo und Höhe, RR-Verlauf, Last und Fitness/Ermüdung, 1RM-Verlauf, Sätze je Muskelgruppe, Kalender, Zielfortschritt.
-- **[MVP]** Datenlücken bleiben als Lücken sichtbar, schlechte Signalqualität wird markiert.
-- **[Später]** HRV-Basislinie mit Normalbereich, Schlafregelmäßigkeit, Poincaré-Diagramm, Frequenzanalyse, Auswertung von Markern („Tage mit/ohne“).
+- **[MVP]** Gemeinsame Zeitleiste aller Einheiten.
+- **[MVP]** Jede Ansicht beginnt mit *einer* Messreihe. Weitere Reihen werden gezielt zugeschaltet; Achsen sind beschriftet, Reihen teilen sich die Zeitachse, Lücken bleiben sichtbar.
+- **[MVP]** Antippen eines Punkts zeigt Wert, Zeit, Runde oder Satz, Quelle und Qualität.
+- **[MVP]** Jede Detailansicht öffnet die **Tabellenansicht** auch direkt, mit derselben Auswahl: Rohwerte und gefilterte Werte umschaltbar, Formel und Parameter dabei. Sie braucht keinen Diagrammpunkt und funktioniert damit auch bei Lücken, Einzelwerten und mit Bildschirmleser. Ein Einzelwert bekommt kein Diagramm.
+- **[MVP]** Export der ausgewählten Tabellenzeilen als dokumentiertes CSV mit Einheiten, Zeitbasis, Filter und Lücken.
+- **[MVP]** Beim Verdichten langer Reihen bleiben Extremwerte erhalten.
+- **[MVP]** Ansichten: Einheit im Detail (HF, Tempo, Höhe, Runden, Schritte), Kraftverlauf je Übung (Sätze, Last und Wiederholungen über die Zeit, Bestleistungen), Wochenumfänge, Soll-Ist, Benchmark-Ergebnisse, Zielfortschritt, Kalender.
+- **[MVP]** Bei neu berechneten Werten ist benannt, ob die damalige oder die heutige Einstellung (z. B. Bereiche) zugrunde liegt.
+- **[Ausbau]** Vergleich zweier Zeiträume.
 
-### 3.9 Lernen
+### 3.9 Tests, Zonen und Last (Ausbau)
 
-- **[MVP]** Drei Ebenen je Kennzahl: eine Zeile am Wert, ein Info-Blatt (Formel, typischer Fehler), ein Glossar-Artikel. Jeder Artikel trägt eine Evidenz-Einstufung (stark, mittel, schwach, Modellschätzung).
-- **[MVP]** Übungsanleitungen aus dem Katalog. Eigene Texte auf Deutsch und Englisch.
+Jede Methode wird einzeln freigegeben, sobald ihr **Methodenblatt** vorliegt: Eingaben mit Einheiten, zulässige Anker, Regel für die nötige Datenabdeckung, ausgeschlossene Abschnitte und ein durchgerechnetes Zahlenbeispiel mit Lücke. Begriffe wie „plausibel“, „ausreichend“ und „gleichmäßig“ werden dort in Zahlen festgelegt. Tests sind freiwillig, jederzeit abbrechbar und bei unpassendem Profil ausblendbar. Ein abgebrochener Test ändert nichts.
+
+**Herzfrequenz-Bereiche**
+
+- Gespeichert werden Sportart, Protokoll, Quelle, Datum und ob Grenzen ein- oder ausschließend sind. Labor- und eigene Werte sind direkt eintragbar.
+- Zwei Schwellen ergeben **drei** Bereiche. Fünf Trainingszonen gibt es nur über ein benanntes, veröffentlichtes Teilungsschema, das der Nutzer wählt. Ist nur eine Schwelle bekannt, wird das so gezeigt.
+- Ohne Schwellen: Herzfrequenzreserve nur bei plausiblen Ruhe- und Maximalwerten, sonst ein datierter Prozentsatz einer geschätzten HFmax oder keine Bereiche. Die Tanaka-Formel ist eine Gruppenregression und wird als Schätzung gezeigt.
+- Jede gültige Sekunde fällt in genau einen Bereich; Zeit ohne Herzfrequenz wird separat gezählt.
+- Nur Ergebnisse, die Bereiche betreffen, bieten deren Änderung an; nie automatisch.
+
+**Tests**
+
+| Test | Ergebnis | Hinweise |
+|---|---|---|
+| HF-Spitze im Feldtest | höchste beobachtete Herzfrequenz je Sportart | wird als beobachtete Spitze bezeichnet, nicht als HFmax |
+| 30-min-Zeitfahren | mittlere HF der letzten 20 min | protokollspezifischer Schätzer der Schwelle; Sportart und Renneinteilung zählen |
+| Sprechtest | Stufe „bequem / unsicher / nicht bequem“ | fester Text, stufenweise |
+| Rockport-Gehtest | Gehzeit über eine vermessene Meile, HF gemäß Originalprotokoll | VO2max-Schätzung nur, wenn die Gleichung zum Profil passt (untersucht: 343 Erwachsene, 30–69 Jahre); relative und absolute Werte getrennt |
+| Cooper-Test, 2,4 km | Distanz bzw. Zeit | getrennte Reihen, da verschiedene Messgrößen |
+| Kritische Geschwindigkeit | benanntes Modell mit Residuen | mindestens drei unterschiedlich lange Versuche |
+
+- Für jede Methode werden Bezugsgruppe, Eingaben, Einheiten, Protokollabweichungen und die im Original berichtete Fehlergröße genannt. Die Messleistung selbst (Gehzeit, Distanz) wird immer ausgegeben; VO2max-Reihen sind nach Methode getrennt.
+- **Tempo bei ähnlicher Herzfrequenz** unter vergleichbaren Bedingungen ersetzt die passive VO2max-Schätzung als direkt beobachtbare Verlaufsgröße.
+- **[Nicht]** Passive VO2max-Schätzung aus Alltagsläufen, Conconi-Test.
+
+**Last**
+
+- *Subjektive Last:* Belastungsempfinden × Dauer in Minuten, in willkürlichen Einheiten, je Einheit einmal. Die Dauer schließt Satzpausen ein und ausdrücklich pausierte Abschnitte aus. Der Zeitpunkt der Erhebung wird gespeichert.
+- *TRIMP* optional und getrennt davon, nur bei ausreichender HF-Abdeckung und plausiblen Ruhe- und Maximalwerten. Gleichung, Koeffizienten und Zeitgewichtung sind veröffentlicht. Die beiden Lastgrößen werden nie addiert.
+- *Kurzes und langes Lastmittel* (exponentiell, 7 und 42 Tage als Einstellung) aus jeweils derselben Lastreihe, mit Formel, Startwert und Datenabdeckung. Tage ohne Eintrag bleiben von bestätigten Ruhetagen unterscheidbar. Ihre Differenz ist eine beschreibende Größe, keine Vorhersage von Leistung oder Ermüdung.
+- *Geschwindigkeit je Herzfrequenz und Drift:* nur für gleichmäßige Abschnitte, als Geschwindigkeit geteilt durch HF, als `100 × (Quotient zweite Hälfte / Quotient erste Hälfte − 1)`; ein negativer Wert bedeutet weniger Geschwindigkeit je Herzschlag in der zweiten Hälfte. Ohne Bewertungsbänder.
+- *Erholungspuls:* HF am definierten Belastungsende minus HF 60 s später, mit dokumentierter Haltung und aktiver oder passiver Erholung. Nach dem Belastungsende bietet die App dafür eine freiwillige 60-s-Nachmessung an. Ohne Messpaar kein Ergebnis.
+
+### 3.10 Lernen
+
+- **[MVP]** Ein Info-Blatt je Kennzahl: Herkunft (gemessen, berechnet, geschätzt), Formel, untersuchte Gruppe, Gütemaß mit Einheit, Grenzen. Erreichbar mit einem Tipp vom Wert.
+- **[MVP]** Übungsanleitungen aus dem Katalog.
+- **[Ausbau]** Ausführliches Glossar; Info-Blatt und Glossar teilen sich eine versionierte Quelle. Deutsch und Englisch.
+
+### 3.11 Erholung (Zugabe)
+
+Nachrangig, weil die Datenlage schwächer ist. Im MVP nur:
+
+- **[MVP]** Körpergewicht mit Verlauf.
+- **[MVP]** Tagesnotiz und Pause-Marker.
+
+Als Zugabe, sofern gewünscht:
+
+- **Morgenmessung** unter dokumentierter Haltung, Uhrzeit und Atmung. Gezeigt werden Roh-RR, korrigierte Intervalle, Zahl und Art der Korrekturen, zusammenhängende gültige Zeit, RMSSD und Ruhepuls. Zunächst nur als Einzelverlauf. Eine Basislinie wird erst freigegeben, wenn Wiederholbarkeit, Stabilisierung, Mindestzahl gültiger Tage, Mittelung von ln(RMSSD in ms), eine getrennte frühere Bezugsperiode und ein robustes Streumaß dokumentiert sind; nach einem Protokollwechsel beginnt sie neu. Abweichungen nach oben wie unten werden neutral gezeigt. Die 5-%-Artefaktgrenze und das 60-Tage-Fenster sind Produktkonventionen und so benannt.
+- **Schlafprotokoll:** Bettzeit bis Aufstehen ergibt die Zeit im Bett, nicht die Schlafdauer.
+- **DFA-α1** als experimentelle Ansicht. Versioniert werden Fenster, Trendbereinigung, Artefaktbehandlung, Interpolation, Rampenprotokoll und die Regel für den Schnittpunkt. Kein Schätzwert bei schlechter Qualität oder uneindeutigem Schnittpunkt, keine automatische Bereichsänderung.
+- **[Nicht]** Erholungs-Ampel, Schlafphasen, „Stress“-Werte, Vorhersage von Verletzung oder Krankheit, Diagnose von Rhythmusstörungen.
 
 ## 4. Import, Export, Backup
 
-| Format | Export | Import |
-|---|---|---|
-| Vollbackup (ZIP: Manifest mit Prüfsummen, JSONL je Datentyp, Binärserien, Einstellungen) | MVP | MVP |
-| Einstellungen (JSON) | MVP | MVP |
-| Pläne und Vorlagen (JSON) | MVP | MVP |
-| Krafttraining (eigenes CSV/JSON) | MVP | MVP |
-| GPX 1.1 mit Herzfrequenz (auch direkt „in OsmAnd öffnen“) | MVP | Später |
-| Auswertungs-Zusammenfassung für einen Zeitraum (Text/JSON) | MVP | – |
-| FIT mit RR-Intervallen (eigener Encoder) | Später | Später |
-| RR-Textdatei (Kubios-kompatibel), Einheit als CSV | MVP | – |
-| Strong/Hevy-CSV, Polar-Flow-Export, Strava-Export | – | Später |
-| Health Connect | – | Später, optional |
+| Format | Export | Import | Verlust |
+|---|---|---|---|
+| Vollbackup (ZIP: Manifest, JSONL je Datentyp, Binärserien, Einstellungen) | MVP | MVP | keiner; einziges Format mit vollständigem Rundlauf |
+| Plan (JSON, Snapshot und Patch) samt Katalogauszug | MVP | MVP | – |
+| Auswertungs-Zusammenfassung (Text/JSON) | MVP | – | Zusammenfassung |
+| Ausgewählte Tabellenzeilen (CSV) | MVP | – | Ausschnitt |
+| Kraftdaten (eigenes JSON mit Schema; CSV zum Lesen) | MVP | MVP (JSON) | – |
+| GPX 1.1 | MVP | Ausbau | HF nur als Erweiterung; manche Programme verwerfen sie |
+| RR-Textdatei, Einheit als CSV | Ausbau | – | Lücken in Begleitdatei |
+| Rohdaten einer Einheit (RR, EKG, Beschleunigung als CSV) | MVP | – | – |
+| Fremdformate (Strong, Hevy, Polar Flow, Strava) | – | Ausbau | – |
 
-- **[MVP]** Automatisches tägliches Backup in einen frei gewählten Ordner (funktioniert mit Syncthing oder Nextcloud-Ordnersync), optional mit Passphrase verschlüsselt.
-- **[MVP]** Wiederherstellen ersetzt alles oder führt anhand eindeutiger IDs zusammen. Das Format ist versioniert und dokumentiert; ältere Backups bleiben lesbar.
-- **[MVP]** Backup-Status sichtbar auf der Datenseite, dezenter Hinweis bei veraltetem Backup.
+- **GPX:** Pausen und Lücken werden zu getrennten Streckenabschnitten, nie zu einer Verbindungslinie. Der Namensraum der Herzfrequenz-Erweiterung ist dokumentiert. Für die reine Kartenansicht gibt es eine Variante nur mit Standort.
+- **CSV:** Schema, Dezimalpunkt, Zeichensatz, Einheiten und Darstellung fehlender Werte sind dokumentiert.
+- **Katalogtexte:** Jeder weitergegebene Übungstext trägt die Quellen- und Lizenzangabe seiner Sprachfassung.
+- **FIT** ist nicht vorgesehen, solange kein Zielprogramm es braucht.
+
+**Sicherung [MVP]**
+
+1. Auf Wunsch täglich automatisch in einen gewählten Ordner (funktioniert mit Syncthing oder Nextcloud-Ordnersync), jederzeit auch von Hand. Ein konsistenter Stand wird vollständig geschrieben, erneut geöffnet und geprüft. Erst dann gilt er als letzte erfolgreiche Sicherung. Das Manifest enthält Format- und Codec-Fassungen, Größen und Prüfsummen.
+2. Mindestens eine ältere Sicherung bleibt erhalten; ein abgebrochener Export verdrängt nie die letzte gute.
+3. Angezeigt werden Zeitpunkt und Ziel der letzten *erfolgreichen* Sicherung. Erlischt der Zugriff auf den Zielordner oder ist die tägliche Sicherung überfällig, erscheint ein Hinweis dort, wo er auffällt (auf „Heute“), mit Sprung zur Datenseite.
+4. Verschlüsselung optional: Schlüssel aus Passphrase mit dokumentiertem Verfahren und Salt, authentifizierte Verschlüsselung. Wiederherstellung funktioniert auf einer frischen Installation ohne das alte Gerät.
+5. App-Daten sind vom automatischen Cloud-Backup der Plattform ausgeschlossen.
+
+**Wiederherstellung [MVP]**
+
+1. Die Sicherung wird in einem getrennten Bestand geprüft (Prüfsummen, Verweise, Größen); der Speicherbedarf wird vorab gezeigt. Umgeschaltet wird erst nach Erfolg.
+2. Unterstützte ältere Fassungen werden im getrennten Bestand migriert. Unbekannte Fassungen werden vor dem Umschalten abgelehnt.
+3. Bei falscher Passphrase, abgeschnittener Datei oder zu wenig Platz bleibt der bisherige Bestand unverändert.
+4. Auf frischer Installation wird vollständig wiederhergestellt. Sind bereits Daten vorhanden, wird nach einer Vorschau **ersetzt**.
+5. Während einer laufenden Aufzeichnung wird nicht umgeschaltet.
+6. Archivinhalte sind begrenzt (Namen, Anzahl, entpackte Größe).
+
+**[Ausbau] Zusammenführen** zweier Bestände wird erst freigegeben, wenn Löschmarker, abweichende Revisionen und ihre Verweise gemeinsam geprüft werden. Lokal Gelöschtes wird nie stillschweigend wiederhergestellt; gleiche ID mit abweichendem Inhalt ist ein Konflikt, den der Nutzer entscheidet.
 
 ## 5. Sensoren und Plattform
 
-- **Anbindung über Standard-Bluetooth-Profile** (Herzfrequenzdienst mit RR-Intervallen, Batterie, Geräteinfo), nicht über das Polar-SDK. So funktioniert jeder Brustgurt, die App bleibt vollständig quelloffen, und für HF, HRV und DFA-α1 genügt das.
-- **[Später]** Polar-Extras (EKG 130 Hz, Beschleunigung, interner Speicher des H10) als eigenes Modul. Mit der MIT-Lizenz wäre dafür auch das Polar-SDK rechtlich möglich; es ist aber nicht quelloffen, deshalb bleibt eine eigene Implementierung die bevorzugte Variante.
-- **Kopplung** über den Android-Gerätemanager für Begleitgeräte; automatische Wiederverbindung mit Wartezeiten. Bei Verbindungsabbruch zeigt die App „––“ statt des letzten Werts, warnt einmal und protokolliert die Lücke.
-- **Aufzeichnungsdienst** als Vordergrunddienst (Typen: verbundenes Gerät, Gesundheit, bei GPS zusätzlich Standort), nur durch Nutzeraktion gestartet, mit Wakelock und Ausnahme von der Akku-Optimierung.
-- **Standort** direkt vom GPS-Empfänger (1 Hz), da GrapheneOS keine Google-Dienste hat. Rohpunkte werden gespeichert; Filterung, Glättung und Distanz sind abgeleitet.
-- **GrapheneOS-Besonderheiten:** Die App erkennt abgeschaltete Sensor-Berechtigung (Barometer liefert dann Nullen) und automatisch abgeschaltetes Bluetooth und sagt es dem Nutzer. Speicherzugriff nur über die Systemauswahl.
-- **Berechtigungen:** Die Build-Pipeline vergleicht das fertige Manifest mit einer gepflegten Liste, damit keine Bibliothek unbemerkt Berechtigungen einschleust. Internet steht derzeit nicht auf der Liste, weil es nicht gebraucht wird.
-- **OsmAnd:** Fertige Strecken werden als GPX per Android-Intent übergeben. OsmAnd bietet zusätzlich eine Schnittstelle für andere Apps (GPX anzeigen und importieren, Aufzeichnung und Navigation steuern); welche Funktionen davon unter GrapheneOS zuverlässig laufen, wird vor der Live-Kopplung geprüft. Die GPS-Aufzeichnung selbst bleibt in der App, weil Tempo, Drift, Last und Warnregeln sekundengenaue, mit dem Puls synchrone Rohpunkte brauchen.
-- **Benachrichtigung** während der Einheit als Live-Update mit Zeit, Distanz und Puls bzw. Pausentimer.
+### 5.1 Brustgurt
+
+- Der H10 wird über das **Polar-SDK** angebunden, um alles zu bekommen, was er liefert: Herzfrequenz, RR-Intervalle, EKG (130 Hz) und Beschleunigung. Alles wird als Rohdaten gespeichert, in der Auflösung und mit den Zeitstempeln, die das SDK liefert.
+- EKG und Beschleunigung werden bei jeder Einheit mit Gurt mitgeschrieben und liegen als eigene Dateien je Einheit vor. Der Speicherbedarf wird in den frühen Versuchen gemessen und in der App angezeigt; ältere Rohdateien lassen sich gezielt löschen, die Einheit bleibt dabei erhalten. Welche Beschleunigungsrate sinnvoll ist, entscheidet derselbe Versuch.
+- Der interne Speicher des H10 (Aufzeichnen ohne Handy) ist **[Ausbau]**.
+- Das SDK steckt hinter einer eigenen Sensor-Schnittstelle, damit der Rest der App nicht davon abhängt und es einen simulierten Sensor für Tests gibt. **[Ausbau]** Andere Gurte über den Standard-Herzfrequenzdienst (Herzfrequenz und RR, ohne EKG).
+- Die Verbindung hat einzeln erklärbare Zustände (suchen, verbinden, koppeln, Datenströme aktiv). Nach jeder Wiederverbindung werden die Datenströme neu gestartet.
+- Bei Verbindungsverlust zeigt die App „––“ statt des letzten Werts, meldet es einmal per Vibration und Ansage und zeichnet die Lücke auf.
+- **Folgen der SDK-Entscheidung:**
+  - Das SDK steht unter einer eigenen Polar-Lizenz und wird nur als fertige Bibliothek eingebunden. Der eigene Code bleibt MIT, die App als Ganzes ist damit nicht vollständig freie Software. Für GitHub-Releases und Obtainium spielt das keine Rolle; F-Droid würde sie so nicht aufnehmen.
+  - Das SDK bekommt keinen Netzzugang: Die Internet-Berechtigung, die es von sich aus anmeldet, wird beim Bauen entfernt, und die Pipeline prüft, dass sie im fertigen Manifest fehlt. Ohne diese Berechtigung kann kein Code in der App ins Netz.
+  - Kern der Lizenz („Polar SDK Limited License Agreement“): kostenlos, auch kommerziell; weitergegeben werden darf die Bibliothek in gebauter Form zusammen mit der App, zum Zweck der Datenübertragung zwischen Polar-Gerät und App; Copyright-Hinweis nötig; keine Verwendung des Namens Polar als Marke oder Werbung; beidseitig mit 90 Tagen Frist kündbar.
+  - Es bringt eigene Abhängigkeiten mit (unter anderem RxJava), die in Etappe 0 mit dem restlichen Stack gebaut werden müssen.
+
+### 5.2 Aufzeichnungsdienst und Zusagen
+
+- Es gibt genau einen aktiven Rekorder mit gespeichertem Zustand (läuft, pausiert, unterbrochen, beendet).
+- Empfangene Messwerte, Pausen, Runden und Schrittwechsel werden fortlaufend nummeriert in kurzen Transaktionen gesichert. Erst gesicherte Daten werden später zu Blöcken verdichtet.
+- **Zusage:** Endet der Prozess unerwartet, gehen bei funktionierendem Speicher höchstens 5 Sekunden bereits *empfangener* Daten verloren. Gemessen wird je Messwert vom Empfang bis zum erfolgreichen Speichern, auch wenn kein weiterer Messwert folgt. Ein bestätigter Satz ist gespeichert. Die Zeit bis zum Wiederanlauf ist eine Lücke; nichts wird nachträglich erfunden.
+- Schlägt das Schreiben fehl oder überschreitet es die Frist, wechselt die Anzeige zu „Aufzeichnung unterbrochen“ mit dem letzten gesicherten Zeitpunkt, begleitet von Vibration und Ansage, damit es auch bei gesperrtem Display bemerkt wird.
+- Ein Neustart nur der Oberfläche übernimmt den laufenden Dienst. Nach einem Geräte-Neustart wird nur auf ausdrücklichen Wunsch fortgesetzt.
+- Nach einem Prozessende bietet die App den letzten gesicherten Stand an, markiert die Einheit als unterbrochen und lässt fortsetzen oder abschließen. Stoppt der Nutzer oder das System den Dienst bewusst, nimmt die App nicht eigenmächtig wieder auf.
+- Je Aufzeichnungsart werden nur die nötigen Diensttypen und Rechte verwendet: verbundenes Gerät für den Gurt, zusätzlich Standort für Outdoor. Indoor ohne Gurt ist ein eigener Betriebsfall (reiner Timer mit Ansagen), der weder Standort noch eine Geräteverbindung voraussetzt und auf dem Zielgerät getrennt abgenommen wird. Start nur aus der sichtbaren App. Der Wakelock gilt nur während der aktiven Aufnahme; eine Ausnahme von der Akku-Optimierung wird nur bei nachgewiesenem Bedarf erbeten.
+- Bei verweigertem Standort, ausgeschaltetem Bluetooth, entzogenen Rechten oder gesperrtem Display bleibt der Zustand erklärbar. Die laufende Einheit ist als normale Benachrichtigung sichtbar; die hervorgehobene Variante (Live-Update) ist eine Zugabe, falls das System sie anbietet.
+
+### 5.3 Standort und Zeit
+
+- Standort kommt direkt vom Satellitenempfänger, weil die App nicht von Google-Diensten abhängen soll. Ein Fix je Sekunde ist angefordert, nicht garantiert.
+- Je Fix werden Fixzeit, monotone Zeit, Genauigkeiten, Geschwindigkeit und Höhe mit Bezugssystem gespeichert. Luftdruckwerte sind eine eigene Reihe mit eigenem Messzeitpunkt und Einheit.
+- Jeder Start und Neustart setzt einen Uhranker. Ein Sprung der Systemuhr oder verspätete Rückrufe erzeugen keine negativen Intervalle.
+- Distanz, geglättetes Tempo und Anstieg haben getrennte, versionierte Filter. Lücken trennen die Strecke; Pausen werden weder überbrückt noch als Nulltempo gemittelt.
+- Indoor, Tunnel, schlechter Fix und fehlendes Barometer bleiben unterscheidbar. Liefert das Barometer nur Nullen, wird das gemeldet, ohne die Ursache zu behaupten.
+
+### 5.4 Weiteres
+
+- **OsmAnd:** Übergabe einer GPX-Datei mit zeitlich begrenztem Leserecht. Ist OsmAnd nicht installiert, wird die Datei gespeichert oder geteilt. Die weitergehende OsmAnd-Schnittstelle (Navigation, Live-Anzeige) ist eine spätere, getrennt getestete Option.
+- **Sprachansagen** werden vorab offline geprüft; fehlt eine installierte Stimme, bleiben Vibration und Anzeige.
+- **Berechtigungen:** Die Build-Pipeline vergleicht das fertige Manifest mit einer gepflegten Liste.
 
 ## 6. Bedienkonzept
 
-**Navigation:** vier Bereiche nach Tätigkeit, nicht nach Sportart.
+Leitlinie: Der häufigste Schritt ist ein Tipp, die Tiefe liegt höchstens zwei Tipps hinter jeder Zahl.
+
+**Navigation**
 
 | Bereich | Inhalt |
 |---|---|
-| **Heute** | höchstens fünf Karten: geplante Einheit (Start / Tauschen / Auslassen), Wochenplan mit Soll-Ist, 7-Tage-Last, letzte Einheit, ein Ziel; später optional der Morgen-Check |
-| **Training** | Kraft, Ausdauer, Test oder Messung starten; Vorlagen |
-| **Auswertung** | Zeitleiste, Körper und Erholung, Ausdauer, Kraft, Fähigkeiten und Tests |
-| **Plan** | Wochenansicht, Phasen, Ziele und Meilensteine |
-| *Profil (Avatar)* | Zonen, Sensoren, Daten und Backup, Import/Export, Glossar, Einstellungen |
+| **Heute** | Zuerst die laufende oder nächste Einheit mit Start bzw. Fortsetzen und, falls vorhanden, *ein* Fehler, der sofortiges Handeln braucht. Beides bleibt auch bei großer Schrift ohne Scrollen erreichbar. Darunter Wochenplan mit Soll-Ist, Wochenumfänge, letzte Einheit, ein Ziel. |
+| **Training** | Kraft, Ausdauer oder Benchmark starten; Vorlagen; Sensorstatus direkt am Start |
+| **Auswertung** | Zeitleiste, Kraft, Ausdauer, Benchmarks, Körper |
+| **Plan** | Wochenansicht, Phasen, Ziele und Meilensteine, Import |
+| *Profil* | Sensoren, Daten und Sicherung, Export, Einstellungen, Info-Blätter |
 
-**Live-Bildschirme**
+Eine laufende Einheit ist aus jedem Bereich mit einem Tipp erreichbar.
 
-- *Kraft:* Satztabelle mit Vorwerten, ein Tipp bestätigt einen Satz, Eingabe über große Schrittknöpfe und eigenes Zahlenfeld (nie die Systemtastatur), Pausentimer startet automatisch und läuft als Benachrichtigung weiter.
-- *Ausdauer:* wischbare Seiten (Daten, Runden, Zonen, Schritte der Einheit), Ziffern 64–160 sp, HF-Feld in Zonenfarbe plus Zonennummer, Berührungssperre nach Start, Pause und Stopp nur durch Gedrückthalten.
-- *Tests und Messungen:* Vorab-Check, Stabilisierungsphase, Timer startet erst bei stabilem Signal, aktueller Schritt sehr groß, Vorwarnung vor jedem Wechsel.
+**Kraft live**
+
+- Satztabelle; jede Zeile zeigt den Wert vom letzten Mal neben dem aktuellen, beide eindeutig beschriftet. Ein Tipp bestätigt den Satz mit den vorbelegten Werten, die Bestätigung ist rücknehmbar, der letzte Satz bleibt editierbar.
+- Antippen eines Werts öffnet die Eingabe mit Schrittknöpfen und Ziffernfeld. Dezimalkomma, externe Tastatur und Bildschirmleser funktionieren gleichwertig.
+- Antippen der Übung zeigt alle früheren Sätze dieser Variante, die früheren Notizen und die Bestleistungen.
+- Das Notizfeld der Übung ist direkt unter der Satztabelle sichtbar.
+- Wechsel im Supersatz oder zu einem anderen Gerät verliert den Timer nicht.
+
+**Ausdauer live**
+
+- Die erste Seite zeigt aktuellen und nächsten Schritt, Restzeit, Herzfrequenz und Signalstatus. Weitere Seiten (Runden, Verlauf, alle Schritte) sind per Wischen *und* per Schaltfläche erreichbar.
+- Die Bildschirmsperre hat eine sichtbare Entriegelung. Pause und Fortsetzen sind einhändig erreichbar; Beenden wird getrennt bestätigt.
+- Keine Aufgabe erfordert zwingend eine Wischgeste, einen Langdruck oder das Erkennen einer Farbe.
+
+**Plan**
+
+- Wochenansicht mit Terminen; Verschieben per Ziehen oder Datumsauswahl, jeweils rücknehmbar.
+- Importvorschau wie in [3.5](#35-planaustausch).
 
 **Gestaltung**
 
-- Material 3 Expressive, dunkles Design als Standard (echtes Schwarz auf Live-Bildschirmen), optional kontraststarkes helles Design für Sonnenlicht.
-- Feste, farbfehlsichtig geprüfte Datenfarben; Farbe nur dort, wo sie Bedeutung trägt; Zonen immer zusätzlich mit Nummer.
-- Eine Hauptzahl je Karte in Tabellenziffern; Bewegung und Haptik nur für bedeutsame Momente (Satz fertig, Runde, Bestleistung).
-- Deutsch und Englisch von Anfang an, metrische Einheiten.
-- Ersteinrichtung in höchstens sechs überspringbaren Schritten; Berechtigungen werden erst abgefragt, wenn sie gebraucht werden.
+- Dunkles Design als Standard, optional kontraststarkes helles Design für Sonnenlicht.
+- Farbe trägt nie allein eine Bedeutung.
+- Deutsch und Englisch von Anfang an, metrische Einheiten als Voreinstellung.
+- Große Schrift, Querformat und Bildschirmleser gehören zur Abnahme.
+- Berechtigungen werden erst abgefragt, wenn sie gebraucht werden.
+
+Farben, Schriften und Detailgestaltung werden nach den Nutzungskonzepten festgelegt.
 
 ## 7. Datenmodell (Überblick)
 
-- **Katalog:** Übung (Messprofil, Muskeln, Lizenz/Autor), Variante, Muskelgruppe, Fähigkeit, Sportart.
-- **Protokoll:** Einheit (Typ, Zeiten, Session-RPE, Verweis auf geplante Einheit) → Kraftübung → Satz; Ausdauer-Runden; Messung (Morgen-HRV, Test) mit Ergebnis und Qualität; Tages-Check-in; Schlaf; Körpermaß; Schmerzeintrag.
-- **Zeitreihen:** RR, HF, GPS, Höhe als komprimierte 60-s-Blöcke (rund 15 MB je Jahr bei etwa 360 Trainingsstunden); EKG und Beschleunigung als optionale Dateien je Einheit.
-- **Planung:** Ziel (mit Meilensteinen, Ausweichzielen) → Plan → Phase → Woche → geplante Einheit; Vorlage; Progressionsregel; Einschränkung; Änderungsprotokoll.
-- **Profil:** Zonen (datiert, je Sportart), Schwellen, HFmax, Sensoren, Einstellungen.
-- **Abgeleitet:** Tageskennzahlen und Bestleistungen als neu berechenbarer Zwischenspeicher mit Algorithmus-Version.
-- Eindeutige IDs (UUIDv7), Zeiten in UTC plus Zeitzone, intern SI-Einheiten.
+- **Katalog:** Übung (Messprofil, Lastkonvention, Muskeln), Variante, Fähigkeit, Sportart. Je Text und Sprache: Quelle, Autor, Lizenzfassung, Link, Bearbeitungsvermerk.
+- **Protokoll:** Einheit (Typ, lokales Datum, Zeitzone, UTC-Zeit, Dauer, Belastungsempfinden, Termin-ID und angeheftete Soll-Fassung) → Kraftübung → Satz; Runden und Schritte; Benchmark-Ergebnis; Körpermaß; Notiz an Übung, Einheit und Tag. Korrekturen als eigene Schicht mit Verlauf.
+- **Zeitreihen:** zuerst fortlaufend gesicherte Einzelwerte, danach verlustfrei verdichtete Blöcke. Je Kanal sind Codec, Byte-Reihenfolge, Einheit, Skalierung, Darstellung fehlender Werte und Zeitbasis veröffentlicht. Pausen und Lücken bleiben im Inhalt erhalten. Der Speicherbedarf wird gemessen (inklusive Indizes und Sicherung), nicht geschätzt.
+- **Planung:** Plan (Revisionen, Änderungsprotokoll) → Phase → Woche → Termin; Ziel, Meilenstein, Ausweichziel; Einschränkung; Benchmark-Definition; Vorlage.
+- **Profil:** Bereiche und Schwellen (datiert, je Sportart, mit Quelle), Sensoren, Einstellungen.
+- **Abgeleitet:** neu berechenbarer Zwischenspeicher. Jeder Wert kennt Eingangsrevisionen, Parameter, Algorithmus-Version und Gültigkeitszeitraum.
+- **IDs:** UUIDv7 als Identität; Sortierung und Revision haben eigene Felder. Der Zeitanteil einer exportierten UUID kann den Erstellzeitpunkt verraten.
 
 ## 8. Technik
 
 | Thema | Entscheidung | Alternative |
 |---|---|---|
-| Plattform | natives Kotlin mit Jetpack Compose | Kotlin Multiplatform, falls je ein Desktop-Client gewünscht ist |
-| Android-Versionen | Ziel-SDK 37, Mindest-SDK 34 | – |
-| Datenbank | Room (SQLite), keine zusätzliche Verschlüsselung der Datenbank | SQLDelight |
-| Bluetooth | Kable oder Nordic Android-BLE-Library, eine serielle Befehlswarteschlange je Gerät | – |
+| Plattform | natives Kotlin mit Jetpack Compose | – |
+| Android-Versionen | Ziel-SDK aktuell, Mindest-SDK 34 | – |
+| Datenbank | Room (SQLite) | SQLDelight |
+| Bluetooth | Polar-SDK für den H10, gekapselt hinter einer Sensor-Schnittstelle | Standard-Herzfrequenzdienst für andere Gurte (Ausbau) |
 | Diagramme | Vico für Übersichten, eigene Canvas-Diagramme für dichte Zeitreihen | KoalaPlot |
-| Karte | keine eigene Karte: Streckenlinie in der App, Kartendarstellung in OsmAnd | eingebettete Karte (MapLibre), falls OsmAnd nicht reicht |
+| Karte | Streckenlinie in der App, Kartendarstellung in OsmAnd | – |
 | Abhängigkeitsinjektion | Hilt | Metro |
-| Lizenz | MIT für den Code; Übungskatalog (wger, CC BY-SA) als getrennte Datendatei mit Quellenangabe | Apache-2.0 |
-| Neubau oder Fork | Neubau; Code darf aus OpenTracks und FatMaxxer (Apache-2.0) mit Nennung übernommen werden, aus FitoTrack und Gadgetbridge (GPL/AGPL) nicht, nur Ideen | – |
+| Lizenz | MIT für eigenen Code; Polar-SDK unter dessen eigener Lizenz | – |
 | Eine App oder mehrere | eine App mit einer Datenbank | – |
 
-**Warum eine App:** „Heute“-Seite, Trainingslast, Soll-Ist-Vergleich und Warnregeln brauchen Kraft-, Ausdauer- und Erholungsdaten gemeinsam. Mehrere Apps müssten diese Daten über Prozessgrenzen teilen, was unter Android aufwendig und fehleranfällig ist, und jede bräuchte eigene Signatur und Updates. Die Unix-Idee wird stattdessen an zwei Stellen umgesetzt: nach außen über Dateiformate und Intents (Leitprinzip 7), nach innen über eigenständige Module. Die reinen Kotlin-Module für Algorithmen und Dateiformate sind so geschnitten, dass sie später als eigene Bibliotheken veröffentlicht oder in einem Kommandozeilenwerkzeug verwendet werden können.
-
-**Modulschnitt:** Reine Kotlin-Module ohne Android für Datenmodell, Algorithmen (HRV, DFA-α1, Last, Zonen), Dateiformate und Zeitreihen. Sie sind in Sekunden testbar. Darüber Android-Module für Sensoren, Aufzeichnung, Datenhaltung, Backup und die Oberfläche je Funktionsbereich.
-
-**Tests ohne Gerät:** simulierte und abgespielte Sensorquellen, Referenzdateien aus etablierten Bibliotheken (NeuroKit2, systole, FatMaxxer) als Prüfmaßstab für die Algorithmen, Screenshot-Tests, Emulator in der Pipeline.
+- **Versionen:** Etappe 0 friert einen Versionskatalog erst ein, nachdem ein verkleinerter, signierter Release-Build und ein Migrationstest gelaufen sind. Veröffentlichte Versionsnummern allein sind kein getesteter Build.
+- **Fremdmaterial:** Nur freigegebene wger-Datensätze werden eingepackt, mit Quelle, Autor und Lizenzfassung je Text; bearbeitete Daten bleiben unter ihrer Lizenz zugänglich. Bei Übernahmen aus Apache-lizenziertem Code werden Datei und Revision geprüft, Lizenz- und NOTICE-Hinweise erhalten und Änderungen gekennzeichnet. Aus GPL-/AGPL-Projekten werden nur Ideen übernommen. Das gilt auch für Testdaten.
+- **Warum eine App:** „Heute“, Soll-Ist und Wochenumfänge brauchen Kraft- und Ausdauerdaten gemeinsam. Die Unix-Idee wird an den Rändern (Dateiformate, Intents) und innen über eigenständige Module umgesetzt.
+- **Modulschnitt:** reine Kotlin-Module ohne Android für Datenmodell, Berechnungen, Dateiformate, Planvertrag und Zeitreihen; darüber Android-Module für Sensoren, Aufzeichnung, Datenhaltung, Sicherung und Oberfläche.
+- **Tests:** Parser und Berechnungen gegen synthetische Referenzdaten und Handrechnungen (Referenzprogramme können denselben methodischen Fehler teilen). Emulator mit API 34 und Ziel-API für Rechte, Wiederherstellung und Oberfläche. Funk, Energie und Standort nur auf dem Gerät.
 
 ## 9. Build, Release, Installation
 
-- **Prüfung bei jedem Push:** Lint, Formatierung, Unit- und Screenshot-Tests, Prüfsummen der Abhängigkeiten, Manifest-Prüfung auf unerwünschte Berechtigungen.
-- **Release** bei Tag `vX.Y.Z`: signiertes APK (nur arm64), SHA-256-Summen, Stückliste (SBOM) und Herkunftsnachweis als GitHub-Release. Tag = Versionsname, Tags werden nie verschoben.
-- **Nightly** als Vorabversion mit eigener App-ID und eigenem Schlüssel, parallel installierbar.
-- **Obtainium:** Link und Zertifikats-Fingerabdruck im README. Nightlies brauchen einen eigenen Obtainium-Eintrag.
-- **Signaturschlüssel:** als verschlüsseltes Geheimnis in einer geschützten GitHub-Umgebung, zwei Offline-Kopien. Geht er verloren, sind Updates nur per Neuinstallation plus Backup-Wiederherstellung möglich.
+- **Prüfung bei jedem Push:** Lint, Formatierung, Unit- und Screenshot-Tests, Prüfsummen der Abhängigkeiten, Manifest-Prüfung.
+- **Release** bei Tag `vX.Y.Z` aus geschützter Umgebung: Das Signaturgeheimnis steht nur dem Release-Job zur Verfügung, Actions sind auf Commits festgelegt. Vor der Veröffentlichung werden Signatur, Manifest, Datei und Fingerabdruck geprüft.
+- **Kanäle:** Stable und Nightly haben getrennte App-IDs und Schlüssel, je Kanal monoton steigende Versionsnummern und eindeutige Dateinamen, damit Obtainium sie sicher trennt. Daten wechseln zwischen den Kanälen nur über Sicherung und Wiederherstellung bei passender Schemafassung.
+- **Vertrauensanker:** Je Kanal sind erwartetes Zertifikat und Obtainium-Filter dokumentiert. Der Fingerabdruck steht im README; eine unabhängige Kopie liegt lokal beim Projektinhaber. Eine Prüfsumme aus demselben Release ersetzt ihn nicht. Release-Tags sind geschützt.
+- **Signaturschlüssel:** zwei Offline-Kopien, deren Lesbarkeit durch eine Wiederherstellungsprobe bestätigt ist. Geht der Schlüssel verloren, sind Updates nur per Neuinstallation und Wiederherstellung möglich.
 
 ## 10. Abgrenzung
 
-Nicht Teil des Projekts: Cloud, Konten, soziale Funktionen, automatische Plangenerierung und Coaching, medizinische Aussagen, Ernährungstracking, Smartwatch-Begleit-App, Schlafphasen-Erkennung, eigene Kartendarstellung.
+Nicht Teil des Projekts: Cloud, Konten, soziale Funktionen, Plangenerierung und Coaching, medizinische Aussagen, Ampeln für Verletzung oder Erholung, Ernährungstracking, Smartwatch-App, eingebettete Karte mit Kartenmaterial.
 
-## 11. Vorschlag Etappen
+## 11. Etappen
 
-| Etappe | Inhalt | Ergebnis |
+Der MVP endet mit Etappe 3. Er gilt als erreicht, wenn folgender Weg durchläuft: Ein exportierter Plan wird lokal verschoben, ein Kraft- und ein Geh-Lauf-Training werden absolviert und eine Eingabe korrigiert; danach wird der Plan extern geändert, erneut importiert und im Soll-Ist geprüft; schließlich wird alles auf einer frischen Installation wiederhergestellt. Dort müssen Ist-Daten, Korrekturen, Soll-Fassungen und ein erneuter Import gegen die alte Basis weiter funktionieren. Was dieser Weg nicht braucht, ist als Ausbau markiert.
+
+| Etappe | Inhalt | Abnahme |
 |---|---|---|
-| 0 | Projektgerüst, Pipeline, signiertes Release, Obtainium | leere App installiert und aktualisiert sich |
-| 1 | Gurt koppeln, Aufzeichnungsdienst, Ausdauer-Einheit mit GPS und indoor, strukturierte Schritte mit Ansage, GPX an OsmAnd, Backup | erste echte Läufe und Geh-Lauf-Intervalle |
-| 2 | Kraftprotokoll, Übungskatalog, Vorlagen | Krafttraining vollständig in der App |
-| 3 | Ziele, Pläne, Phasen, Plan-Import mit Schema, Auswertungs-Export, Soll-Ist, Belastungshinweise, Schmerz-Check-in | Training läuft nach importiertem Plan |
-| 4 | Tests (HFmax, Schwelle, Gehtest), Zonen, Trainingslast, VO2max, Fähigkeits-Verläufe | Leistungsdiagnostik |
-| 5 | FIT, Importe (Format für eigene Altnotizen), Live-Kopplung mit OsmAnd | Ausbau |
-| 6 | Zugabe: Morgenmessung mit HRV und Ruhepuls, Check-in, Schlafprotokoll, DFA-α1-Rampentest, Polar-Extras | Erholungsbild |
+| 0 | Projektgerüst, Pipeline, signiertes Release über Obtainium; Planvertrag und Datenformat an zwei synthetischen Wochen | Update erhält Daten; Stable und Nightly sauber getrennt; die drei Importfälle aus 3.5 liefern die dort genannten Ergebnisse; identischer Zweitimport ändert nichts |
+| 1 | Gurt über Polar-SDK mit Rohdaten (HF, RR, EKG, Beschleunigung), Aufzeichnungsdienst, Ausdauer indoor und outdoor, Zeitintervalle mit Ansage, manuelles Nachtragen, GPX an OsmAnd, Sicherung und Wiederherstellung | mehrstündige Einheit mit Trennung und Sperre; gemessener Speicher- und Akkubedarf je Stunde; Abbruchtest hält die 5-s-Zusage bei geringer Datenrate, unter Last und während des Verdichtens; voller Speicher und Neustart getrennt geprüft; Wiederherstellung auf frischer Installation |
+| 2 | Kraftprotokoll mit Notizen, Übungskatalog, Vorlagen, Korrekturen, Import und Export von Kraftdaten | Einheit mit Supersatz, Dezimallast und Fehlbestätigung ohne Datenverlust; Rundlauf Export → Import ergibt denselben Bestand |
+| 3 | einfache Ziele mit Meilensteinen, Pläne mit Phasen und Wochen vollständig in der App bearbeitbar, Planimport und -export, Start aus Plan, Soll-Ist, Wochenumfänge, Auswertungs-Export | der Weg wie oben, inklusive Wiederherstellung von Soll-Fassungen und Planrevisionen |
+| 4 | Bereiche, Tests, Last, Benchmark-Verläufe, selbsterfüllende Phasenbedingungen, Ausweichziele, Pause-Verschiebung; jede Methode einzeln | Methodenblatt mit Zahlenbeispiel je Methode |
+| 5 | Weitere Formate nach konkretem Bedarf, andere Gurte, interner Speicher des H10, Zusammenführen von Sicherungen, OsmAnd-Kopplung | Zielprogramm liest die Datei |
+| 6 | Zugabe: Morgenmessung, Schlafprotokoll, DFA-α1 | – |
+
+**Frühe Versuche** (Details und Bestehenskriterien in [`docs/review/01-astra-review.md`](review/01-astra-review.md)):
+
+1. Planvertrag mit zwei synthetischen Wochen, inklusive absichtlich falscher Einheit und erfundener ID.
+2. Kleinst-App durch die gesamte Release-Kette, zwei Releases und eine Nightly über Obtainium.
+3. Gurt am Zielgerät: zuordnen, trennen, sperren, mehrstündig aufzeichnen, RR-Rohwerte gegen einen Vergleichsparser.
+4. Prozess mitten in der Aufzeichnung beenden.
+5. Rundkurs mit Halt und Empfangslücke, GPX an OsmAnd.
+6. Sicherung unter Störungen: Zugriff entzogen, Platz erschöpft, Datei abgeschnitten, falsche Passphrase.
+7. Klickbarer Studio- und Laufablauf mit großer Schrift, Bildschirmleser, Sonne und feuchten Händen.
 
 ## 12. Offene Fragen
 
-1. **Plan-Format:** Der erste Entwurf des JSON-Schemas entsteht vor Etappe 3 und wird an echten, mit dem Assistenten erzeugten Plänen erprobt.
-2. **Gestaltung:** UI/UX-Konzept und Beispielscreens werden vor Beginn der Umsetzung abgestimmt.
+1. **Auswertungs-Export und Kraftdatenformat:** Die beschriebenen Standards gelten vorläufig und werden an den Musterdaten aus Etappe 0 erprobt.
+2. **Nutzungskonzepte:** Die Beispielscreens sind im Grundsatz abgenommen; Feinheiten ergeben sich aus der Nutzung.
 
 ## 13. Risiken und ungeprüfte Annahmen
 
-Diese Punkte stammen aus den Berichten, sind dort aber nicht an Primärquellen bestätigt und müssen früh am Gerät geprüft werden:
-
-- **H10-Firmware 4.x** führt verschlüsselte Kopplung ein; Drittanbieter-Apps melden vereinzelt Probleme. Ein Praxistest mit Gadgetbridge auf dem Zielgerät verlief problemlos, was das Risiko deutlich senkt. Zu prüfen bleibt in Etappe 1, ob RR-Intervalle über Stunden lückenlos ankommen (Gadgetbridge liest nur den Puls).
-- **OsmAnd-Schnittstelle:** Funktionsumfang und Verhalten unter GrapheneOS sind nicht geprüft; die einfache GPX-Übergabe hängt davon nicht ab.
-- **DFA-α1:** Die Übereinstimmung mit Laborschwellen ist auf Gruppenebene ordentlich, individuell gemischt; zwei Implementierungen lieferten auf denselben Daten deutlich verschiedene Werte. Der eigene Algorithmus muss gegen Kubios-Ausgaben geprüft werden.
-- **Live-Updates und Speicherschutz** (Memory Tagging) unter GrapheneOS sind nicht verifiziert.
-- **Health Connect** ohne Google-Dienste auf GrapheneOS: nur Drittangaben.
-- **Bibliotheksversionen** (Kotlin 2.4/2.5, Hilt, Room 3) und ihre gegenseitige Verträglichkeit sind beim Projektstart zu prüfen.
-- **Schwellenwerte ohne Studienbeleg**, die als editierbare Voreinstellung gelten: 60-Tage-Normalbereich, 5-%-Artefaktgrenze, Zonengrenzen, HF-Drift-Bänder, Phasen- und Benchmark-Richtwerte.
-- **wger-Daten** stehen unter CC BY-SA und bleiben auch in einer MIT-App unter dieser Lizenz; sie werden als getrennte Datei mit Quellenangabe ausgeliefert. Bilder haben Einzellizenzen; zunächst werden nur Texte übernommen.
-- Lizenzbewertungen (Polar-SDK, Garmin-FIT-SDK, CC BY-SA neben MIT) sind keine Rechtsberatung.
+- **Gurt:** Die H10-Firmware 4.x führt verschlüsselte Kopplung ein. Ein erfolgreicher Verbindungstest mit einer anderen App belegt die Herzfrequenz, nicht die lückenlose Lieferung von RR-Werten. Geklärt wird das im frühen Versuch 3.
+- **Plattform:** Verhalten von Vordergrunddiensten, hervorgehobenen Benachrichtigungen und Speicherschutz unter GrapheneOS ist nicht am Gerät geprüft. Android-Version und Build werden im Gerätetest festgehalten.
+- **Bibliotheken:** Die Kombination der vorgesehenen Versionen ist nicht gebaut worden.
+- **OsmAnd-Schnittstelle** über die einfache Dateiübergabe hinaus ist ungeprüft.
+- **Polar-SDK:** Die Lizenz ist an Bedingungen geknüpft und kündbar; ob das SDK EKG und Beschleunigung über Stunden lückenlos und mit vertretbarem Akkuverbrauch liefert, ist ungeprüft. Die Kapselung hinter einer eigenen Schnittstelle hält den Wechsel auf den Standard-Herzfrequenzdienst offen.
+- **Umfang:** Vollständige Planbearbeitung in der App und Kraftdaten-Austausch vergrößern den MVP gegenüber v0.5 spürbar.
+- **Produktkonventionen ohne Studienbeleg** sind als solche benannt und einstellbar: 7/42-Tage-Mittel, 5-%-Artefaktgrenze, 60-Tage-Fenster.
+- **Umfang:** Auch der gekürzte MVP ist für eine Person mit KI-Unterstützung groß. Die Abnahmekriterien je Etappe sind der Schutz davor, dass Breite vor Zuverlässigkeit geht.
+- Lizenzbewertungen sind keine Rechtsberatung.
