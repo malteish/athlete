@@ -63,7 +63,7 @@ jobs:
           [ -n "$KEYSTORE_BASE64" ] || { echo "Signing secrets are missing in the 'release' environment." >&2; exit 1; }
           export ATHLETE_NIGHTLY_KEYSTORE_FILE="$RUNNER_TEMP/nightly.p12"
           printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$ATHLETE_NIGHTLY_KEYSTORE_FILE"
-          ./gradlew :core:plan:test :app:testNightlyDebugUnitTest :app:assembleNightlyRelease \
+          ./gradlew :core:plan:test :core:recording:test :app:testNightlyDebugUnitTest :app:assembleNightlyRelease \
             -Pathlete.versionName='${{ steps.gate.outputs.name }}' \
             -Pathlete.versionCode='${{ steps.gate.outputs.code }}' \
             --no-configuration-cache --console=plain

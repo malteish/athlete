@@ -5,10 +5,12 @@
 A local-first Android training companion for strength, endurance and training plans.
 No account, no cloud; the app does not request network access.
 
-**Status:** stage 0 of the [specification](docs/SPEC.md) (German). The app currently only proves the
-release pipeline: it counts its launches in a local database so that an update can be seen to keep data.
-The plan exchange format is implemented and tested as a library (`core/plan`, see
-[docs/formats/plan-format.md](docs/formats/plan-format.md)).
+**Status:** first slice of stage 1 of the [specification](docs/SPEC.md) (German), not yet tested on a
+device. The app records endurance sessions indoors or outdoors (GPS) with an optional Polar H10 chest strap
+(heart rate, RR intervals, raw ECG and accelerometer), is designed to lose at most 5 seconds of received data
+when the process dies, shows history and session details, and exports GPX for OsmAnd. Strength training, plans and
+analysis are placeholders. Formats: [plan exchange](docs/formats/plan-format.md) (`core/plan`),
+[raw sensor data](docs/formats/raw-stream-format.md) (`core/recording`).
 
 ## Install and update with Obtainium
 
@@ -34,8 +36,8 @@ Nightly  23:A2:26:16:BD:A2:AF:80:6D:4D:E5:F0:0B:3D:20:3B:F2:5A:29:F8:1C:66:E1:16
 Requires JDK 21 and the Android SDK (`ANDROID_HOME`).
 
 ```
-./gradlew :core:plan:test :app:testStableDebugUnitTest   # unit tests
-./gradlew :app:assembleStableDebug                       # debug APK
+./gradlew :core:plan:test :core:recording:test :app:testStableDebugUnitTest   # unit tests
+./gradlew :app:assembleStableDebug                                             # debug APK
 ```
 
 Releasing is described in [docs/RELEASING.md](docs/RELEASING.md).

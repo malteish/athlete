@@ -283,14 +283,14 @@ Als Zugabe, sofern gewünscht:
 ### 5.1 Brustgurt
 
 - Der H10 wird über das **Polar-SDK** angebunden, um alles zu bekommen, was er liefert: Herzfrequenz, RR-Intervalle, EKG (130 Hz) und Beschleunigung. Alles wird als Rohdaten gespeichert, in der Auflösung und mit den Zeitstempeln, die das SDK liefert.
-- EKG und Beschleunigung werden bei jeder Einheit mit Gurt mitgeschrieben und liegen als eigene Dateien je Einheit vor. Der Speicherbedarf wird in den frühen Versuchen gemessen und in der App angezeigt; ältere Rohdateien lassen sich gezielt löschen, die Einheit bleibt dabei erhalten. Welche Beschleunigungsrate sinnvoll ist, entscheidet derselbe Versuch.
+- EKG und Beschleunigung werden bei jeder Einheit mit Gurt mitgeschrieben und liegen als eigene Dateien je Einheit vor. Der Speicherbedarf wird in den frühen Versuchen gemessen und in der App angezeigt; ältere Rohdateien lassen sich gezielt löschen, die Einheit bleibt dabei erhalten. Welche Beschleunigungsrate sinnvoll ist, entscheidet derselbe Versuch; bis dahin gilt 50 Hz bei ±8 g, EKG mit der höchsten angebotenen Einstellung. Format und Ablage: [raw-stream-format.md](formats/raw-stream-format.md).
 - Der interne Speicher des H10 (Aufzeichnen ohne Handy) ist **[Ausbau]**.
 - Das SDK steckt hinter einer eigenen Sensor-Schnittstelle, damit der Rest der App nicht davon abhängt und es einen simulierten Sensor für Tests gibt. **[Ausbau]** Andere Gurte über den Standard-Herzfrequenzdienst (Herzfrequenz und RR, ohne EKG).
 - Die Verbindung hat einzeln erklärbare Zustände (suchen, verbinden, koppeln, Datenströme aktiv). Nach jeder Wiederverbindung werden die Datenströme neu gestartet.
 - Bei Verbindungsverlust zeigt die App „––“ statt des letzten Werts, meldet es einmal per Vibration und Ansage und zeichnet die Lücke auf.
 - **Folgen der SDK-Entscheidung:**
   - Das SDK steht unter einer eigenen Polar-Lizenz und wird nur als fertige Bibliothek eingebunden. Der eigene Code bleibt MIT, die App als Ganzes ist damit nicht vollständig freie Software. Für GitHub-Releases und Obtainium spielt das keine Rolle; F-Droid würde sie so nicht aufnehmen.
-  - Das SDK bekommt keinen Netzzugang: Die Internet-Berechtigung, die es von sich aus anmeldet, wird beim Bauen entfernt, und die Pipeline prüft, dass sie im fertigen Manifest fehlt. Ohne diese Berechtigung kann kein Code in der App ins Netz.
+  - Das SDK bekommt keinen Netzzugang: Die Internet-Berechtigung wird beim Bauen entfernt (SDK 9.0.0 meldet sie selbst nicht mehr an, die Entfernung bleibt als Schutz), und die Pipeline prüft, dass sie im fertigen Manifest fehlt. Ohne diese Berechtigung kann kein Code in der App ins Netz.
   - Kern der Lizenz („Polar SDK Limited License Agreement“): kostenlos, auch kommerziell; weitergegeben werden darf die Bibliothek in gebauter Form zusammen mit der App, zum Zweck der Datenübertragung zwischen Polar-Gerät und App; Copyright-Hinweis nötig; keine Verwendung des Namens Polar als Marke oder Werbung; beidseitig mit 90 Tagen Frist kündbar.
   - Es bringt eigene Abhängigkeiten mit (unter anderem RxJava), die in Etappe 0 mit dem restlichen Stack gebaut werden müssen.
 
@@ -302,7 +302,7 @@ Als Zugabe, sofern gewünscht:
 - Schlägt das Schreiben fehl oder überschreitet es die Frist, wechselt die Anzeige zu „Aufzeichnung unterbrochen“ mit dem letzten gesicherten Zeitpunkt, begleitet von Vibration und Ansage, damit es auch bei gesperrtem Display bemerkt wird.
 - Ein Neustart nur der Oberfläche übernimmt den laufenden Dienst. Nach einem Geräte-Neustart wird nur auf ausdrücklichen Wunsch fortgesetzt.
 - Nach einem Prozessende bietet die App den letzten gesicherten Stand an, markiert die Einheit als unterbrochen und lässt fortsetzen oder abschließen. Stoppt der Nutzer oder das System den Dienst bewusst, nimmt die App nicht eigenmächtig wieder auf.
-- Je Aufzeichnungsart werden nur die nötigen Diensttypen und Rechte verwendet: verbundenes Gerät für den Gurt, zusätzlich Standort für Outdoor. Indoor ohne Gurt ist ein eigener Betriebsfall (reiner Timer mit Ansagen), der weder Standort noch eine Geräteverbindung voraussetzt und auf dem Zielgerät getrennt abgenommen wird. Start nur aus der sichtbaren App. Der Wakelock gilt nur während der aktiven Aufnahme; eine Ausnahme von der Akku-Optimierung wird nur bei nachgewiesenem Bedarf erbeten.
+- Je Aufzeichnungsart werden nur die nötigen Diensttypen und Rechte verwendet: verbundenes Gerät für den Gurt, zusätzlich Standort für Outdoor. Grundtyp jeder Aufzeichnung ist „health“ (mit `HIGH_SAMPLING_RATE_SENSORS`, ohne Laufzeitabfrage), weil Android ab 14 für jeden Vordergrunddienst einen Typ verlangt und Indoor ohne Gurt sonst keinen passenden hätte. Die Begleitgerät-Rechte des SDK werden nicht gebraucht und bleiben entfernt. Indoor ohne Gurt ist ein eigener Betriebsfall (reiner Timer mit Ansagen), der weder Standort noch eine Geräteverbindung voraussetzt und auf dem Zielgerät getrennt abgenommen wird. Start nur aus der sichtbaren App. Der Wakelock gilt nur während der aktiven Aufnahme; eine Ausnahme von der Akku-Optimierung wird nur bei nachgewiesenem Bedarf erbeten.
 - Bei verweigertem Standort, ausgeschaltetem Bluetooth, entzogenen Rechten oder gesperrtem Display bleibt der Zustand erklärbar. Die laufende Einheit ist als normale Benachrichtigung sichtbar; die hervorgehobene Variante (Live-Update) ist eine Zugabe, falls das System sie anbietet.
 
 ### 5.3 Standort und Zeit
@@ -310,13 +310,13 @@ Als Zugabe, sofern gewünscht:
 - Standort kommt direkt vom Satellitenempfänger, weil die App nicht von Google-Diensten abhängen soll. Ein Fix je Sekunde ist angefordert, nicht garantiert.
 - Je Fix werden Fixzeit, monotone Zeit, Genauigkeiten, Geschwindigkeit und Höhe mit Bezugssystem gespeichert. Luftdruckwerte sind eine eigene Reihe mit eigenem Messzeitpunkt und Einheit.
 - Jeder Start und Neustart setzt einen Uhranker. Ein Sprung der Systemuhr oder verspätete Rückrufe erzeugen keine negativen Intervalle.
-- Distanz, geglättetes Tempo und Anstieg haben getrennte, versionierte Filter. Lücken trennen die Strecke; Pausen werden weder überbrückt noch als Nulltempo gemittelt.
+- Distanz, geglättetes Tempo und Anstieg haben getrennte, versionierte Filter. Streckenfilter v1: Fixe mit Genauigkeit über 25 m verworfen; Lücke über 15 s trennt die Strecke; Distanz wächst erst, wenn die Position 5 m vom zuletzt gezählten Punkt entfernt ist (gegen Zittern im Stand); Sprünge über der Höchstgeschwindigkeit der Sportart (Laufen 12 m/s, Gehen 6 m/s, Rad und Sonstiges 30 m/s) verworfen, nach 5 Verwerfungen in Folge beginnt ein neues Teilstück. Lücken trennen die Strecke; Pausen werden weder überbrückt noch als Nulltempo gemittelt.
 - Indoor, Tunnel, schlechter Fix und fehlendes Barometer bleiben unterscheidbar. Liefert das Barometer nur Nullen, wird das gemeldet, ohne die Ursache zu behaupten.
 
 ### 5.4 Weiteres
 
 - **OsmAnd:** Übergabe einer GPX-Datei mit zeitlich begrenztem Leserecht. Ist OsmAnd nicht installiert, wird die Datei gespeichert oder geteilt. Die weitergehende OsmAnd-Schnittstelle (Navigation, Live-Anzeige) ist eine spätere, getrennt getestete Option.
-- **Sprachansagen** werden vorab offline geprüft; fehlt eine installierte Stimme, bleiben Vibration und Anzeige.
+- **Sprachansagen** (noch nicht umgesetzt; bis dahin Vibration und Anzeige) werden vorab offline geprüft; fehlt eine installierte Stimme, bleiben Vibration und Anzeige.
 - **Berechtigungen:** Die Build-Pipeline vergleicht das fertige Manifest mit einer gepflegten Liste.
 
 ## 6. Bedienkonzept
