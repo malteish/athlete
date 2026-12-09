@@ -26,14 +26,28 @@ environment `release`:
 | `ATHLETE_NIGHTLY_KEYSTORE_BASE64` | `base64 -w0 athlete-nightly.p12` |
 | `ATHLETE_NIGHTLY_KEYSTORE_PASSWORD` | password of that keystore |
 
-With the GitHub CLI, from the folder that holds the key files:
+Put the four secrets into one file `release.env`, one `NAME=value` line each, and keep it out of
+the repository. From the folder that holds the key files:
 
 ```
-gh secret set ATHLETE_STABLE_KEYSTORE_BASE64   --repo malteish/athlete --env release --body "$(base64 -w0 athlete-stable.p12)"
-gh secret set ATHLETE_STABLE_KEYSTORE_PASSWORD --repo malteish/athlete --env release < athlete-stable.password
-gh secret set ATHLETE_NIGHTLY_KEYSTORE_BASE64   --repo malteish/athlete --env release --body "$(base64 -w0 athlete-nightly.p12)"
-gh secret set ATHLETE_NIGHTLY_KEYSTORE_PASSWORD --repo malteish/athlete --env release < athlete-nightly.password
+{
+  printf 'ATHLETE_STABLE_KEYSTORE_BASE64=%s\n'    "$(base64 -w0 athlete-stable.p12)"
+  printf 'ATHLETE_STABLE_KEYSTORE_PASSWORD=%s\n'  "$(tr -d '\n' < athlete-stable.password)"
+  printf 'ATHLETE_NIGHTLY_KEYSTORE_BASE64=%s\n'   "$(base64 -w0 athlete-nightly.p12)"
+  printf 'ATHLETE_NIGHTLY_KEYSTORE_PASSWORD=%s\n' "$(tr -d '\n' < athlete-nightly.password)"
+} > release.env
 ```
+
+Then create the environment and load all four secrets from that file with the GitHub CLI:
+
+```
+gh api --method PUT repos/malteish/athlete/environments/release
+gh secret set --repo malteish/athlete --env release --env-file release.env
+gh secret list --repo malteish/athlete --env release
+```
+
+The first command is safe to repeat; the last one should list the four names. `release.env`
+alone is enough to sign updates, so store it like the keystores and delete working copies.
 
 Recommended repository settings: restrict the `release` environment to the `main` branch and
 `v*` tags, and add a tag ruleset that forbids deleting or moving `v*` tags.
