@@ -1,0 +1,26 @@
+package malteish.athlete.data
+
+import android.content.Context
+import androidx.room3.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DataModule {
+    @Provides
+    @Singleton
+    fun database(@ApplicationContext context: Context): AppDatabase =
+        Room.databaseBuilder<AppDatabase>(context, AppDatabase.FILE_NAME)
+            .setDriver(BundledSQLiteDriver())
+            .addMigrations(*AppDatabase.MIGRATIONS)
+            .build()
+
+    @Provides
+    fun installRecordDao(database: AppDatabase): InstallRecordDao = database.installRecordDao()
+}

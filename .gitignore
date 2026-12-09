@@ -1,2 +1,12 @@
 # Persönliche Daten und lokale Notizen – niemals committen
 /private/
+
+# Build output and local configuration
+.gradle/
+build/
+local.properties
+*.keystore
+*.jks
+.kotlin/
+.idea/
+*.iml

@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name" translatable="false">Athlete</string>
+    <string name="status_title">Installation check</string>
+    <string name="status_version">Version</string>
+    <string name="status_channel">Channel</string>
+    <string name="status_first_launch">First launch</string>
+    <string name="status_launch_count">Launches</string>
+    <string name="status_schema">Database schema</string>
+    <string name="status_plan_schema">Plan format</string>
+    <string name="status_sensor_sdk">Sensor library</string>
+    <string name="status_explanation">This build only verifies that updates keep stored data. If the launch counter keeps counting after an update, the pipeline works.</string>
+</resources>

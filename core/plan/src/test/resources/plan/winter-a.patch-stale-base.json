@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "mode": "patch",
+  "planId": "winter-a",
+  "baseRevision": "r1-2c8eac3593c7",
+  "operations": [
+    {"op": "set", "entity": "session", "id": "run-b", "field": "localDate", "value": "2027-01-15"},
+    {"op": "set", "entity": "set", "id": "a2-squat", "field": "load", "value": {"value": 65, "unit": "kg"}}
+  ]
+}

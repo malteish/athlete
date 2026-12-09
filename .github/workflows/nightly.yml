@@ -1,0 +1,93 @@
+name: Nightly
+
+# Publishes a pre-release of the nightly channel (separate app ID and key) when main has changed.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Skip when this commit already has a nightly
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="$(git rev-parse --short=10 HEAD)"
+          if gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -q -- "-$short\$"; then
+            echo "build=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "build=true" >>"$GITHUB_OUTPUT"
+          fi
+          stamp="$(date -u +%Y%m%d-%H%M)"
+          echo "tag=nightly-$stamp-$short" >>"$GITHUB_OUTPUT"
+          echo "name=0.0.0-$stamp" >>"$GITHUB_OUTPUT"
+          # Minutes since the epoch: always increasing, well inside the versionCode range.
+          echo "code=$(( $(date -u +%s) / 60 ))" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.gate.outputs.build == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        if: steps.gate.outputs.build == 'true'
+        with:
+          cache-read-only: true
+
+      - name: Build signed APK
+        if: steps.gate.outputs.build == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ATHLETE_NIGHTLY_KEYSTORE_BASE64 }}
+          ATHLETE_NIGHTLY_KEYSTORE_PASSWORD: ${{ secrets.ATHLETE_NIGHTLY_KEYSTORE_PASSWORD }}
+          ATHLETE_NIGHTLY_KEY_PASSWORD: ${{ secrets.ATHLETE_NIGHTLY_KEYSTORE_PASSWORD }}
+          ATHLETE_NIGHTLY_KEY_ALIAS: athlete-nightly
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "Signing secrets are missing in the 'release' environment." >&2; exit 1; }
+          export ATHLETE_NIGHTLY_KEYSTORE_FILE="$RUNNER_TEMP/nightly.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$ATHLETE_NIGHTLY_KEYSTORE_FILE"
+          ./gradlew :core:plan:test :app:testNightlyDebugUnitTest :app:assembleNightlyRelease \
+            -Pathlete.versionName='${{ steps.gate.outputs.name }}' \
+            -Pathlete.versionCode='${{ steps.gate.outputs.code }}' \
+            --no-configuration-cache --console=plain
+          rm -f "$ATHLETE_NIGHTLY_KEYSTORE_FILE"
+
+      - name: Verify APK
+        if: steps.gate.outputs.build == 'true'
+        run: |
+          mkdir dist
+          cp app/build/outputs/apk/nightly/release/app-nightly-release.apk "dist/athlete-${{ steps.gate.outputs.tag }}.apk"
+          scripts/verify-apk.sh "dist/athlete-${{ steps.gate.outputs.tag }}.apk" nightly '${{ steps.gate.outputs.name }}-nightly'
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.gate.outputs.build == 'true'
+        with:
+          subject-path: dist/*.apk
+
+      - name: Publish pre-release and keep the last five
+        if: steps.gate.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create '${{ steps.gate.outputs.tag }}' dist/*.apk --prerelease --target "$GITHUB_SHA" \
+            --title 'Nightly ${{ steps.gate.outputs.tag }}' --notes "Automated build of $GITHUB_SHA. Separate app ID; installs next to the stable app."
+          gh release list --limit 100 --json tagName,isPrerelease \
+            --jq '[.[] | select(.isPrerelease and (.tagName | startswith("nightly-")))] | .[5:] | .[].tagName' \
+            | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

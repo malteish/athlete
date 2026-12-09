@@ -1,0 +1,74 @@
+name: Release
+
+# A tag vX.Y.Z publishes the stable APK. The tag is the version name.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Derive version from tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="${TAG#v}"
+          IFS=. read -r major minor patch <<<"$name"
+          [ "$minor" -lt 100 ] && [ "$patch" -lt 100 ] || { echo "minor and patch must be below 100" >&2; exit 1; }
+          echo "name=$name" >>"$GITHUB_OUTPUT"
+          echo "code=$(( major * 1000000 + minor * 10000 + patch * 100 ))" >>"$GITHUB_OUTPUT"
+
+      - name: Tests and lint
+        run: ./gradlew :core:plan:test :app:testStableDebugUnitTest :app:lintStableRelease --console=plain
+
+      - name: Build signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ATHLETE_STABLE_KEYSTORE_BASE64 }}
+          ATHLETE_STABLE_KEYSTORE_PASSWORD: ${{ secrets.ATHLETE_STABLE_KEYSTORE_PASSWORD }}
+          ATHLETE_STABLE_KEY_PASSWORD: ${{ secrets.ATHLETE_STABLE_KEYSTORE_PASSWORD }}
+          ATHLETE_STABLE_KEY_ALIAS: athlete-stable
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "Signing secrets are missing in the 'release' environment." >&2; exit 1; }
+          export ATHLETE_STABLE_KEYSTORE_FILE="$RUNNER_TEMP/stable.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$ATHLETE_STABLE_KEYSTORE_FILE"
+          ./gradlew :app:assembleStableRelease \
+            -Pathlete.versionName='${{ steps.version.outputs.name }}' \
+            -Pathlete.versionCode='${{ steps.version.outputs.code }}' \
+            --no-configuration-cache --console=plain
+          rm -f "$ATHLETE_STABLE_KEYSTORE_FILE"
+
+      - name: Verify APK
+        run: |
+          mkdir dist
+          cp app/build/outputs/apk/stable/release/app-stable-release.apk "dist/athlete-${{ steps.version.outputs.name }}.apk"
+          scripts/verify-apk.sh "dist/athlete-${{ steps.version.outputs.name }}.apk" stable '${{ steps.version.outputs.name }}'
+          (cd dist && sha256sum *.apk >SHA256SUMS)
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.apk dist/SHA256SUMS --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

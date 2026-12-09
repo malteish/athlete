@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "mode": "snapshot",
+  "planId": "winter-a",
+  "baseRevision": null,
+  "plan": {
+    "name": "Winter block A",
+    "timeZone": "Europe/Berlin",
+    "goals": ["local:trail-event-2027"],
+    "notes": "Two example weeks: four sessions each, strength first, short walk-run intervals.",
+    "phases": [
+      {
+        "key": "base",
+        "name": "Base",
+        "objective": "Regular strength work and a careful return to running.",
+        "minWeeks": 2,
+        "maxWeeks": 6,
+        "exitCriteria": [
+          {"key": "run-20", "text": "20 minutes of easy running without a walk break"},
+          {"key": "two-weeks", "text": "Two weeks in a row with every key session done"}
+        ]
+      }
+    ],
+    "weeks": [
+      {"key": "w01", "startDate": "2027-01-04", "type": "load", "phase": "base", "targets": {"sessions": 4, "runMinutes": 4}},
+      {"key": "w02", "startDate": "2027-01-11", "type": "load", "phase": "base", "targets": {"sessions": 4, "runMinutes": 6}}
+    ],
+    "sessions": [
+      {
+        "key": "strength-a1",
+        "title": "Strength A",
+        "kind": "strength",
+        "localDate": "2027-01-04",
+        "window": {"earliest": "2027-01-04", "latest": "2027-01-06"},
+        "priority": "normal",
+        "abilities": ["local:max-strength", "local:pulling", "local:grip"],
+        "sets": [
+          {"key": "a1-squat", "exercise": "wger:squat", "sets": 3, "reps": 5, "load": {"value": 60, "unit": "kg"}},
+          {"key": "a1-pull-up", "exercise": "local:weighted-pull-up", "sets": 3, "reps": 5, "load": {"value": 5, "unit": "kg"}},
+          {"key": "a1-hang", "exercise": "local:dead-hang", "sets": 2, "durationSeconds": 30, "note": "Stop before the grip fails."}
+        ]
+      },
+      {
+        "key": "run-a",
+        "title": "Walk-run intervals",
+        "kind": "endurance",
+        "sport": "run",
+        "localDate": "2027-01-05",
+        "window": {"earliest": "2027-01-04", "latest": "2027-01-08"},
+        "priority": "key",
+        "abilities": ["local:aerobic-base"],
+        "steps": [
+          {"key": "run-a-warm-up", "type": "interval", "movement": "walk", "durationSeconds": 300},
+          {
+            "key": "run-a-main",
+            "type": "repeat",
+            "count": 4,
+            "steps": [
+              {"key": "run-a-run", "type": "interval", "movement": "run", "durationSeconds": 60},
+              {"key": "run-a-walk", "type": "interval", "movement": "walk", "durationSeconds": 120}
+            ]
+          },
+          {"key": "run-a-cool-down", "type": "interval", "movement": "walk", "durationSeconds": 300}
+        ]
+      },
+      {
+        "key": "strength-b1",
+        "title": "Strength B",
+        "kind": "strength",
+        "localDate": "2027-01-07",
+        "priority": "normal",
+        "abilities": ["local:max-strength", "local:grip"],
+        "sets": [
+          {"key": "b1-bench", "exercise": "wger:bench-press", "sets": 3, "reps": 8, "load": {"value": 40, "unit": "kg"}},
+          {"key": "b1-carry", "exercise": "local:farmers-carry", "sets": 3, "distanceMeters": 40, "load": {"value": 20, "unit": "kg"}}
+        ]
+      },
+      {
+        "key": "walk-a",
+        "title": "Long walk",
+        "kind": "endurance",
+        "sport": "walk",
+        "localDate": "2027-01-09",
+        "priority": "optional",
+        "abilities": ["local:aerobic-base"],
+        "steps": [
+          {"key": "walk-a-main", "type": "interval", "movement": "walk", "durationSeconds": 2700}
+        ]
+      },
+      {
+        "key": "strength-a2",
+        "title": "Strength A",
+        "kind": "strength",
+        "localDate": "2027-01-11",
+        "window": {"earliest": "2027-01-11", "latest": "2027-01-13"},
+        "priority": "normal",
+        "abilities": ["local:max-strength", "local:pulling", "local:grip"],
+        "sets": [
+          {"key": "a2-squat", "exercise": "wger:squat", "sets": 3, "reps": 5, "load": {"value": 62.5, "unit": "kg"}},
+          {"key": "a2-pull-up", "exercise": "local:weighted-pull-up", "sets": 3, "reps": 5, "load": {"value": 5, "unit": "kg"}},
+          {"key": "a2-hang", "exercise": "local:dead-hang", "sets": 2, "durationSeconds": 35}
+        ]
+      },
+      {
+        "key": "run-b",
+        "title": "Walk-run intervals",
+        "kind": "endurance",
+        "sport": "run",
+        "localDate": "2027-01-12",
+        "window": {"earliest": "2027-01-11", "latest": "2027-01-15"},
+        "priority": "key",
+        "abilities": ["local:aerobic-base"],
+        "steps": [
+          {"key": "run-b-warm-up", "type": "interval", "movement": "walk", "durationSeconds": 300},
+          {
+            "key": "run-b-main",
+            "type": "repeat",
+            "count": 4,
+            "steps": [
+              {"key": "run-b-run", "type": "interval", "movement": "run", "durationSeconds": 90},
+              {"key": "run-b-walk", "type": "interval", "movement": "walk", "durationSeconds": 120}
+            ]
+          },
+          {"key": "run-b-cool-down", "type": "interval", "movement": "walk", "durationSeconds": 300}
+        ]
+      },
+      {
+        "key": "strength-b2",
+        "title": "Strength B",
+        "kind": "strength",
+        "localDate": "2027-01-14",
+        "priority": "normal",
+        "abilities": ["local:max-strength", "local:grip"],
+        "sets": [
+          {"key": "b2-bench", "exercise": "wger:bench-press", "sets": 3, "reps": 8, "load": {"value": 40, "unit": "kg"}},
+          {"key": "b2-carry", "exercise": "local:farmers-carry", "sets": 3, "distanceMeters": 40, "load": {"value": 22.5, "unit": "kg"}}
+        ]
+      },
+      {
+        "key": "trail-test",
+        "title": "Guided winter trail hike",
+        "kind": "event",
+        "sport": "hike",
+        "localDate": "2027-01-16",
+        "fixedDate": true,
+        "priority": "key",
+        "notes": "Booked group event. The date cannot move."
+      }
+    ]
+  },
+  "catalog": {
+    "exercises": [
+      {"ref": "wger:squat", "name": "Squat", "profile": "weight_reps", "requires": ["reps"], "loadUnits": ["kg", "lb"]},
+      {"ref": "wger:bench-press", "name": "Bench press", "profile": "weight_reps", "requires": ["reps"], "loadUnits": ["kg", "lb"]},
+      {"ref": "local:weighted-pull-up", "name": "Weighted pull-up", "profile": "bodyweight_reps", "requires": ["reps"], "loadUnits": ["kg", "lb"]},
+      {"ref": "local:dead-hang", "name": "Dead hang", "profile": "time", "requires": ["durationSeconds"], "loadUnits": []},
+      {"ref": "local:farmers-carry", "name": "Farmer's carry", "profile": "distance_weight", "requires": ["distanceMeters"], "loadUnits": ["kg", "lb"]}
+    ],
+    "abilities": [
+      {"ref": "local:aerobic-base", "name": "Aerobic base"},
+      {"ref": "local:max-strength", "name": "Maximum strength"},
+      {"ref": "local:pulling", "name": "Pulling strength"},
+      {"ref": "local:grip", "name": "Grip"}
+    ],
+    "goals": [
+      {"ref": "local:trail-event-2027", "title": "Finish the long trail event in autumn 2027"}
+    ]
+  }
+}

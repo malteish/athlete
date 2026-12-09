@@ -104,7 +104,6 @@ Pläne entstehen mit einem KI-Assistenten oder von Hand und werden wiederholt fo
 
 - Jedes Dokument trägt Schemafassung, Plan-ID, Basisrevision und Modus. Eine Revision wird über eine ID mit Inhaltsprüfsumme bezeichnet, damit derselbe Stand auch nach einer Wiederherstellung oder auf einer zweiten Installation eindeutig erkannt wird. Ein Erstimport kennzeichnet eine leere Basis.
 - Phasen, Wochen, Termine, Schritte und Satzvorgaben haben dauerhafte Schlüssel. Ein erster Import darf lesbare Schlüssel verwenden (`"run-b"`); die App ordnet sie im Namensraum des Plans einmalig internen IDs zu und exportiert sie unverändert.
-- Wiederholungen einer Vorlage erhalten eigene Termin-IDs.
 - Ein neuer Schlüssel ist immer ein neues Objekt; die App rät keine Gleichheit.
 - Verweise auf Übungen und Fähigkeiten enthalten Namensraum und ID. Ein maschinenlesbarer **Katalogauszug** (inklusive eigener Übungen, Messprofile, Einheiten, Fähigkeiten) wird mit exportiert, damit der Assistent nur vorhandene Einträge referenziert.
 
@@ -117,7 +116,7 @@ Pläne entstehen mit einem KI-Assistenten oder von Hand und werden wiederholt fo
 {
   "schemaVersion": 1,
   "planId": "winter-a",
-  "baseRevision": 7,
+  "baseRevision": "r7-3f9c2ab41d07",
   "mode": "patch",
   "operations": [
     {"op": "set", "entity": "session", "id": "run-b",
@@ -137,9 +136,9 @@ Pläne entstehen mit einem KI-Assistenten oder von Hand und werden wiederholt fo
 - Archivierung plus Neuanlage (typisch bei versehentlich umbenanntem Schlüssel) zeigt ausdrücklich die Folgen für offene und absolvierte Termine. Der Import lässt sich abbrechen und mit dem ursprünglichen Schlüssel wiederholen.
 - Übernommene Dokumente werden an einer gespeicherten Identität wiedererkannt. Erneutes Einlesen erzeugt keine Revision, auch nicht nach zwischenzeitlichen lokalen Änderungen.
 - Übernahme geschieht ganz oder gar nicht und erzeugt eine rücknehmbare Revision.
-- Geprüft wird gegen das Schema *und* inhaltlich: unbekannte Verweise, doppelte IDs, falsche Einheiten, unmögliche Fenster, Zyklen, zu tief verschachtelte Wiederholungen. Eine unbekannte Hauptversion wird abgelehnt. Freitext wird nie ausgeführt oder interpretiert.
+- Geprüft wird gegen das Schema *und* inhaltlich: unbekannte Verweise, doppelte IDs, falsche Einheiten, unmögliche Fenster (ein Termin muss innerhalb seines Fensters liegen; wer ihn in der App darüber hinaus verschiebt, ändert das Fenster im selben Schritt), Zyklen, zu tief verschachtelte Wiederholungen. Eine unbekannte Hauptversion wird abgelehnt. Freitext wird nie ausgeführt oder interpretiert.
 - Fehler sind maschinenlesbar und exportierbar, damit der Assistent sie selbst beheben kann. Jeder Fehler nennt einen stabilen Code, die Stelle im tatsächlich eingereichten Dokument und was erwartet wird (Typ, Wertebereich oder zulässige Verweise):
-  `{"path":"/operations/0/value","code":"unknown_reference","value":"pullup","allowed":["local:pull-up"]}`
+  `{"path":"/operations/0/value","code":"unknown_reference","message":"…","value":"pullup","expected":"reference to an existing exercise","allowed":["local:pull-up"]}`
 - Ein Konflikt ist kein Fehler, sondern eine gültige Änderung mit Entscheidungsbedarf.
 
 **Drei Fälle als Abnahme für Etappe 0**
@@ -442,6 +441,7 @@ Der MVP endet mit Etappe 3. Er gilt als erreicht, wenn folgender Weg durchläuft
 - **Plattform:** Verhalten von Vordergrunddiensten, hervorgehobenen Benachrichtigungen und Speicherschutz unter GrapheneOS ist nicht am Gerät geprüft. Android-Version und Build werden im Gerätetest festgehalten.
 - **Bibliotheken:** Die Kombination der vorgesehenen Versionen ist nicht gebaut worden.
 - **OsmAnd-Schnittstelle** über die einfache Dateiübergabe hinaus ist ungeprüft.
+- **Polar-SDK-Berechtigungen:** Das SDK meldet neben Internet auch zwei Begleitgeräte-Berechtigungen an. Alle drei werden derzeit entfernt; ob die Wiederverbindung im Hintergrund die beiden letzteren braucht, klärt Etappe 1.
 - **Polar-SDK:** Die Lizenz ist an Bedingungen geknüpft und kündbar; ob das SDK EKG und Beschleunigung über Stunden lückenlos und mit vertretbarem Akkuverbrauch liefert, ist ungeprüft. Die Kapselung hinter einer eigenen Schnittstelle hält den Wechsel auf den Standard-Herzfrequenzdienst offen.
 - **Umfang:** Vollständige Planbearbeitung in der App und Kraftdaten-Austausch vergrößern den MVP gegenüber v0.5 spürbar.
 - **Produktkonventionen ohne Studienbeleg** sind als solche benannt und einstellbar: 7/42-Tage-Mittel, 5-%-Artefaktgrenze, 60-Tage-Fenster.

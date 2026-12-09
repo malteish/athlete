@@ -1,0 +1,11 @@
+<resources>
+    <string name="status_title">Installationsprüfung</string>
+    <string name="status_version">Version</string>
+    <string name="status_channel">Kanal</string>
+    <string name="status_first_launch">Erster Start</string>
+    <string name="status_launch_count">Starts</string>
+    <string name="status_schema">Datenbankschema</string>
+    <string name="status_plan_schema">Planformat</string>
+    <string name="status_sensor_sdk">Sensorbibliothek</string>
+    <string name="status_explanation">Diese Version prüft nur, ob Updates gespeicherte Daten erhalten. Zählt der Startzähler nach einem Update weiter, funktioniert die Pipeline.</string>
+</resources>
