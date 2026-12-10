@@ -15,6 +15,7 @@ import com.polar.sdk.api.PolarBleApiDefaultImpl
 import com.polar.sdk.api.PolarBleDisconnectInfo
 import com.polar.sdk.api.model.EcgSample
 import com.polar.sdk.api.model.PolarHealthThermometerData
+import com.polar.sdk.api.model.PolarHrData
 import com.polar.sdk.api.model.PolarDeviceInfo
 import com.polar.sdk.api.model.PolarSensorSetting
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -47,6 +48,12 @@ import malteish.athlete.data.SensorDeviceEntity
  * Polar H10 through the Polar BLE SDK. All connection state is changed on one confined dispatcher, so SDK
  * callbacks from any thread are serialised. Streams are restarted after every reconnection (spec 5.1), because
  * the SDK reports the features as ready again.
+ *
+ * Heart rate is taken from [PolarBleApiCallback.hrNotificationReceived], not from `startHrStreaming`. SDK 9.0.0
+ * subscribes to the heart-rate service itself on every connection, and all subscribers share one notification
+ * state: when any of them ends, notifications are switched off and dropped for all of them. Restarting our own
+ * subscription (the SDK reports FEATURE_HR ready twice per connection) could therefore silence heart rate for the
+ * whole connection while ECG and accelerometer kept running.
  */
 @Singleton
 class PolarHeartRateSensor @Inject constructor(
@@ -76,6 +83,8 @@ class PolarHeartRateSensor @Inject constructor(
     // Confined state.
     @Volatile
     private var api: PolarBleApi? = null
+
+    @Volatile // also read by the heart-rate callback
     private var remembered: RememberedSensor? = null
     private var loaded = false
     private var uiVisible = false
@@ -83,7 +92,12 @@ class PolarHeartRateSensor @Inject constructor(
     private var connectRequested = false
     private var connected = false
     private var onlineStreamingReady = false
-    private var hrJob: Job? = null
+    private var hrWatchdog: Job? = null
+
+    // Heart-rate callback state; the SDK calls it on the main thread.
+    @Volatile
+    private var lastHrElapsedNs = 0L
+    private val recentRrLists = ArrayDeque<List<Int>>()
     private val rawJobs = mutableMapOf<SensorStream, Job>()
 
     init {
@@ -252,7 +266,7 @@ class PolarHeartRateSensor @Inject constructor(
             scope.launch {
                 if (!isOurs(identifier)) return@launch
                 when (feature) {
-                    PolarBleSdkFeature.FEATURE_HR -> startHr(identifier)
+                    PolarBleSdkFeature.FEATURE_HR -> startHrWatchdog()
                     PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING -> {
                         onlineStreamingReady = true
                         updateRawStreams(identifier)
@@ -274,6 +288,15 @@ class PolarHeartRateSensor @Inject constructor(
 
         override fun disInformationReceived(identifier: String, disInfo: DisInfo) = Unit
 
+        override fun hrNotificationReceived(identifier: String, data: PolarHrData.PolarHrSample) {
+            if (!isOurs(identifier) || isRepeat(data.rrs)) return
+            val now = SystemClock.elapsedRealtimeNanos()
+            lastHrElapsedNs = now
+            val reading = HrReading(now, data.hr, data.rrs.toIntArray(), if (data.contactStatusSupported) data.contactStatus else null)
+            if (!_heartRate.tryEmit(reading)) scope.launch { log("Heart-rate sample dropped: buffer full") }
+            setStreamActive(SensorStream.HR, true)
+        }
+
         @Suppress("OVERRIDE_DEPRECATION")
         override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) = Unit
     }
@@ -292,26 +315,36 @@ class PolarHeartRateSensor @Inject constructor(
         }
     }
 
-    private fun startHr(id: String) {
-        hrJob?.cancel()
-        hrJob = streamScope.launch {
+    /**
+     * The SDK may run two heart-rate subscriptions per connection (one from when the session opens, one after
+     * service discovery), and then every notification is reported twice. Both reports carry the same RR list
+     * instance, created once per notification, so its identity tells a repeat from a new notification.
+     */
+    private fun isRepeat(rrs: List<Int>): Boolean {
+        synchronized(recentRrLists) {
+            if (recentRrLists.any { it === rrs }) return true
+            recentRrLists.addLast(rrs)
+            if (recentRrLists.size > RECENT_HR_NOTIFICATIONS) recentRrLists.removeFirst()
+            return false
+        }
+    }
+
+    /** Marks heart rate as not streaming when notifications stop, and logs when they start and stop. */
+    private fun startHrWatchdog() {
+        if (hrWatchdog?.isActive == true) return
+        hrWatchdog = streamScope.launch {
+            val since = SystemClock.elapsedRealtimeNanos()
+            var reported: Boolean? = null
             while (isActive) {
-                try {
-                    val api = api ?: return@launch
-                    api.startHrStreaming(id).collect { data ->
-                        val now = SystemClock.elapsedRealtimeNanos()
-                        for (s in data.samples) {
-                            _heartRate.emit(HrReading(now, s.hr, s.rrs.toIntArray(), if (s.contactStatusSupported) s.contactStatus else null))
-                        }
-                        setStreamActive(SensorStream.HR, true)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    scope.launch { log("Heart-rate stream ended: ${e.message ?: e::class.simpleName}") }
+                delay(1_000)
+                val now = SystemClock.elapsedRealtimeNanos()
+                val last = lastHrElapsedNs
+                val flowing = last > since && now - last < HR_STALE_NS
+                if (!flowing) setStreamActive(SensorStream.HR, false)
+                if (flowing != reported && (flowing || now - since >= HR_STALE_NS)) {
+                    reported = flowing
+                    scope.launch { log(if (flowing) "Heart rate arriving" else "No heart rate for ${HR_STALE_NS / 1_000_000_000} s") }
                 }
-                setStreamActive(SensorStream.HR, false)
-                delay(RETRY_MS) // retried only while this job lives, i.e. until the next disconnect
             }
         }
     }
@@ -395,8 +428,8 @@ class PolarHeartRateSensor @Inject constructor(
     }
 
     private fun stopAllStreams() {
-        hrJob?.cancel()
-        hrJob = null
+        hrWatchdog?.cancel()
+        hrWatchdog = null
         rawJobs.values.forEach { it.cancel() }
         rawJobs.clear()
         _status.update { it.copy(streams = emptySet()) }
@@ -423,6 +456,8 @@ class PolarHeartRateSensor @Inject constructor(
         )
         private val FIRMWARE_REVISION: UUID = UUID.fromString("00002a26-0000-1000-8000-00805f9b34fb")
         private const val RETRY_MS = 2_000L
+        private const val HR_STALE_NS = 5_000_000_000L
+        private const val RECENT_HR_NOTIFICATIONS = 8
         private const val TAG = "PolarSensor"
         private const val LOG_SIZE = 40
 
