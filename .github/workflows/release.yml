@@ -64,7 +64,19 @@ jobs:
           scripts/verify-apk.sh "dist/athlete-${{ steps.version.outputs.name }}.apk" stable '${{ steps.version.outputs.name }}'
           (cd dist && sha256sum *.apk >SHA256SUMS)
 
+      # The public transparency log (Sigstore) sometimes answers 500; retry before failing the release.
+      - id: attest1
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        continue-on-error: true
+        with:
+          subject-path: dist/*.apk
+
+      - name: Wait before retrying the attestation
+        if: steps.attest1.outcome == 'failure'
+        run: sleep 60
+
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.attest1.outcome == 'failure'
         with:
           subject-path: dist/*.apk
 
