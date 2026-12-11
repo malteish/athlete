@@ -5,8 +5,8 @@
 A local-first Android training companion for strength, endurance and training plans.
 No account, no cloud; the app does not request network access.
 
-**Status:** stages 1 and 2 of the [specification](docs/SPEC.md) (German), not yet accepted on a device (device test
-protocols for [stage 1](docs/acceptance-stage-1.md) and [stage 2](docs/acceptance-stage-2.md)). The app records endurance sessions indoors or outdoors (GPS) with an
+**Status:** stages 1 to 3 of the [specification](docs/SPEC.md) (German), not yet accepted on a device (device test
+protocols for [stage 1](docs/acceptance-stage-1.md), [stage 2](docs/acceptance-stage-2.md) and [stage 3](docs/acceptance-stage-3.md)). The app records endurance sessions indoors or outdoors (GPS) with an
 optional Polar H10 chest strap (heart rate, RR intervals, raw ECG and accelerometer), runs timed walk-run intervals
 with spoken, tone and vibration cues, is designed to lose at most 5 seconds of received data when the process dies,
 lets you add past sessions by hand and correct exertion, notes and distance with a traceable history, shows session
@@ -15,8 +15,13 @@ backups to a folder of your choice that can be restored on a fresh install. A gu
 resting heart rate and HRV under a versioned protocol and shows their long-term course. Strength workouts are logged
 live or afterwards with supersets, exact decimal loads, notes, templates, an Undo for mis-confirmed sets and
 traceable corrections, from a built-in catalogue of exercises with self-written instructions or your own; each
-exercise shows its progress and personal bests. Plans and the remaining analysis are placeholders. Formats: [plan
-exchange](docs/formats/plan-format.md) (`core/plan`), [strength data](docs/formats/strength-format.md)
+exercise shows its progress and personal bests. Plans with phases and weeks are imported, edited in the app,
+exported and imported again against their old version with every difference shown first; workouts start from a
+planned session and are compared with the version in force at their start. Goals with milestones, a calendar,
+weekly volumes, plan vs actual and a table view with CSV export complete it, plus an evaluation export for whoever
+writes the plan. The app does not write plans or give training advice. Formats: [plan
+exchange](docs/formats/plan-format.md) (`core/plan`), [table CSV](docs/formats/table-csv.md), [evaluation
+export](docs/formats/evaluation-format.md), [strength data](docs/formats/strength-format.md)
 (`core/strength`), [raw
 sensor data](docs/formats/raw-stream-format.md) (`core/recording`), [full backup](docs/formats/backup-format.md)
 (`core/backup`). Methods: [RR correction and HRV](docs/methods/rr-correction-and-hrv.md),
