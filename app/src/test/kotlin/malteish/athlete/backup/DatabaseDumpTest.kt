@@ -35,8 +35,10 @@ class DatabaseDumpTest {
 
     private fun open(name: String): SQLiteConnection = BundledSQLiteDriver().open(File(tmp, name).path)
 
+    private fun schema(version: Int) = File(schemaDir, "$version.json").readText()
+
     private fun createFromSchema(c: SQLiteConnection, version: Int) {
-        val db = Json.parseToJsonElement(File(schemaDir, "$version.json").readText()).jsonObject.getValue("database").jsonObject
+        val db = Json.parseToJsonElement(schema(version)).jsonObject.getValue("database").jsonObject
         db.getValue("entities").jsonArray.map { it.jsonObject }.forEach { e ->
             val table = e.getValue("tableName").jsonPrimitive.content
             c.execSQL(e.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
@@ -171,7 +173,7 @@ class DatabaseDumpTest {
             val extracted = File(tmp, "x").apply { deleteRecursively() }
             val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), passphrase, extractTo = extracted)
             val target = open("target.db")
-            DatabaseDump.load(target, summary.manifest.database, extracted)
+            DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
 
             assertEquals(contents(source), contents(target))
             assertEquals(AppDatabase.VERSION, DatabaseDump.userVersion(target))
@@ -210,7 +212,7 @@ class DatabaseDumpTest {
         assertEquals(3, summary.manifest.database.schemaVersion)
 
         val target = open("staged.db")
-        DatabaseDump.load(target, summary.manifest.database, extracted)
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
         assertEquals(3, DatabaseDump.userVersion(target))
         // What Room does when it opens the staged database: run the missing migrations.
         AppDatabase.MIGRATIONS.filter { it.startVersion >= 3 }.forEach { it.migrate(target) }
@@ -221,6 +223,39 @@ class DatabaseDumpTest {
         }
         source.close()
         target.close()
+    }
+
+    @Test
+    fun version2RestoresWithTheTrustedSchemaAndMigratesToCurrent() = runTest {
+        open("version2.db").use { source ->
+            createFromSchema(source, 2)
+            source.execSQL("INSERT INTO install_record VALUES (1, 1765000000000, 17)")
+            val expected = contents(source)
+            source.execSQL("UPDATE room_master_table SET identity_hash = 'untrusted'")
+            val extracted = File(tmp, "x2")
+            val archive = BackupArchiveReader.read(ByteArrayInputStream(backup(source, null)), null, extractTo = extracted)
+            val info = archive.manifest.database.copy(tables = archive.manifest.database.tables.map {
+                it.copy(createSql = "unused", indexSql = listOf("unused"))
+            })
+            open("restored2.db").use { target ->
+                DatabaseDump.load(target, info, extracted, schema(2))
+                assertEquals(expected, contents(target))
+                assertEquals(2, DatabaseDump.userVersion(target))
+                AppDatabase.MIGRATIONS.filter { it.startVersion >= 2 }.forEach { it.migrate(target) }
+                assertEquals(expected.getValue("install_record"), contents(target).getValue("install_record"))
+                assertEquals(emptyList(), contents(target).getValue("goal"))
+            }
+        }
+    }
+
+    @Test
+    fun refusesAManifestThatOmitsAnApplicationTable() = runTest {
+        open("missing.db").use { target ->
+            val incomplete = DatabaseInfo(AppDatabase.VERSION, emptyList())
+            val e = assertFailsWith<BackupException> { DatabaseDump.load(target, incomplete, tmp, schema(AppDatabase.VERSION)) }
+            assertEquals(BackupException.Kind.CORRUPT, e.kind)
+            assertEquals(emptyList(), DatabaseDump.tables(target))
+        }
     }
 
     @Test
@@ -235,7 +270,7 @@ class DatabaseDumpTest {
         assertEquals(false, summary.manifest.database.tables.any { it.name.startsWith("morning_") })
 
         val target = open("staged4.db")
-        DatabaseDump.load(target, summary.manifest.database, extracted)
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
         assertNull(DatabaseDump.referenceProblem(target))
         AppDatabase.MIGRATIONS.filter { it.startVersion >= 4 }.forEach { it.migrate(target) }
         target.prepare("SELECT COUNT(*) FROM morning_measurement").use {
@@ -263,7 +298,7 @@ class DatabaseDumpTest {
         assertEquals(false, summary.manifest.database.tables.any { it.name.startsWith("strength_") })
 
         val target = open("staged5.db")
-        DatabaseDump.load(target, summary.manifest.database, extracted)
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
         AppDatabase.MIGRATIONS.filter { it.startVersion >= 5 }.forEach { it.migrate(target) }
         target.prepare("SELECT COUNT(*) FROM strength_workout").use {
             it.step()
@@ -295,7 +330,7 @@ class DatabaseDumpTest {
         assertEquals(false, summary.manifest.database.tables.any { it.name.startsWith("plan_") || it.name.startsWith("goal") })
 
         val target = open("staged6.db")
-        DatabaseDump.load(target, summary.manifest.database, extracted)
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
         AppDatabase.MIGRATIONS.filter { it.startVersion >= 6 }.forEach { it.migrate(target) }
         target.prepare("SELECT COUNT(*) FROM plan_revision").use {
             it.step()
@@ -323,7 +358,7 @@ class DatabaseDumpTest {
         val extracted = File(tmp, "xp")
         val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), "long enough passphrase".toCharArray(), extractTo = extracted)
         val target = open("plans-target.db")
-        DatabaseDump.load(target, summary.manifest.database, extracted)
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
         val tables = listOf("plan_revision", "plan_key", "plan_document", "plan_link", "plan_ability", "goal", "goal_milestone", "goal_entry")
         val before = contents(source).filterKeys { it in tables }
         assertEquals(tables.sorted(), before.keys.sorted())
@@ -397,7 +432,7 @@ class DatabaseDumpTest {
             tables = summary.manifest.database.tables.map { if (it.name == "hr_sample") it.copy(rows = 99) else it },
         )
         val target = open("lying.db")
-        val e = assertFailsWith<BackupException> { DatabaseDump.load(target, lying, extracted) }
+        val e = assertFailsWith<BackupException> { DatabaseDump.load(target, lying, extracted, schema(lying.schemaVersion)) }
         assertEquals(BackupException.Kind.CORRUPT, e.kind)
         // The failed load leaves no half-filled tables behind.
         assertEquals(emptyList(), DatabaseDump.tables(target).map { it.name })

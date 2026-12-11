@@ -8,11 +8,15 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.execSQL
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Turns a database into `jsonl/1` table files and back, table by table, without knowing the entities: what is
- * in the database is what is in the backup, including Room's own `room_master_table`, so a restored database
- * opens with the same schema version and is migrated by Room like any older database (spec 4, Wiederherstellung 2).
+ * in the database is what is in the backup. Restore uses the app's exported schema and Room identity for the
+ * recorded version, so Room can apply the same migrations as it would to an older on-device database.
  */
 object DatabaseDump {
     private val tableName = Regex("^[A-Za-z_][A-Za-z0-9_]{0,63}$")
@@ -66,24 +70,41 @@ object DatabaseDump {
     }
 
     /**
-     * Creates the tables of [database] in the empty database behind [connection] and fills them from the table files
-     * below [dir], in one transaction. Row counts must match the manifest.
+     * Builds the database from the app's exported [schema] and fills it from the table files below [dir], in one
+     * transaction. The backup must match the expected tables, columns, and paths. Room's identity comes from the app.
      */
-    fun load(connection: SQLiteConnection, database: DatabaseInfo, dir: File) {
+    fun load(connection: SQLiteConnection, database: DatabaseInfo, dir: File, schema: String) {
+        val exported = Json.parseToJsonElement(schema).jsonObject.getValue("database").jsonObject
+        check(exported.getValue("version").jsonPrimitive.content.toInt() == database.schemaVersion)
         connection.execSQL("BEGIN IMMEDIATE")
         try {
-            for (t in database.tables) {
-                if (!tableName.matches(t.name) || !t.createSql.trimStart().startsWith("CREATE TABLE", ignoreCase = true)) {
-                    throw BackupException(BackupException.Kind.CORRUPT, "unexpected table definition")
+            for (element in exported.getValue("entities").jsonArray) {
+                val entity = element.jsonObject
+                val name = entity.getValue("tableName").jsonPrimitive.content
+                connection.execSQL(entity.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", name))
+                entity["indices"]?.jsonArray?.forEach { index ->
+                    connection.execSQL(index.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", name))
                 }
-                connection.execSQL(t.createSql)
-                val insert = "INSERT INTO `${t.name}` (${t.columns.joinToString { "`${it.name}`" }}) VALUES (${t.columns.joinToString { "?" }})"
+            }
+            exported.getValue("setupQueries").jsonArray.forEach { connection.execSQL(it.jsonPrimitive.content) }
+            val expected = tables(connection).associateBy { it.name }
+            val supplied = database.tables.map { it.name }.toSet()
+            if (supplied.size != database.tables.size || supplied - "room_master_table" != expected.keys - "room_master_table") {
+                throw BackupException(BackupException.Kind.CORRUPT, "tables do not match schema ${database.schemaVersion}")
+            }
+            for (t in database.tables) {
+                val table = expected.getValue(t.name)
+                if (t.file != table.file || t.columns.size != table.columns.size || t.columns.toSet() != table.columns.toSet()) {
+                    throw BackupException(BackupException.Kind.CORRUPT, "columns or path do not match for ${t.name}")
+                }
+                if (t.name == "room_master_table") continue
+                val insert = "INSERT INTO `${table.name}` (${table.columns.joinToString { "`${it.name}`" }}) VALUES (${table.columns.joinToString { "?" }})"
                 var rows = 0L
                 connection.prepare(insert).use { st ->
-                    File(dir, t.file).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    File(dir, table.file).bufferedReader(Charsets.UTF_8).useLines { lines ->
                         for (line in lines) {
                             if (line.isEmpty()) continue
-                            val values = RowCodec.decode(t.columns, line)
+                            val values = RowCodec.decode(table.columns, line)
                             values.forEachIndexed { i, v ->
                                 when (v) {
                                     SqlValue.Null -> st.bindNull(i + 1)
@@ -101,12 +122,6 @@ object DatabaseDump {
                     }
                 }
                 if (rows != t.rows) throw BackupException(BackupException.Kind.CORRUPT, "${t.name}: $rows rows, manifest says ${t.rows}")
-                for (index in t.indexSql) {
-                    if (!index.trimStart().startsWith("CREATE", ignoreCase = true) || !index.contains("INDEX", ignoreCase = true)) {
-                        throw BackupException(BackupException.Kind.CORRUPT, "unexpected index definition")
-                    }
-                    connection.execSQL(index)
-                }
             }
             connection.execSQL("PRAGMA user_version = ${database.schemaVersion}")
             connection.execSQL("COMMIT")

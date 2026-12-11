@@ -392,20 +392,32 @@ class BackupManager @Inject constructor(
     suspend fun stage(preview: RestorePreview, passphrase: CharArray?) = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (engine.live.value.sessionId != null || morning.running) throw IllegalStateException("recording")
+            check(!restoreReady()) { "a restore is already ready" }
             val root = File(context.filesDir, RESTORE_DIR)
-            val staged = File(root, STAGED).apply { deleteRecursively(); mkdirs() }
+            val staged = File(root, STAGED)
+            if (staged.exists() && !staged.deleteRecursively()) throw IOException("cannot clear restore staging directory")
+            if (!staged.mkdirs()) throw IOException("cannot create restore staging directory")
             try {
                 if (staged.usableSpace < preview.neededBytes) throw IOException("ENOSPC: not enough space for restore")
                 val archive = File(staged, "archive")
-                context.contentResolver.openInputStream(preview.uri)?.use {
+                val summary = context.contentResolver.openInputStream(preview.uri)?.use {
                     BackupArchiveReader.read(it, passphrase, extractTo = archive, expected = preview.manifest)
                 } ?: throw FileNotFoundException("cannot open")
+                if (summary.encrypted != preview.encrypted) {
+                    throw BackupException(BackupException.Kind.CORRUPT, "encryption changed between checks")
+                }
+                val info = summary.manifest.database
+                val schema = context.assets.open("malteish.athlete.data.AppDatabase/${info.schemaVersion}.json")
+                    .bufferedReader().use { it.readText() }
                 val dbFile = File(staged, AppDatabase.FILE_NAME)
                 BundledSQLiteDriver().open(dbFile.path).use { conn ->
-                    DatabaseDump.load(conn, preview.manifest.database, archive)
+                    DatabaseDump.load(conn, info, archive, schema)
                     DatabaseDump.referenceProblem(conn)?.let { throw BackupException(BackupException.Kind.CORRUPT, it) }
+                    val rawPaths = summary.manifest.files.mapTo(HashSet()) { it.path }
                     for (ref in DatabaseDump.rawFileReferences(conn)) {
-                        if (!File(archive, ref).isFile) throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $ref")
+                        if (!ref.startsWith("raw/") || ref !in rawPaths) {
+                            throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $ref")
+                        }
                     }
                 }
                 File(archive, "db").deleteRecursively()

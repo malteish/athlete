@@ -10,8 +10,8 @@ report [02](../research/02-hrv-sleep-recovery.md), sections 1, 3.3, 4 and 5.
 
 | Part | Version | Constant |
 |---|---|---|
-| RR correction | 2 | `RrCorrectionParams.VERSION` |
-| HRV figures | 1 | `HrvParams.VERSION` |
+| RR correction | 4 | `RrCorrectionParams.VERSION` |
+| HRV figures | 2 | `HrvParams.VERSION` |
 | Morning measurement (window, validity, resting HR) | 2 | `MorningParams.VERSION` |
 | Baseline | 1 | `BaselineParams.VERSION` |
 
@@ -25,6 +25,10 @@ beat). Stored results are recomputed from the raw notifications at the next app 
 **RR correction version 3** (decided 2026-12-11; this method stays at version 2): breathing, including a deep
 breath and slow breathing, is no longer treated as artefact (see the RR correction sheet, "Why version 3").
 Stored results are recomputed in the same way.
+
+**RR correction version 4 and HRV version 2.** Contact loss still breaks an uninterrupted stretch when the
+notification carries no intervals. Merges and splits stay within the permitted RR range. The rolling HRV window
+handles out-of-order beat timestamps. See the [RR correction and HRV sheet](rr-correction-and-hrv.md).
 
 ## Protocol
 
@@ -193,7 +197,7 @@ and 62.5 ms.
 
 ```
 Σ d² = 108 × 125² + 2 × 62.5² = 1 687 500 + 7 812.5 = 1 695 312.5 ms²
-RMSSD = √(1 695 312.5 / 111) = 123.58 ms;  ln RMSSD = 4.8170
+RMSSD = √(1 695 312.5 / 111) = 123.58 ms;  ln RMSSD = 4.8169
 ```
 
 ## Worked example: baseline

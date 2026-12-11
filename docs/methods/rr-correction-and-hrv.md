@@ -9,8 +9,15 @@ worked examples below are the unit tests `RrCorrectionTest.workedExampleWithMiss
 
 | Part | Version | Constant |
 |---|---|---|
-| RR correction | 3 | `RrCorrectionParams.VERSION` |
-| HRV figures and rolling RMSSD | 1 | `HrvParams.VERSION` |
+| RR correction | 4 | `RrCorrectionParams.VERSION` |
+| HRV figures and rolling RMSSD | 2 | `HrvParams.VERSION` |
+
+**RR correction version 4.** A lost-contact notification ends a segment even if it carries no RR intervals.
+Only positive intervals can be merged, and merges and splits must leave intervals within the configured RR range.
+A pair merged below the floor can no longer be selected for another correction by the classifier.
+
+**HRV version 2.** Rolling windows use beat timestamps for membership even when receipt jitter puts an earlier
+packet's beat timestamp after one from the next packet. Differences still use adjacent beats in recording order.
 
 **Changes in RR correction version 3** (decided 2026-12-11): step 2 no longer compares each interval with a
 fixed 20 % band around its local median. It uses the beat classification of Lipponen & Tarvainen (2019) with
@@ -26,7 +33,7 @@ breathing as artefacts (see "Why version 3" below). Steps 1 and 3 are unchanged.
    of the local median is an extra beat (`EXTRA_MERGED`) instead of being removed with a segment break.
 3. Display only: a share above 0 but below 0.1 % is shown as "< 0.1 %" instead of "0.0 %".
 
-Versions 1 and 2 are not kept: figures are computed from the stored raw intervals, and stored morning results are
+Earlier algorithm versions are not kept: figures are computed from the stored raw intervals, and stored morning results are
 recomputed when a version changes.
 
 Changing a default parameter or a rule below requires bumping the version and updating this sheet. The app
@@ -54,7 +61,7 @@ ends at:
 | Event | What happens to the intervals |
 |---|---|
 | Notification outside the active spans (paused, interrupted) | not analysed (`INACTIVE`) |
-| Notification with contact = no | not analysed (`NO_CONTACT`) |
+| Notification with contact = no, even without intervals | ends the segment; any intervals are marked `NO_CONTACT` |
 | Receipt gap: time since the last notification with RR, minus the RR intervals of this one, exceeds `gapToleranceMs` | none lost; a new segment starts |
 | Interval above `maxRrMs` | removed (`REMOVED_IMPOSSIBLE`), counts as a correction |
 | Interval below `minRrMs` that fits no neighbour (see below) | removed (`REMOVED_IMPOSSIBLE`), counts as a correction |
@@ -67,6 +74,8 @@ sum wins, the next interval on a tie. Otherwise the interval is removed and ends
 Since version 3 the neighbour may itself lie below the floor: at a high heart rate both parts of a split interval
 do (400 ms arriving as 200 + 200, or 160 + 240), and they are merged instead of being removed with two segment
 breaks. A second low value is paired with the one before it unless it fits its next neighbour strictly better.
+From version 4, both values must be positive, the merged interval must be in range, and the merged pair is not
+eligible for another correction.
 
 A segment with fewer than `minSegmentBeats` intervals is too short to judge and is excluded (`SHORT_SEGMENT`):
 its intervals are not analysed, but they count as artefacts in the share (version 2), and its time is reported as
@@ -74,7 +83,7 @@ excluded.
 
 ## Step 2: artefact detection and correction
 
-Rule (version 3): beat classification after Lipponen & Tarvainen (2019, J Med Eng Technol 43:173–181,
+Rule (introduced in version 3): beat classification after Lipponen & Tarvainen (2019, J Med Eng Technol 43:173–181,
 doi:10.1080/03091902.2019.1640306), the method behind Kubios' automatic correction, with two floors and some
 small additions described below. It works on each segment separately. A beat is only suspect if it changes
 **abruptly** from the beat before: detection errors and ectopic beats do that, breathing does not.
@@ -114,9 +123,10 @@ dRRn = dRR / th1. Beyond the segment end dRRn counts as 0.
 
 - **Floors.** Without them, a very regular series (all differences alike) has a quartile deviation of 0 and every
   small change becomes "abrupt"; and in a person with little beat-to-beat variation a deep breath looked like a
-  short beat. `minBeatChange` = 20 % is the beat-to-beat criterion of Malik et al. (1989): a change of less than
-  a fifth of the interval is never treated as an artefact. `minMedianDeviation` = 10 % keeps the median test and
-  the tolerance for missed/extra beats from becoming tighter than ordinary breathing swings.
+  short beat. `minBeatChange` = 20 % is inspired by the beat-to-beat criterion of Malik et al. (1989). Athlete
+  scales the floor by the local median and can still include a smaller change as part of a pair correction.
+  `minMedianDeviation` = 10 % keeps the median test and the tolerance for missed/extra beats from becoming
+  tighter than ordinary breathing swings.
 - **The beat after an artefact** is measured from the artefact's corrected value instead of the raw artefact.
   Otherwise the normal beat after a compensatory pause, whose large drop is only the pause's echo, could itself
   be judged ectopic.
@@ -133,6 +143,10 @@ dRRn = dRR / th1. Beyond the segment end dRRn counts as 0.
 - **Missed beats** are recognised by the median test as well as by the jump test, and a triple interval
   (k = 3, two beats missed) is split in three; the paper splits only in two.
 - **Correction** by the local median instead of interpolation, as in version 2.
+- **Segment edges and adjacent candidates.** The paper starts dRR at 0. Athlete starts it at the difference
+  from the local median. The paper can nominate the next interval for the S2 test based on the next two
+  differences. Athlete re-evaluates it during the sequential pass, using the corrected previous interval
+  when available. The mirrored short-beat test follows the text and S2 figure. Equation 13 repeats the long condition.
 
 **Limit of the floors during exercise.** At a high heart rate the beat-to-beat variation is a few milliseconds,
 and the original adaptive threshold would be correspondingly tight. The 20 % floor keeps any single change below
@@ -144,7 +158,7 @@ the resting measurement.
 Not compared with NeuroKit2 or Kubios on recorded data; the published sensitivity and specificity apply to the
 original method, not to this variant. Its behaviour on the synthetic cases is below.
 
-Parameters (version 3):
+Parameters (versions 3 and 4):
 
 | Parameter | Value | Meaning |
 |---|---|---|
@@ -210,7 +224,7 @@ On the corrected series (NN) of all analysed segments:
 
 - **RMSSD** = √( Σ (NN[j] − NN[j−1])² / D ), summed over neighbours within the same segment, D = number of such
   differences. As in Kubios, corrected intervals take part.
-- **ln RMSSD** = ln(RMSSD in ms).
+- **ln RMSSD** = ln(RMSSD in ms). It is absent when RMSSD is zero.
 - **SDNN** = sample standard deviation (n − 1) of all NN of all segments.
 - **Artefact share** = (changed + removed + not judgeable received intervals) / (received intervals in analysed
   segments + removed ones + those in too short segments) × 100. A merged extra beat counts as two changed
@@ -218,7 +232,7 @@ On the corrected series (NN) of all analysed segments:
   Shown with one decimal; a share above 0 but below 0.1 % reads "< 0.1 %".
 - **Usable time** = Σ NN over analysed segments; **longest uninterrupted stretch** = the largest segment's Σ NN.
 
-Coverage and validity rule (`HrvParams`, version 1):
+Coverage and validity rule (`HrvParams`, unchanged in version 2):
 
 | Rule | Value | Status |
 |---|---|---|
@@ -232,7 +246,7 @@ An invalid session shows "not valid" with the reason instead of RMSSD, ln RMSSD 
 
 **Rolling RMSSD.** Windows of `windowMs` = 60 s, started every `windowStepMs` = 10 s from each segment's start,
 lying wholly inside one segment. A window holds the beats whose time lies in [start, end); its differences are
-those between consecutive beats both in the window. A window with more than 5 % corrected beats has no value
+those between consecutive beats in recording order when both lie in the window. A window with more than 5 % corrected beats has no value
 and is drawn as a gap. The value is placed at the window's middle.
 
 ## Limits
@@ -267,7 +281,7 @@ is measured from the corrected 1031.25 ms: a difference of 31.25 ms, normal.
 
 **Artefact share.** 1 changed interval of 61 + 40 = 101 analysed: 0.99 % → valid.
 
-**RMSSD.** Segment A (62 NN): 58 differences of ±62.5 ms, two of 31.25 ms (1000 → 1031.25 and 1031.25 → 1062.5)
+**RMSSD.** Segment A (62 NN): 58 differences of ±62.5 ms, two of −31.25 ms (1062.5 → 1031.25 and 1031.25 → 1000)
 and one of 0. Segment B (40 NN): 39 differences of 62.5 ms. The difference across the dropout is not taken.
 
 ```

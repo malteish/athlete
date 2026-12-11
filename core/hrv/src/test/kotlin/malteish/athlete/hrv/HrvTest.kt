@@ -81,6 +81,23 @@ class HrvTest {
     }
 
     @Test
+    fun rollingWindowUsesBeatTimesAndOnlyOriginalAdjacentPairs() {
+        val beats = listOf(
+            NnBeat(1_000, 1_000.0, RawStatus.KEPT),
+            NnBeat(2_100, 1_100.0, RawStatus.KEPT),
+            NnBeat(1_900, 900.0, RawStatus.KEPT),
+            NnBeat(2_500, 600.0, RawStatus.KEPT),
+            NnBeat(3_300, 800.0, RawStatus.KEPT),
+            NnBeat(4_000, 700.0, RawStatus.KEPT),
+        )
+        val windows = rollingRmssd(listOf(Segment(0, beats)), HrvParams(windowMs = 2_000, windowStepMs = 2_000))
+        assertEquals(2, windows[0].beatCount)
+        assertEquals(null, windows[0].rmssdMs)
+        assertEquals(3, windows[1].beatCount)
+        assertEquals(200.0, windows[1].rmssdMs)
+    }
+
+    @Test
     fun windowArtifactPercentWithoutBeats() {
         assertEquals(0.0, RmssdWindow(0, 0, 0, 0, 0, null).artifactPercent)
         assertNull(RmssdWindow(0, 0, 0, 0, 0, null).rmssdMs)

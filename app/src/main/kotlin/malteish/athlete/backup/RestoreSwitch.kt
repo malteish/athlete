@@ -1,8 +1,8 @@
 package malteish.athlete.backup
 
 import android.content.Context
-import android.util.Log
 import java.io.File
+import java.io.IOException
 import malteish.athlete.data.AppDatabase
 
 /**
@@ -12,8 +12,6 @@ import malteish.athlete.data.AppDatabase
  * an aborted staging are removed and the current data stay as they are.
  */
 object RestoreSwitch {
-    private const val TAG = "RestoreSwitch"
-
     /**
      * Whether a restore is being staged or waits for the restart. New recordings must not start meanwhile: the
      * switch at the next start replaces the database and raw files, so they would be lost.
@@ -37,28 +35,28 @@ object RestoreSwitch {
         val previous = File(root, "previous").apply { mkdirs() }
         val suffixes = listOf("", "-wal", "-shm", "-journal")
         val stagedDb = File(staged, AppDatabase.FILE_NAME)
+        val raw = File(filesDir, "raw")
         // 1. Move the current data aside (only while the staged database is still waiting).
         if (stagedDb.exists()) {
-            suffixes.forEach { s -> File(dbFile.path + s).takeIf { it.exists() }?.renameTo(File(previous, dbFile.name + s)) }
-            File(filesDir, "raw").takeIf { it.exists() }?.renameTo(File(previous, "raw"))
+            suffixes.forEach { suffix -> moveIfPresent(File(dbFile.path + suffix), File(previous, dbFile.name + suffix)) }
+            moveIfPresent(raw, File(previous, "raw"))
         }
         // 2. Move the staged data in.
         dbFile.parentFile?.mkdirs()
-        suffixes.forEach { s -> File(stagedDb.path + s).takeIf { it.exists() }?.renameTo(File(dbFile.path + s)) }
-        val stagedRaw = File(staged, "archive/raw")
-        if (stagedRaw.exists() || stagedDb.exists().not()) {
-            // Whatever is still at the target is old data the user chose to replace.
-            File(filesDir, "raw").takeIf { it.exists() && stagedRaw.exists() }?.deleteRecursively()
-            stagedRaw.takeIf { it.exists() }?.renameTo(File(filesDir, "raw"))
-        }
-        if (!dbFile.exists()) {
-            Log.e(TAG, "restored database missing after switch")
-            return false
-        }
+        suffixes.forEach { suffix -> moveIfPresent(File(stagedDb.path + suffix), File(dbFile.path + suffix)) }
+        moveIfPresent(File(staged, "archive/raw"), raw)
+        if (!dbFile.isFile) throw IOException("restored database missing after switch")
         // 3. Done: the marker goes last, then the old data.
-        ready.delete()
-        root.deleteRecursively()
         File(cacheDir, "exports").deleteRecursively()
+        if (!ready.delete()) throw IOException("cannot clear restore marker")
+        root.deleteRecursively()
         return true
+    }
+
+    /** A failed move leaves READY in place and stops startup before Room can open a partial restore. */
+    private fun moveIfPresent(source: File, target: File) {
+        if (source.exists() && (target.exists() || !source.renameTo(target))) {
+            throw IOException("cannot move $source to $target during restore")
+        }
     }
 }

@@ -17,6 +17,7 @@ data class ArchiveLimits(
     val maxEntries: Int = 100_000,
     val maxTotalBytes: Long = 32L shl 30,
     val maxManifestBytes: Int = 16 shl 20,
+    val maxRowBytes: Int = 16 shl 20,
 )
 
 /**
@@ -156,12 +157,13 @@ object BackupArchiveReader {
         }
         try {
             val tail = TailStream(plain)
-            val summary = readZip(ZipInputStream(tail), extractTo, expected, limits, encrypted)
-            // The entries end where the central directory starts; a file cut inside the directory still has all
-            // entries, but it is not the file that was written, so it is refused like any other cut-off file.
-            tail.drain()
-            if (!tail.endsWithEndOfCentralDirectory()) throw BackupException(BackupException.Kind.TRUNCATED, "archive end missing")
-            return summary
+            ZipInputStream(tail).use { zip ->
+                val summary = readZip(zip, extractTo, expected, limits, encrypted)
+                // Drain through the final GCM tag and ZIP end record after the last local entry.
+                tail.drain()
+                if (!tail.endsWithEndOfCentralDirectory()) throw BackupException(BackupException.Kind.TRUNCATED, "archive end missing")
+                return summary
+            }
         } catch (e: EOFException) {
             throw BackupException(BackupException.Kind.TRUNCATED, "archive ends early", e)
         } catch (e: ZipException) {
@@ -199,6 +201,8 @@ object BackupArchiveReader {
             target?.parentFile?.mkdirs()
             val digest = MessageDigest.getInstance("SHA-256")
             var size = 0L
+            val isTable = name.startsWith("db/")
+            var rowBytes = 0
             val out = target?.outputStream()?.buffered(1 shl 16)
             try {
                 while (true) {
@@ -208,6 +212,12 @@ object BackupArchiveReader {
                     total += n
                     if (total > limits.maxTotalBytes) throw BackupException(BackupException.Kind.LIMIT_EXCEEDED, "unpacked size over limit")
                     if (cap != null && size > cap) throw BackupException(BackupException.Kind.CORRUPT, "entry $name larger than listed")
+                    if (isTable) {
+                        for (i in 0 until n) {
+                            rowBytes = if (buf[i] == '\n'.code.toByte()) 0 else rowBytes + 1
+                            if (rowBytes > limits.maxRowBytes) throw BackupException(BackupException.Kind.LIMIT_EXCEEDED, "table row too large")
+                        }
+                    }
                     digest.update(buf, 0, n)
                     out?.write(buf, 0, n)
                 }
@@ -231,7 +241,7 @@ object BackupArchiveReader {
         for (t in m.database.tables) {
             if (t.file !in listed) throw BackupException(BackupException.Kind.CORRUPT, "rows of ${t.name} missing")
         }
-        if (expected != null && expected.files.toSet() != m.files.toSet()) throw BackupException(BackupException.Kind.CORRUPT, "file changed between checks")
+        if (expected != null && expected != m) throw BackupException(BackupException.Kind.CORRUPT, "manifest changed between checks")
         return ArchiveSummary(m, count, total, encrypted)
     }
 
@@ -279,8 +289,6 @@ private class TailStream(private val input: InputStream) : InputStream() {
     /** The writer adds no archive comment, so the end-of-central-directory record is the last 22 bytes. */
     fun endsWithEndOfCentralDirectory(): Boolean =
         count >= EOCD_SIZE && tail[0] == 0x50.toByte() && tail[1] == 0x4b.toByte() && tail[2] == 0x05.toByte() && tail[3] == 0x06.toByte()
-
-    override fun close() = input.close()
 
     companion object {
         const val EOCD_SIZE = 22

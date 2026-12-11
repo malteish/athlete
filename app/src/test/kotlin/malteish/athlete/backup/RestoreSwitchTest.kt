@@ -1,8 +1,10 @@
 package malteish.athlete.backup
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.After
@@ -93,6 +95,26 @@ class RestoreSwitchTest {
         File(staged, "athlete.db").renameTo(db)
         assertTrue(RestoreSwitch.apply(files, db, cache))
         assertEquals("new db", db.readText())
+        assertEquals("new raw", File(files, "raw/b/ecg.athraw").readText())
+    }
+
+    @Test
+    fun failedMovePreservesBothCopiesAndCanBeRetried() {
+        current()
+        staged(ready = true)
+        val blockedWal = File(files, "restore/previous/athlete.db-wal").apply { mkdirs() }
+
+        assertFailsWith<IOException> { RestoreSwitch.apply(files, db, cache) }
+        assertTrue(RestoreSwitch.pending(files))
+        assertEquals("old db", File(files, "restore/previous/athlete.db").readText())
+        assertEquals("old wal", File(db.path + "-wal").readText())
+        assertEquals("old raw", File(files, "raw/a/ecg.athraw").readText())
+        assertEquals("new db", File(files, "restore/staged/athlete.db").readText())
+
+        assertTrue(blockedWal.delete())
+        assertTrue(RestoreSwitch.apply(files, db, cache))
+        assertEquals("new db", db.readText())
+        assertFalse(File(db.path + "-wal").exists())
         assertEquals("new raw", File(files, "raw/b/ecg.athraw").readText())
     }
 
