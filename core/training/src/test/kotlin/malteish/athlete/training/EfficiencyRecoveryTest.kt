@@ -5,6 +5,7 @@ import malteish.athlete.recording.EventType
 import malteish.athlete.recording.HrPoint
 import malteish.athlete.recording.Interval
 import malteish.athlete.recording.TimedEvent
+import malteish.athlete.recording.activeIntervals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import org.junit.Test
@@ -44,7 +45,8 @@ class EfficiencyTest {
         assertEquals(880.0 / 900, r.second.hrCoverage, 1e-9)
         assertEquals(180.0 / 140, r.first.quotient, 1e-9)
         assertEquals(1.2, r.second.quotient, 1e-9)
-        assertEquals(180.0 / 145, r.quotient, 1e-9)
+        val sectionMean = (900 * 140.0 + 880 * 150.0) / 1780
+        assertEquals(180.0 / sectionMean, r.quotient, 1e-9)
         assertEquals(-6.6667, r.driftPercent, 1e-4)
         assertEquals(0.0, r.speedCv, 1e-9)
     }
@@ -53,6 +55,15 @@ class EfficiencyTest {
     fun unsteadySpeedIsRefused() {
         val r = Efficiency.analyse(hr(40 * min), listOf(Interval(0, 40 * min)), listOf(track(40 * min) { if ((it / min) % 2 == 0L) 2.0 else 4.0 }))
         assertEquals(EfficiencyProblem.NOT_STEADY, (r as EfficiencyResult.NotAvailable).problem)
+    }
+
+    @Test
+    fun partialFinalBlockIsExcludedFromTheQuotientAndDrift() {
+        val end = 40 * min + 30_000
+        val fixes = track(end) { if (it < 40 * min) 3.0 else 0.0 }
+        val r = assertIs<EfficiencyResult.Ok>(Efficiency.analyse(hr(end), listOf(Interval(0, end)), listOf(fixes)))
+        assertEquals(40 * min, r.endMs)
+        assertEquals(-6.6667, r.driftPercent, 1e-4)
     }
 
     @Test
@@ -121,5 +132,15 @@ class RecoveryTest {
         val m = RecoveryMark(5, RecoveryPosture.STANDING, RecoveryMode.PASSIVE)
         assertEquals(m, RecoveryMark.decode(5, m.encode()))
         assertEquals(null, RecoveryMark.decode(5, "posture=UPSIDE_DOWN;mode=PASSIVE"))
+    }
+
+    @Test
+    fun recoveryMarkClosesActiveTimeEvenIfThePauseWasLostOnProcessDeath() {
+        val events = listOf(
+            TimedEvent(EventType.START, 0),
+            TimedEvent(EventType.RECOVERY_START, 100_000),
+            TimedEvent(EventType.INTERRUPTED, 157_000),
+        )
+        assertEquals(listOf(Interval(0, 100_000)), activeIntervals(events))
     }
 }

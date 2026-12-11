@@ -21,7 +21,8 @@ shown.
 
 ## The steady section ("gleichmäßig" in numbers)
 
-1. The **longest active interval** of the session, without its first **10 min** (warm-up).
+1. The **longest active interval** of the session, without its first **10 min** (warm-up). Trim any partial
+   minute from the end so every part of the selected section contributes to the steadiness check.
 2. At least **20 min** remain.
 3. One accepted GPS segment covers the section, with the first and last fixes within **15 s** of the edges and
    no spacing above **15 s** (the track filter's gap). A break between GPS segments invalidates the section.
@@ -55,8 +56,9 @@ the values at 30:05, 30:10 and 30:15 are missing (20 s without a value).
 | Heart-rate coverage | 900 / 900 s = 100 % | 880 / 900 s = 97.8 % (the 20 s gap) |
 | Quotient | 180 / 140 = 1.2857 m/beat | 180 / 150 = 1.2000 m/beat |
 
-Whole section: 180 / 145 = 1.2414 m per beat. Drift = 100 × (1.2000 / 1.2857 − 1) = **−6.67 %**: in the second
-half the same speed needed more beats. Block speeds are all 3.0 m/s, coefficient of variation 0 %.
+Whole section: mean heart rate = (900 × 140 + 880 × 150) / (900 + 880) = 144.9438 bpm. Its quotient is
+180 / 144.9438 = **1.2419 m per beat**. Drift = 100 × (1.2000 / 1.2857 − 1) = **−6.67 %**: in the second half
+the same speed needed more beats. Block speeds are all 3.0 m/s, coefficient of variation 0 %.
 
 Refused cases (unit tests): speed alternating 2 and 4 m/s by minute (not steady), 29 min active (too short),
 a 20 s hole in the fixes (GPS gap), 2 min without heart rate in the second half (too little heart rate).
@@ -64,5 +66,5 @@ a 20 s hole in the fixes (GPS gap), 2 min without heart rate in the second half 
 ## Limits
 
 Cardiac drift rises with heat, dehydration and duration, so a change in drift is not specific to fitness. The
-quotient depends on terrain and surface; compare only like with like. "Tempo bei ähnlicher Herzfrequenz" across
-sessions (spec 3.9) is the history of the quotient; it replaces a passive VO2max estimate.
+quotient depends on terrain and surface. The app displays it on each session. The across-session comparison
+described in spec 3.9 still needs a history view.

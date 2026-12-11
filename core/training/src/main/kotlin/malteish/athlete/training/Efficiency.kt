@@ -38,8 +38,9 @@ object EfficiencyParams {
 
 enum class EfficiencyProblem { NO_TRACK, TOO_SHORT, GPS_GAP, NOT_MOVING, NOT_STEADY, TOO_LITTLE_HR }
 
-data class Half(val startMs: Long, val endMs: Long, val distanceM: Double, val meanHr: Double, val hrCoverage: Double) {
+data class Half(val startMs: Long, val endMs: Long, val distanceM: Double, val meanHr: Double, val hrCoveredMs: Long) {
     val minutes: Double get() = (endMs - startMs) / 60_000.0
+    val hrCoverage: Double get() = hrCoveredMs.toDouble() / (endMs - startMs)
     val speedMPerMin: Double get() = distanceM / minutes
 
     /** Speed divided by heart rate, in (m/min)/bpm, i.e. metres per heartbeat. */
@@ -54,7 +55,8 @@ sealed interface EfficiencyResult {
         /** Quotient over the whole section. */
         val quotient: Double get() {
             val minutes = first.minutes + second.minutes
-            val hr = (first.meanHr * first.minutes + second.meanHr * second.minutes) / minutes
+            val hr = (first.meanHr * first.hrCoveredMs + second.meanHr * second.hrCoveredMs) /
+                (first.hrCoveredMs + second.hrCoveredMs)
             return (first.distanceM + second.distanceM) / minutes / hr
         }
 
@@ -73,11 +75,15 @@ object Efficiency {
         if (segments.all { it.isEmpty() }) return EfficiencyResult.NotAvailable(EfficiencyProblem.NO_TRACK)
         val interval = active.maxByOrNull { it.lengthMs } ?: return EfficiencyResult.NotAvailable(EfficiencyProblem.TOO_SHORT)
         val start = interval.startMs + EfficiencyParams.WARM_UP_MS
-        val end = interval.endMs
+        val blocksAfterWarmUp = (interval.endMs - start) / EfficiencyParams.BLOCK_MS
+        val end = start + blocksAfterWarmUp * EfficiencyParams.BLOCK_MS
         if (end - start < EfficiencyParams.MIN_SECTION_MS) return EfficiencyResult.NotAvailable(EfficiencyProblem.TOO_SHORT)
         val gap = EfficiencyParams.MAX_FIX_GAP_MS
         val fixes = segments.asSequence()
-            .map { segment -> segment.filter { it.utcMs in maxOf(interval.startMs, start - gap)..end }.sortedBy { it.utcMs } }
+            .map { segment ->
+                segment.filter { it.utcMs in maxOf(interval.startMs, start - gap)..minOf(interval.endMs, end + gap) }
+                    .sortedBy { it.utcMs }
+            }
             .firstOrNull { it.size >= 2 && it.first().utcMs - start <= gap && end - it.last().utcMs <= gap }
             ?: return EfficiencyResult.NotAvailable(EfficiencyProblem.GPS_GAP)
         if (fixes.zipWithNext().any { (a, b) -> b.utcMs - a.utcMs > gap }) {
@@ -99,7 +105,7 @@ object Efficiency {
     private fun half(points: List<HrPoint>, fixes: List<Fix>, start: Long, end: Long): Half? {
         val hr = HrMeans.timeWeighted(points, start, end) ?: return null
         if (hr.coverage < EfficiencyParams.MIN_HR_COVERAGE) return null
-        return Half(start, end, distance(fixes, start, end), hr.mean, hr.coverage)
+        return Half(start, end, distance(fixes, start, end), hr.mean, hr.coveredMs)
     }
 
     /**

@@ -87,6 +87,14 @@ class ZonesTest {
     }
 
     @Test
+    fun fiveZonesRequireANamedScheme() {
+        val custom = set(ZoneAnchor.PERCENT_MAX, max = 190, maxSource = MaxSource.ENTERED)
+            .copy(percents = listOf(60.0, 70.0, 80.0, 90.0))
+        assertEquals(ZoneProblem.NO_PERCENTS, (HrZones.zones(custom) as ZoneResult.NotAvailable).problem)
+        assertEquals(5, ok(HrZones.zones(custom.copy(scheme = FiveZoneScheme.EDWARDS_HRMAX))).zones.count)
+    }
+
+    @Test
     fun tanaka() {
         assertEquals(180, HrZones.tanakaMax(40))
         assertEquals(194, HrZones.tanakaMax(20))

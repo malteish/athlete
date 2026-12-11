@@ -69,10 +69,10 @@ enum class MaxSource {
  */
 enum class FiveZoneScheme(val anchor: ZoneAnchor, val cutsPercent: List<Double>, val citation: String) {
     /** ACSM intensity classes by %HRR: very light < 30, light 30–39, moderate 40–59, vigorous 60–89, near maximal ≥ 90. */
-    ACSM_HRR(ZoneAnchor.HEART_RATE_RESERVE, listOf(30.0, 40.0, 60.0, 90.0), "Garber et al. 2011, Med Sci Sports Exerc 43(7):1334–1359, Tabelle 4"),
+    ACSM_HRR(ZoneAnchor.HEART_RATE_RESERVE, listOf(30.0, 40.0, 60.0, 90.0), "Garber et al. 2011, Med Sci Sports Exerc 43(7):1334–1359, Table 5"),
 
     /** ACSM intensity classes by %HRmax: < 57, 57–63, 64–76, 77–95, ≥ 96. */
-    ACSM_HRMAX(ZoneAnchor.PERCENT_MAX, listOf(57.0, 64.0, 77.0, 96.0), "Garber et al. 2011, Med Sci Sports Exerc 43(7):1334–1359, Tabelle 4"),
+    ACSM_HRMAX(ZoneAnchor.PERCENT_MAX, listOf(57.0, 64.0, 77.0, 96.0), "Garber et al. 2011, Med Sci Sports Exerc 43(7):1334–1359, Table 5"),
 
     /** Edwards' five zones by %HRmax: 50–60, 60–70, 70–80, 80–90, 90–100 (below 50 % counts in zone 1 here). */
     EDWARDS_HRMAX(ZoneAnchor.PERCENT_MAX, listOf(60.0, 70.0, 80.0, 90.0), "Edwards 1993, The Heart Rate Monitor Book"),

@@ -61,9 +61,11 @@ coverage 1170 / 1200 = 97.5 %; mean (600 · 160 + 570 · 170) / 1170 = 164.87 �
   the end of the step.
 - **Rule:** the heart rate of the last comfortable step before the first unsure or uncomfortable step.
   At least one step on each side of that transition is needed.
-- **Reference group, error:** last comfortable stage correlates with the first ventilatory threshold (Reed & Pipe
-  2014; Rodríguez-Marroyo et al. 2013 in trained cyclists); no error in bpm for individuals is published. A
-  cross-check, not a measurement of the threshold.
+- **Reference group, error:** the app uses the last comfortable stage as a conservative cross-check. The first
+  unsure stage was closest to the ventilatory threshold in the studies below. They do not report an individual
+  error in bpm for the app's rule or validate its reading passage.
+  [Persinger et al. 2004](https://pubmed.ncbi.nlm.nih.gov/15354048/),
+  [Rodríguez-Marroyo et al. 2013](https://pubmed.ncbi.nlm.nih.gov/23007491/).
 - **Offer:** set it as threshold 1.
 
 Worked example: 120 bequem, 130 bequem, 140 bequem, 148 unsicher, 155 nicht bequem → **140 bpm** (step 3); first

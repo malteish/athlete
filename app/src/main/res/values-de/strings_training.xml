@@ -134,7 +134,7 @@
     <string name="efficiency_halves">Erste / zweite Hälfte</string>
     <string name="efficiency_halves_value">%1$s / %2$s m</string>
     <string name="efficiency_halves_origin">berechnet · %1$s m/min bei %2$s, %3$s m/min bei %4$s Schlägen/min</string>
-    <string name="explain_efficiency">Tempo in m/min geteilt durch die Herzfrequenz. Nur der längste aktive Abschnitt ohne seine ersten %1$d min, mindestens %2$d min lang, GPS ohne Lücken, Minutentempo schwankt höchstens %3$d %%, Herzfrequenz in mindestens %4$d %% jeder Hälfte. Steigung, Wind und Hitze werden nicht korrigiert. Methodenblatt speed-per-hr-and-drift, Fassung %5$d.</string>
+    <string name="explain_efficiency">Geschwindigkeit in m/min geteilt durch die zeitgewichtete Herzfrequenz. Aus dem längsten aktiven Abschnitt entfallen die ersten %1$d min und eine angebrochene Minute am Ende. Nötig sind mindestens %2$d min, eine durchgehende GPS-Spur, ein Variationskoeffizient des Minutentempos von höchstens %3$d %% und Herzfrequenz für mindestens %4$d %% jeder Hälfte. Methodenblatt speed-per-hr-and-drift, Fassung %5$d.</string>
     <string name="efficiency_drift">Drift</string>
     <string name="explain_drift">100 × (zweite Hälfte / erste Hälfte − 1). Negativ: weniger Tempo je Herzschlag in der zweiten Hälfte. Ohne Bewertungsbänder.</string>
     <string name="efficiency_no_track">Keine Strecke: kein Wert.</string>
@@ -197,7 +197,7 @@
     <string name="test_offset_invalid">Beginn in ganzen Minuten angeben.</string>
     <string name="test_talk">Sprechtest</string>
     <string name="test_talk_protocol">Stufen von 2–3 min, jede etwas schneller. In den letzten 20 s jeder Stufe den Text unten laut lesen, dann Herzfrequenz und Empfinden eintragen.</string>
-    <string name="test_talk_reference">Ergebnis: Herzfrequenz der letzten bequemen Stufe. Hängt in Gruppen mit der ersten ventilatorischen Schwelle zusammen (Reed &amp; Pipe 2014); ein individueller Fehler in Schlägen/min ist nicht veröffentlicht. Eine Gegenprobe.</string>
+    <string name="test_talk_reference">Ergebnis: Herzfrequenz der letzten bequemen Stufe als Anhaltspunkt für die erste ventilatorische Schwelle. In den Studien lag die unsichere Stufe der Schwelle am nächsten.</string>
     <string name="test_talk_text">„Ich laufe heute in ruhigem Tempo und kann diesen Satz ohne Mühe laut vorlesen. Mein Atem ist gleichmäßig, und ich muss keine Pause machen.“</string>
     <string name="test_talk_stage">Stufe %1$d: %2$d Schläge/min, %3$s</string>
     <string name="test_talk_bpm">Herzfrequenz am Ende der Stufe</string>

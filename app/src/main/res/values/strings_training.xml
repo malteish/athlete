@@ -134,7 +134,7 @@
     <string name="efficiency_halves">First / second half</string>
     <string name="efficiency_halves_value">%1$s / %2$s m</string>
     <string name="efficiency_halves_origin">calculated · %1$s m/min at %2$s bpm, %3$s m/min at %4$s bpm</string>
-    <string name="explain_efficiency">Speed in m/min divided by heart rate. Only the longest active part without its first %1$d min, at least %2$d min long, GPS without gaps, minute speeds varying at most %3$d %%, heart rate in at least %4$d %% of each half. Hills, wind and heat are not corrected. Method sheet speed-per-hr-and-drift, version %5$d.</string>
+    <string name="explain_efficiency">Speed in m/min divided by time-weighted heart rate. Uses the longest active interval after skipping its first %1$d min and trimming any partial minute at the end. Requires at least %2$d min, a continuous GPS track, a coefficient of variation of minute speeds of at most %3$d %% and heart rate covering at least %4$d %% of each half. Method sheet speed-per-hr-and-drift, version %5$d.</string>
     <string name="efficiency_drift">Drift</string>
     <string name="explain_drift">100 × (second half / first half − 1). Negative: less speed per heartbeat in the second half. No rating bands.</string>
     <string name="efficiency_no_track">No track: no figure.</string>
@@ -197,7 +197,7 @@
     <string name="test_offset_invalid">Enter the start in whole minutes.</string>
     <string name="test_talk">Talk test</string>
     <string name="test_talk_protocol">Steps of 2–3 min, each a little faster. In the last 20 s of each step read the text below aloud, then enter the heart rate and how it felt.</string>
-    <string name="test_talk_reference">Result: heart rate of the last comfortable step. Correlates with the first ventilatory threshold in groups (Reed &amp; Pipe 2014); no individual error in bpm is published. A cross-check.</string>
+    <string name="test_talk_reference">Result: heart rate of the last comfortable step, a cross-check for the first ventilatory threshold. The studies found the unsure stage closest to that threshold.</string>
     <string name="test_talk_text">„Ich laufe heute in ruhigem Tempo und kann diesen Satz ohne Mühe laut vorlesen. Mein Atem ist gleichmäßig, und ich muss keine Pause machen.“</string>
     <string name="test_talk_stage">Step %1$d: %2$d bpm, %3$s</string>
     <string name="test_talk_bpm">Heart rate at the end of the step</string>

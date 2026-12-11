@@ -108,7 +108,7 @@ fun activeIntervals(events: List<TimedEvent>, openEndMs: Long? = null): List<Int
     for (event in events) {
         when (event.type) {
             EventType.START, EventType.RESUME, EventType.CONTINUE -> if (openStart == null) openStart = event.utcMs
-            EventType.PAUSE, EventType.STOP, EventType.INTERRUPTED -> {
+            EventType.PAUSE, EventType.RECOVERY_START, EventType.STOP, EventType.INTERRUPTED -> {
                 openStart?.let { if (event.utcMs > it) result += Interval(it, event.utcMs) }
                 openStart = null
             }

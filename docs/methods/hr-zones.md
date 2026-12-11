@@ -57,7 +57,7 @@ itself.
 
 | Scheme | Anchor | Inner boundaries | Source |
 |---|---|---|---|
-| ACSM, % heart-rate reserve | reserve | 30, 40, 60, 90 % | Garber et al. 2011, *Med Sci Sports Exerc* 43(7):1334, Table 4 |
+| ACSM, % heart-rate reserve | reserve | 30, 40, 60, 90 % | Garber et al. 2011, *Med Sci Sports Exerc* 43(7):1341, Table 5 |
 | ACSM, % maximum | % maximum | 57, 64, 77, 96 % | same |
 | Edwards, % maximum | % maximum | 60, 70, 80, 90 % | Edwards 1993 |
 
