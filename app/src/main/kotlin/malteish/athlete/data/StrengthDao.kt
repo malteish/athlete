@@ -6,6 +6,7 @@ import androidx.room3.Query
 import androidx.room3.Transaction
 import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
+import malteish.athlete.strength.hasStoredSets
 
 /** Rows of all strength tables; the repository turns them into a [malteish.athlete.strength.StrengthData]. */
 data class StrengthRows(
@@ -89,6 +90,21 @@ interface StrengthDao {
 
     @Upsert
     suspend fun upsertExercise(exercise: StrengthExerciseEntity)
+
+    @Query("SELECT load_convention FROM strength_exercise WHERE ref = :ref")
+    suspend fun exerciseLoadConvention(ref: String): String?
+
+    /** Keeps the stored convention if a set was saved before this exercise edit reached the database. */
+    @Transaction
+    suspend fun saveExercise(exercise: StrengthExerciseEntity) {
+        val stored = exerciseLoadConvention(exercise.ref)
+        val row = if (stored != null && stored != exercise.loadConvention && hasStoredSets(exercise.ref, all().toData().workouts)) {
+            exercise.copy(loadConvention = stored)
+        } else {
+            exercise
+        }
+        upsertExercise(row)
+    }
 
     @Insert
     suspend fun insertExercises(exercises: List<StrengthExerciseEntity>)

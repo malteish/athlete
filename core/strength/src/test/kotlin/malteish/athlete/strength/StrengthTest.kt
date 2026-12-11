@@ -116,12 +116,35 @@ class StrengthTest {
     }
 
     @Test
+    fun storedSetsIncludeExercisesThatCanBeRestoredByUndoingACorrection() {
+        val entry = workout2.entries.first()
+        val corrected = workout2.copy(corrections = workout2.corrections + listOf(
+            StrengthCorrection("c10", entry.id, StrengthField.EXERCISE, "local:newest", T0),
+            StrengthCorrection("c11", entry.id, StrengthField.EXERCISE, "local:revoked", T0, revokedUtcMs = T0),
+        ))
+        assertTrue(hasStoredSets(entry.exerciseRef, listOf(corrected)))
+        assertTrue(hasStoredSets("athlete:incline-dumbbell-press", listOf(corrected)))
+        assertTrue(hasStoredSets("local:newest", listOf(corrected)))
+        assertFalse(hasStoredSets("local:revoked", listOf(corrected)))
+    }
+
+    @Test
     fun lastTimeOfAPastWorkoutComesOnlyFromEarlierOnes() {
         // A workout entered for a day before workout 1: workout 1 is newer and must not pre-fill it.
         val past = workout1.copy(id = "past", startUtcMs = T0 - 86_400_000L, entries = emptyList(), corrections = emptyList())
         val all = listOf(workout1, workout2, past)
         assertNull(lastTime("athlete:bench-press", all, past.id, past.startUtcMs))
         assertEquals(workout1.id, lastTime("athlete:bench-press", all, workout2.id, workout2.startUtcMs)?.workoutId)
+    }
+
+    @Test
+    fun lastTimeExcludesTheCurrentWorkoutAndOtherWorkoutsAtTheCutoff() {
+        val current = workout1
+        val sameStart = current.copy(id = "same-start")
+        val older = current.copy(id = "older", startUtcMs = current.startUtcMs - 1)
+        val ref = "athlete:bench-press"
+        assertEquals(older.id, lastTime(ref, listOf(older, current, sameStart), current.id, current.startUtcMs)?.workoutId)
+        assertNull(lastTime(ref, listOf(current), current.id, current.startUtcMs + 1))
     }
 
     @Test

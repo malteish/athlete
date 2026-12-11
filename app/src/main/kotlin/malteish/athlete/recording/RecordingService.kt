@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.TransactionTooLargeException
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -287,13 +288,20 @@ class RecordingService : Service() {
 
         /** Must be called from the visible app (foreground-service start restrictions). */
         fun start(context: Context, request: StartRequest) {
-            context.startForegroundService(
-                Intent(context, RecordingService::class.java).setAction(ACTION_START)
-                    .putExtra(EXTRA_SPORT, request.sport.name)
-                    .putExtra(EXTRA_OUTDOOR, request.outdoor)
-                    .putExtra(EXTRA_PROGRAM, request.program?.encode())
-                    .putExtra(EXTRA_PLAN_TARGET, request.planTarget),
-            )
+            val intent = Intent(context, RecordingService::class.java).setAction(ACTION_START)
+                .putExtra(EXTRA_SPORT, request.sport.name)
+                .putExtra(EXTRA_OUTDOOR, request.outdoor)
+                .putExtra(EXTRA_PROGRAM, request.program?.encode())
+                .putExtra(EXTRA_PLAN_TARGET, request.planTarget)
+            try {
+                context.startForegroundService(intent)
+            } catch (e: RuntimeException) {
+                // Android wraps Binder failures from startForegroundService in a RuntimeException.
+                if (request.planTarget == null || e.cause !is TransactionTooLargeException) throw e
+                Log.e("RecordingService", "Plan target exceeded the service request size", e)
+                intent.removeExtra(EXTRA_PLAN_TARGET)
+                context.startForegroundService(intent)
+            }
         }
 
         fun continueSession(context: Context, sessionId: String, outdoor: Boolean) {

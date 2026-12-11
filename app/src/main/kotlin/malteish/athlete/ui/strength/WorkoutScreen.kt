@@ -156,7 +156,7 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
                     vm.confirm(workout.id, e.entry.id, values, if (showRir) draft.rirValue() else null, draft.flags, addedLater = !live) { id ->
                         lastConfirmed = id
                         drafts.remove(e.entry.id)
-                        if (!live) addingLater = null
+                        if (!live && addingLater == e.entry.id) addingLater = null
                     }
                 },
                 onUndo = { s ->

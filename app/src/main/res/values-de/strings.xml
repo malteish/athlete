@@ -638,6 +638,7 @@
     <string name="strength_change_exercise">Übung ändern</string>
     <string name="strength_chart_description">Diagramm %1$s mit %2$d Trainings. Die Tabelle darunter nennt jeden Satz.</string>
     <string name="strength_confirm_set">Satz bestätigen</string>
+    <string name="strength_confirm_failed">Der Satz konnte nicht gespeichert werden. Versuche ihn erneut zu bestätigen.</string>
     <string name="strength_continue">Training fortsetzen</string>
     <string name="strength_convention_per_side">Last je Seite (z. B. eine Hantel)</string>
     <string name="strength_convention_total">Gesamtlast</string>

@@ -16,11 +16,18 @@ fun setsOf(exerciseRef: String, workouts: List<Workout>): List<DatedSet> =
     }
 
 /**
- * Whether any set (withdrawn ones included) is stored for [exerciseRef]. Then the load convention of the exercise
- * must not change, because the stored loads were entered under it.
+ * Whether any set (withdrawn ones included) is stored for [exerciseRef]. Include the original exercise and any
+ * unrevoked exercise correction, since undoing a newer correction can bring those sets back under that exercise.
  */
 fun hasStoredSets(exerciseRef: String, workouts: List<Workout>): Boolean =
-    workouts.any { w -> w.effectiveEntries().any { it.exerciseRef == exerciseRef && it.sets.isNotEmpty() } }
+    workouts.any { workout ->
+        val corrections = StrengthCorrections(workout.corrections)
+        workout.entries.any { entry ->
+            entry.sets.isNotEmpty() && (entry.exerciseRef == exerciseRef || corrections.forTarget(entry.id).any {
+                it.field == StrengthField.EXERCISE && it.revokedUtcMs == null && it.value == exerciseRef
+            })
+        }
+    }
 
 /** The values of the last comparable training of one exercise (spec 3.2, 6: shown next to each set row). */
 data class LastTime(val workoutId: String, val localDate: String, val sets: List<EffectiveSet>, val note: String?)
