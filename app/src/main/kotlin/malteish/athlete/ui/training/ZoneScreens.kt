@@ -44,6 +44,7 @@ import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.plan.DateField
 import malteish.athlete.ui.plan.PlanTextField
 import malteish.athlete.ui.plan.dateText
+import malteish.athlete.ui.plan.decimal
 
 /**
  * Range of zone [i] in whole bpm, as heart rate is recorded. The first and last value are both inside the zone, so
@@ -206,6 +207,8 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
     var tanaka by rememberSaveable(key) { mutableStateOf(change?.offer != ZoneOffer.MAXIMUM && base?.maxSource == MaxSource.TANAKA) }
     var age by rememberSaveable(key) { mutableStateOf(base?.ageYears?.toString().orEmpty()) }
     var scheme by rememberSaveable(key) { mutableStateOf(base?.scheme) }
+    var percent1 by rememberSaveable(key) { mutableStateOf(base?.percents?.getOrNull(0)?.toString().orEmpty()) }
+    var percent2 by rememberSaveable(key) { mutableStateOf(base?.percents?.getOrNull(1)?.toString().orEmpty()) }
     var upperInclusive by rememberSaveable(key) { mutableStateOf(base?.upperInclusive ?: false) }
     var source by rememberSaveable(key) { mutableStateOf(change?.source ?: base?.source.orEmpty()) }
     var protocol by rememberSaveable(key) { mutableStateOf(if (change != null) "" else base?.protocol.orEmpty()) }
@@ -213,15 +216,21 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
     val date = runCatching { LocalDate.parse(validFrom.trim()) }.getOrNull()
     val tanakaMax = if (tanaka) intOrNull(age)?.let(HrZones::tanakaMax) else null
     val effectiveScheme = scheme?.takeIf { it.anchor == anchor }
+    val ownPercentages = anchor != ZoneAnchor.THRESHOLDS && effectiveScheme == null
+    val p1 = decimal(percent1)
+    val p2 = decimal(percent2)
+    val badP1 = ownPercentages && percent1.isNotBlank() && p1 == null
+    val badP2 = ownPercentages && percent2.isNotBlank() && p2 == null
     val draft = ZoneSet(
         id = "", sport = sport, validFrom = date ?: vm.today(), anchor = anchor,
         threshold1Bpm = intOrNull(t1), threshold2Bpm = intOrNull(t2), restBpm = intOrNull(rest),
         maxBpm = if (tanaka) tanakaMax else intOrNull(max),
         maxSource = if (tanaka) MaxSource.TANAKA else intOrNull(max)?.let { MaxSource.ENTERED },
         ageYears = if (tanaka) intOrNull(age) else null,
-        scheme = effectiveScheme, upperInclusive = upperInclusive, source = source.trim(), protocol = protocol.trim().ifEmpty { null },
+        scheme = effectiveScheme, percents = if (ownPercentages) listOfNotNull(p1, p2) else emptyList(),
+        upperInclusive = upperInclusive, source = source.trim(), protocol = protocol.trim().ifEmpty { null },
     )
-    val result = HrZones.zones(draft)
+    val result = if (badP1 || badP2) ZoneResult.NotAvailable(ZoneProblem.PERCENTS_NOT_ASCENDING) else HrZones.zones(draft)
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (change != null) {
@@ -257,11 +266,16 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
             ZoneAnchor.HEART_RATE_RESERVE, ZoneAnchor.PERCENT_MAX -> {
                 Text(stringResource(R.string.zone_scheme), style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(ownPercentages, onClick = { scheme = null }, label = { Text(stringResource(R.string.zone_own_percents)) })
                     FiveZoneScheme.entries.filter { it.anchor == anchor }.forEach { s ->
                         FilterChip(effectiveScheme == s, onClick = { scheme = s }, label = { Text(schemeName(s)) })
                     }
                 }
                 effectiveScheme?.let { Muted(it.citation) }
+                if (ownPercentages) {
+                    PlanTextField(stringResource(R.string.zone_percent_1), percent1, { percent1 = it.take(16) }, number = true, isError = badP1)
+                    PlanTextField(stringResource(R.string.zone_percent_2), percent2, { percent2 = it.take(16) }, number = true, isError = badP2)
+                }
             }
         }
         Text(stringResource(R.string.zone_rest_max), style = MaterialTheme.typography.titleSmall)

@@ -73,8 +73,11 @@
     <string name="zone_problem_max">Maximum fehlt oder ist nicht plausibel</string>
     <string name="zone_problem_reserve">Maximum liegt zu nah am Ruhewert</string>
     <string name="zone_problem_estimated">die Herzfrequenzreserve braucht ein eingetragenes Maximum, keine Schätzung</string>
-    <string name="zone_problem_no_percents">Schema wählen</string>
-    <string name="zone_problem_percents">Grenzen müssen steigen</string>
+    <string name="zone_own_percents">Eigene Prozentwerte</string>
+    <string name="zone_percent_1">Erste Grenze in Prozent</string>
+    <string name="zone_percent_2">Zweite Grenze in Prozent (optional)</string>
+    <string name="zone_problem_no_percents">Einen Prozentwert eingeben oder ein Schema wählen</string>
+    <string name="zone_problem_percents">Grenzen müssen über 0 und höchstens bei 100 Prozent liegen. Die zweite Grenze muss höher sein als die erste.</string>
     <string name="zone_problem_scheme">Schema passt nicht zum Bezug</string>
     <string name="zone_problem_age">Alter außerhalb der Spanne der Schätzung</string>
     <string name="session_zones_title">Zeit in Bereichen</string>
@@ -148,7 +151,7 @@
     <string name="recovery_origin">berechnet · %1$s am Ende, %2$s 60 s später</string>
     <string name="explain_recovery">Herzfrequenz am Belastungsende (Mittel der letzten 5 s) minus Herzfrequenz 60 s später (Mittel aus 55–60 s), je mindestens zwei Werte. Hängt stark von Belastung, Haltung und Erholung ab; nur Gleiches vergleichen. Methodenblatt recovery-hr.</string>
     <string name="recovery_no_end">keine Werte am Belastungsende</string>
-    <string name="recovery_still_running">Die 60 s laufen noch; das Ergebnis folgt nach Ablauf</string>
+    <string name="recovery_still_running">Die 60 s laufen noch</string>
     <string name="recovery_ended_early">Die Erholungsmessung endete vor Ablauf der 60 s</string>
     <string name="recovery_no_after">keine Werte 60 s später: kein Messpaar</string>
     <string name="recovery_offer">Erholungspuls messen (60 s)</string>

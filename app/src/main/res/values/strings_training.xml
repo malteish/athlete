@@ -73,8 +73,11 @@
     <string name="zone_problem_max">maximum missing or not plausible</string>
     <string name="zone_problem_reserve">maximum too close to the resting value</string>
     <string name="zone_problem_estimated">the heart-rate reserve needs an entered maximum, not an estimate</string>
-    <string name="zone_problem_no_percents">choose a scheme</string>
-    <string name="zone_problem_percents">boundaries must rise</string>
+    <string name="zone_own_percents">Custom percentages</string>
+    <string name="zone_percent_1">First boundary in percent</string>
+    <string name="zone_percent_2">Second boundary in percent (optional)</string>
+    <string name="zone_problem_no_percents">enter a percentage or choose a scheme</string>
+    <string name="zone_problem_percents">Boundaries must be above 0 and at most 100 percent. The second boundary must be higher than the first.</string>
     <string name="zone_problem_scheme">scheme does not fit the anchor</string>
     <string name="zone_problem_age">age outside the ages of the estimate</string>
     <string name="session_zones_title">Time in zones</string>
@@ -148,7 +151,7 @@
     <string name="recovery_origin">calculated · %1$s at the end, %2$s 60 s later</string>
     <string name="explain_recovery">Heart rate at the end of load (mean of the last 5 s) minus heart rate 60 s later (mean of 55–60 s), at least two values each. Depends strongly on effort, posture and recovery; compare like with like. Method sheet recovery-hr.</string>
     <string name="recovery_no_end">no values at the end of load</string>
-    <string name="recovery_still_running">The 60 s are still running; the result follows when they have passed</string>
+    <string name="recovery_still_running">The 60 s are still running</string>
     <string name="recovery_ended_early">The recovery measurement ended before 60 s</string>
     <string name="recovery_no_after">no values 60 s later: no pair</string>
     <string name="recovery_offer">Measure recovery heart rate (60 s)</string>

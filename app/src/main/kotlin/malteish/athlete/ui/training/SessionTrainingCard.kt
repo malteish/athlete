@@ -72,7 +72,7 @@ fun postureText(p: RecoveryPosture): String = stringResource(
 fun modeText(m: RecoveryMode): String = stringResource(if (m == RecoveryMode.PASSIVE) R.string.recovery_passive else R.string.recovery_active)
 
 /**
- * Zones, load, speed per heart rate and recovery heart rate of one endurance session (spec 3.1 "[Ausbau]", 3.9).
+ * Zones, load and speed per heart rate of one endurance session (spec 3.1 "[Ausbau]", 3.9).
  * Every figure names the setting it rests on (spec 3.8).
  */
 @Composable
@@ -181,7 +181,12 @@ fun SessionTrainingCard(d: SessionDetails) {
             }
         }
     }
+}
 
+/** Recovery measurements are visible even while the session is recording. */
+@Composable
+fun SessionRecoveryCard(d: SessionDetails) {
+    val locale = LocalConfiguration.current.locales[0]
     val marks = remember(d) {
         d.events.filter { it.type == EventType.RECOVERY_START.name }.mapNotNull { e ->
             RecoveryMark.decode(e.utcMs, e.detail)?.let { e.seq to it }
@@ -202,18 +207,18 @@ fun SessionTrainingCard(d: SessionDetails) {
                         stringResource(R.string.recovery_origin, f(locale, r.atEndBpm, 0), f(locale, r.after60Bpm, 0)),
                         stringResource(R.string.explain_recovery),
                     )
-                    is RecoveryResult.NotAvailable -> MetricRow(
-                        label, stringResource(R.string.not_given),
-                        stringResource(
+                    is RecoveryResult.NotAvailable -> {
+                        val status = stringResource(
                             when (r.problem) {
                                 RecoveryProblem.STILL_RUNNING -> R.string.recovery_still_running
                                 RecoveryProblem.ENDED_EARLY -> R.string.recovery_ended_early
                                 RecoveryProblem.NO_VALUES_AT_END -> R.string.recovery_no_end
                                 RecoveryProblem.NO_VALUES_AFTER_60_S -> R.string.recovery_no_after
                             },
-                        ),
-                        stringResource(R.string.explain_recovery),
-                    )
+                        )
+                        if (r.problem == RecoveryProblem.STILL_RUNNING) MetricRow(label, status)
+                        else MetricRow(label, stringResource(R.string.not_given), status, stringResource(R.string.explain_recovery))
+                    }
                 }
             }
         }

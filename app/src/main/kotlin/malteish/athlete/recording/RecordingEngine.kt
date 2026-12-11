@@ -503,8 +503,8 @@ class RecordingEngine @Inject constructor(
     /**
      * Defines the end of load for the recovery heart rate (spec 3.9): stores a RECOVERY_START event with [posture] and
      * [mode] and pauses at the same moment, so the following 60 s are not active time. The strap keeps recording;
-     * after 60 s the phone vibrates once, with alarm usage so silent mode does not drop it (a user-started timer;
-     * reasons in docs/methods/recovery-hr.md). Only while recording.
+     * after 60 s the app requests one vibration with alarm usage because this is a user-started timer.
+     * See docs/methods/recovery-hr.md. Only while recording.
      */
     fun markLoadEnd(posture: malteish.athlete.training.RecoveryPosture, mode: malteish.athlete.training.RecoveryMode) {
         scope.launch {
