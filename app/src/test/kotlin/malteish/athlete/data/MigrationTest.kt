@@ -155,6 +155,33 @@ class MigrationTest {
     }
 
     @Test
+    fun migration6To7KeepsDataAndMatchesExportedSchema() = withConnection { connection ->
+        createFromSchema(connection, version = 6)
+        connection.execSQL("INSERT INTO strength_workout (id, state, start_utc_ms, end_utc_ms, time_zone, local_date, template_id, note, body_weight_g, manual) VALUES ('w', 'finished', 1, 2, 'Europe/Berlin', '2026-12-11', NULL, NULL, NULL, 0)")
+
+        AppDatabase.MIGRATION_6_7.migrate(connection)
+
+        assertSchema(connection, version = 7)
+        connection.prepare("SELECT COUNT(*) FROM strength_workout").use { row ->
+            check(row.step())
+            assertEquals(1, row.getLong(0))
+        }
+        // The new tables take a plan revision with its keys, a link with its pinned target and a goal with a milestone.
+        connection.execSQL("INSERT INTO plan_revision VALUES ('winter-a', 'r1-2c8eac3593c7', 1, NULL, '{}', 'IMPORT', 'abc', 1)")
+        connection.execSQL("INSERT INTO plan_key VALUES ('winter-a', 'session', 'run-b', '0194f7a0-0000-7000-8000-000000000009')")
+        connection.execSQL("INSERT INTO plan_document VALUES ('winter-a', 'abc')")
+        connection.execSQL("INSERT INTO plan_link VALUES ('l', 'w', 'strength', 'winter-a', 'run-b', 'x', '{}', 3, NULL)")
+        connection.execSQL("INSERT INTO plan_ability VALUES ('local:grip', 'Grip', 1)")
+        connection.execSQL("INSERT INTO goal (`key`, title, type, metric, unit, direction, target_value, window_start, window_end, required_weeks, min_coverage, event_date, event_details, notes, created_utc_ms) VALUES ('trail', 'Trail', 'event', 'finish', 'event', 'at_least', NULL, NULL, NULL, NULL, NULL, '2027-09-18', '50 km', NULL, 1)")
+        connection.execSQL("INSERT INTO goal_milestone VALUES ('m', 'trail', '10 km', '2027-03-01', 10.0, NULL)")
+        connection.execSQL("INSERT INTO goal_entry VALUES ('e', 'trail', '2027-01-01', 5.5, NULL, 1)")
+        connection.prepare("SELECT closed FROM goal WHERE `key` = 'trail'").use { row ->
+            check(row.step())
+            assertEquals(0, row.getLong(0), "closed defaults to 0")
+        }
+    }
+
+    @Test
     fun fullChainFromVersion1() = withConnection { connection ->
         createFromSchema(connection, version = 1)
         AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }

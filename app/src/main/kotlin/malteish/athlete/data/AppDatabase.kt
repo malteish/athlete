@@ -29,6 +29,14 @@ import androidx.sqlite.execSQL
         StrengthCorrectionEntity::class,
         StrengthTemplateEntity::class,
         StrengthTemplateItemEntity::class,
+        PlanRevisionEntity::class,
+        PlanKeyEntity::class,
+        PlanDocumentEntity::class,
+        PlanLinkEntity::class,
+        PlanAbilityEntity::class,
+        GoalEntity::class,
+        GoalMilestoneEntity::class,
+        GoalEntryEntity::class,
     ],
     version = AppDatabase.VERSION,
     exportSchema = true,
@@ -40,9 +48,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun settingDao(): SettingDao
     abstract fun morningDao(): MorningDao
     abstract fun strengthDao(): StrengthDao
+    abstract fun planDao(): PlanDao
 
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -83,7 +92,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        /** Version 7 adds plans, goals and plan links (stage 3). Only new tables; existing rows are untouched. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MIGRATION_6_7_SQL.forEach(connection::execSQL)
+            }
+        }
+
+        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
     }
 }
 
@@ -131,4 +147,19 @@ internal val MIGRATION_5_6_SQL = listOf(
     "CREATE INDEX `index_strength_correction_workout_id` ON `strength_correction` (`workout_id`)",
     "CREATE TABLE `strength_template` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `note` TEXT, `created_utc_ms` INTEGER NOT NULL, `archived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
     "CREATE TABLE `strength_template_item` (`template_id` TEXT NOT NULL, `position` INTEGER NOT NULL, `exercise_ref` TEXT NOT NULL, `superset_group` INTEGER, `sets` INTEGER NOT NULL, `load_milli` INTEGER, `reps` INTEGER, `duration_s` INTEGER, `distance_m` INTEGER, `note` TEXT, PRIMARY KEY(`template_id`, `position`))",
+)
+
+/** The plan and goal tables; must match `schemas/…/7.json` (MigrationTest checks that). */
+internal val MIGRATION_6_7_SQL = listOf(
+    "CREATE TABLE `plan_revision` (`plan_id` TEXT NOT NULL, `id` TEXT NOT NULL, `number` INTEGER NOT NULL, `parent_id` TEXT, `state` TEXT NOT NULL, `source` TEXT NOT NULL, `document_identity` TEXT, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`plan_id`, `id`))",
+    "CREATE TABLE `plan_key` (`plan_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `key` TEXT NOT NULL, `internal_id` TEXT NOT NULL, PRIMARY KEY(`plan_id`, `kind`, `key`))",
+    "CREATE TABLE `plan_document` (`plan_id` TEXT NOT NULL, `document_identity` TEXT NOT NULL, PRIMARY KEY(`plan_id`, `document_identity`))",
+    "CREATE TABLE `plan_link` (`id` TEXT NOT NULL, `activity_id` TEXT NOT NULL, `activity_kind` TEXT NOT NULL, `plan_id` TEXT NOT NULL, `session_key` TEXT NOT NULL, `session_internal_id` TEXT NOT NULL, `target` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, `revoked_utc_ms` INTEGER, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_plan_link_activity_id` ON `plan_link` (`activity_id`)",
+    "CREATE TABLE `plan_ability` (`ref` TEXT NOT NULL, `name` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`ref`))",
+    "CREATE TABLE `goal` (`key` TEXT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `metric` TEXT NOT NULL, `unit` TEXT NOT NULL, `direction` TEXT NOT NULL, `target_value` REAL, `window_start` TEXT, `window_end` TEXT, `required_weeks` INTEGER, `min_coverage` REAL, `event_date` TEXT, `event_details` TEXT, `notes` TEXT, `closed` INTEGER NOT NULL DEFAULT 0, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+    "CREATE TABLE `goal_milestone` (`id` TEXT NOT NULL, `goal_key` TEXT NOT NULL, `title` TEXT NOT NULL, `date` TEXT NOT NULL, `target_value` REAL, `done_utc_ms` INTEGER, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_goal_milestone_goal_key` ON `goal_milestone` (`goal_key`)",
+    "CREATE TABLE `goal_entry` (`id` TEXT NOT NULL, `goal_key` TEXT NOT NULL, `local_date` TEXT NOT NULL, `value` REAL NOT NULL, `note` TEXT, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_goal_entry_goal_key` ON `goal_entry` (`goal_key`)",
 )

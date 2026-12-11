@@ -153,6 +153,21 @@ object DatabaseDump {
             val orphans = count("SELECT COUNT(*) FROM strength_template_item WHERE template_id NOT IN (SELECT id FROM strength_template)")
             if (orphans > 0) return "strength_template_item: $orphans rows without template"
         }
+        // Plans (version 7): keys and remembered documents belong to a plan with revisions; milestones and entries to a goal.
+        if ("plan_revision" in names) {
+            for (t in listOf("plan_key", "plan_document").filter { it in names }) {
+                val orphans = count("SELECT COUNT(*) FROM `$t` WHERE plan_id NOT IN (SELECT plan_id FROM plan_revision)")
+                if (orphans > 0) return "$t: $orphans rows without plan"
+            }
+            val broken = count("SELECT COUNT(*) FROM plan_revision r WHERE r.parent_id IS NOT NULL AND r.parent_id NOT IN (SELECT id FROM plan_revision p WHERE p.plan_id = r.plan_id)")
+            if (broken > 0) return "plan_revision: $broken revisions without their parent"
+        }
+        if ("goal" in names) {
+            for (t in listOf("goal_milestone", "goal_entry").filter { it in names }) {
+                val orphans = count("SELECT COUNT(*) FROM `$t` WHERE goal_key NOT IN (SELECT `key` FROM goal)")
+                if (orphans > 0) return "$t: $orphans rows without goal"
+            }
+        }
         if ("morning_measurement" in names && "morning_protocol" in names) {
             val orphans = count("SELECT COUNT(*) FROM morning_measurement WHERE protocol_version NOT IN (SELECT version FROM morning_protocol)")
             if (orphans > 0) return "morning_measurement: $orphans rows without protocol"

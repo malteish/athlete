@@ -38,4 +38,7 @@ object DataModule {
 
     @Provides
     fun strengthDao(database: AppDatabase): StrengthDao = database.strengthDao()
+
+    @Provides
+    fun planDao(database: AppDatabase): PlanDao = database.planDao()
 }
