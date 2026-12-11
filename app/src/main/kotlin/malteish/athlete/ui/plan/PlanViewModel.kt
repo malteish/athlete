@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.backup.RestoreSwitch
@@ -233,13 +234,14 @@ class PlanViewModel @Inject constructor(
     /** Starts a strength workout from a planned session, linked to its pinned target. */
     fun startStrength(planId: String, sessionKey: String, onStarted: (String) -> Unit) {
         viewModelScope.launch {
-            if (RestoreSwitch.pending(context.filesDir)) {
-                Toast.makeText(context, R.string.restore_pending_blocks_recording, Toast.LENGTH_LONG).show()
-                return@launch
-            }
             val target = store.pin(planId, sessionKey) ?: return@launch
-            // The check for an active workout, the start and the link are one transaction (a double tap starts once).
-            val id = strength.startFromPlan(target.session.toTemplate("plan", now()), { store.linkRow(it, KIND_STRENGTH, target) })
+            val id = RestoreSwitch.recordingStart.withLock {
+                if (RestoreSwitch.pending(context.filesDir)) {
+                    Toast.makeText(context, R.string.restore_pending_blocks_recording, Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                strength.startFromPlan(target.session.toTemplate("plan", now()), { store.linkRow(it, KIND_STRENGTH, target) })
+            }
             if (id == null) {
                 Toast.makeText(context, R.string.plan_start_strength_active, Toast.LENGTH_LONG).show()
                 return@launch

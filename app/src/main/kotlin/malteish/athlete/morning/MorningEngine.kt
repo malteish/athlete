@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.backup.RestoreSwitch
@@ -147,21 +148,23 @@ class MorningEngine @Inject constructor(
     /** Starts a measurement with the current protocol. Called by [MorningService] once it is in the foreground. */
     suspend fun start(): String? = withContext(dispatcher) {
         runCatching { recovery.await() }
-        active?.let { return@withContext it.id }
-        if (recording.live.value.sessionId != null) {
-            reportStartError(context.getString(R.string.morning_session_running))
-            return@withContext null
-        }
-        if (RestoreSwitch.pending(context.filesDir)) {
-            reportStartError(context.getString(R.string.restore_pending_blocks_recording))
-            return@withContext null
-        }
-        isRunning = true
-        try {
-            startNew()
-        } catch (e: Throwable) {
-            if (active == null) isRunning = false
-            throw e
+        RestoreSwitch.recordingStart.withLock {
+            active?.let { return@withLock it.id }
+            if (recording.live.value.sessionId != null) {
+                reportStartError(context.getString(R.string.morning_session_running))
+                return@withLock null
+            }
+            if (RestoreSwitch.pending(context.filesDir)) {
+                reportStartError(context.getString(R.string.restore_pending_blocks_recording))
+                return@withLock null
+            }
+            isRunning = true
+            try {
+                startNew()
+            } catch (e: Throwable) {
+                if (active == null) isRunning = false
+                throw e
+            }
         }
     }
 

@@ -1,18 +1,25 @@
 package malteish.athlete.backup
 
 import android.content.Context
-import android.util.Log
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import malteish.athlete.data.AppDatabase
 
 /**
  * Switches a staged restore in (spec 4, Wiederherstellung 1: "Umgeschaltet wird erst nach Erfolg"). Runs at process
  * start before anything opens the database. Every step is a rename within the app's storage and is skipped when
- * already done, so a process death in between is finished on the next start. Without a READY marker, leftovers of
- * an aborted staging are removed and the current data stay as they are.
+ * already done, so a process death resumes the switch or its rollback on the next start. Without either marker,
+ * leftovers are safe to remove.
  */
 object RestoreSwitch {
-    private const val TAG = "RestoreSwitch"
+    private const val SWITCH_FAILED = "restore_switch_failed"
+    private const val ROLLBACK = "ROLLBACK"
+    private const val PREVIOUS = "previous"
+
+    /** Serializes publishing a pending restore with the checks and writes that start a recording. */
+    internal val recordingStart = Mutex()
 
     /**
      * Whether a restore is being staged or waits for the restart. New recordings must not start meanwhile: the
@@ -20,45 +27,94 @@ object RestoreSwitch {
      */
     fun pending(filesDir: File): Boolean = File(File(filesDir, BackupManager.RESTORE_DIR), BackupManager.STAGED).exists()
 
+    internal suspend fun reserveStaging(filesDir: File, recording: suspend () -> Boolean): File = recordingStart.withLock {
+        if (recording()) throw IllegalStateException("recording")
+        val staged = File(File(filesDir, BackupManager.RESTORE_DIR), BackupManager.STAGED)
+        check(!File(staged, BackupManager.READY).exists()) { "a restore is already ready" }
+        check(!File(staged, ROLLBACK).exists()) { "a restore rollback is unfinished" }
+        // Without a marker, anything under previous is a leftover; a rollback would move it onto the live paths.
+        val previous = File(staged.parentFile, PREVIOUS)
+        if (previous.exists() && !previous.deleteRecursively()) throw IOException("cannot clear old restore leftovers")
+        if (staged.exists() && !staged.deleteRecursively()) throw IOException("cannot clear restore staging directory")
+        if (!staged.mkdirs()) throw IOException("cannot create restore staging directory")
+        staged
+    }
+
     fun applyPending(context: Context) {
         apply(context.filesDir, context.getDatabasePath(AppDatabase.FILE_NAME), context.cacheDir)
     }
 
     /** Returns true when a restore was switched in. */
-    internal fun apply(filesDir: File, dbFile: File, cacheDir: File): Boolean {
+    internal fun apply(
+        filesDir: File,
+        dbFile: File,
+        cacheDir: File,
+        rename: (File, File) -> Boolean = File::renameTo,
+    ): Boolean {
         val root = File(filesDir, BackupManager.RESTORE_DIR)
         if (!root.exists()) return false
         val staged = File(root, BackupManager.STAGED)
         val ready = File(staged, BackupManager.READY)
-        if (!ready.exists()) {
+        val rollback = File(staged, ROLLBACK)
+        if (!ready.exists() && !rollback.exists()) {
             root.deleteRecursively()
             return false
         }
-        val previous = File(root, "previous").apply { mkdirs() }
+        val previous = File(root, PREVIOUS)
         val suffixes = listOf("", "-wal", "-shm", "-journal")
         val stagedDb = File(staged, AppDatabase.FILE_NAME)
-        // 1. Move the current data aside (only while the staged database is still waiting).
-        if (stagedDb.exists()) {
-            suffixes.forEach { s -> File(dbFile.path + s).takeIf { it.exists() }?.renameTo(File(previous, dbFile.name + s)) }
-            File(filesDir, "raw").takeIf { it.exists() }?.renameTo(File(previous, "raw"))
+        val current = suffixes.map { File(dbFile.path + it) } + File(filesDir, "raw")
+        val incoming = suffixes.map { File(stagedDb.path + it) } + File(staged, "archive/raw")
+        val saved = current.map { File(previous, it.name) }
+
+        fun move(source: File, target: File) {
+            if (source.exists() && (target.exists() || !rename(source, target))) {
+                throw IOException("cannot move $source to $target during restore")
+            }
         }
-        // 2. Move the staged data in.
-        dbFile.parentFile?.mkdirs()
-        suffixes.forEach { s -> File(stagedDb.path + s).takeIf { it.exists() }?.renameTo(File(dbFile.path + s)) }
-        val stagedRaw = File(staged, "archive/raw")
-        if (stagedRaw.exists() || stagedDb.exists().not()) {
-            // Whatever is still at the target is old data the user chose to replace.
-            File(filesDir, "raw").takeIf { it.exists() && stagedRaw.exists() }?.deleteRecursively()
-            stagedRaw.takeIf { it.exists() }?.renameTo(File(filesDir, "raw"))
+
+        fun undo() {
+            if (!stagedDb.exists()) {
+                if (!dbFile.isFile) throw IOException("cannot locate staged database during rollback")
+                // Put the incoming database back last. Its location identifies which copy is in the live paths.
+                current.indices.reversed().forEach { move(current[it], incoming[it]) }
+            }
+            current.indices.forEach { move(saved[it], current[it]) }
+            runCatching { File(filesDir, SWITCH_FAILED).createNewFile() }
+            if (!rollback.deleteRecursively()) throw IOException("cannot clear restore rollback marker")
+            root.deleteRecursively()
         }
-        if (!dbFile.exists()) {
-            Log.e(TAG, "restored database missing after switch")
+
+        if (rollback.exists()) {
+            undo()
             return false
         }
-        // 3. Done: the marker goes last, then the old data.
-        ready.delete()
+        try {
+            // Until the incoming database moves in, any files still at the live paths are the originals.
+            if (stagedDb.exists()) {
+                previous.mkdirs()
+                current.indices.forEach { move(current[it], saved[it]) }
+            }
+            dbFile.parentFile?.mkdirs()
+            current.indices.forEach { move(incoming[it], current[it]) }
+            if (!dbFile.isFile) throw IOException("restored database missing after switch")
+            File(cacheDir, "exports").deleteRecursively()
+            if (!ready.delete()) throw IOException("cannot clear restore marker")
+        } catch (switchFailure: IOException) {
+            try {
+                // Publish the decision before the first reverse move so a retry can only continue the rollback.
+                move(ready, rollback)
+                undo()
+            } catch (rollbackFailure: IOException) {
+                rollbackFailure.addSuppressed(switchFailure)
+                throw rollbackFailure
+            }
+            return false
+        }
         root.deleteRecursively()
-        File(cacheDir, "exports").deleteRecursively()
         return true
     }
+
+    /** Set when the last restart could not switch a checked restore in and kept the current data. */
+    fun takeSwitchFailure(filesDir: File): Boolean = File(filesDir, SWITCH_FAILED).let { it.exists() && it.delete() }
 }

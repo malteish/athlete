@@ -180,6 +180,24 @@ class BackupFormatTest {
     }
 
     @Test
+    fun stagingRequiresTheSameManifestMetadata() {
+        val bytes = backup(null)
+        val preview = read(bytes).manifest.copy(createdUtcMs = 10)
+        assertEquals(BackupException.Kind.CORRUPT, kind {
+            BackupArchiveReader.read(ByteArrayInputStream(bytes), null, expected = preview)
+        })
+    }
+
+    @Test
+    fun rowLimitAppliesAcrossReadBuffers() {
+        val largeRow = ByteArray(100_000) { 'x'.code.toByte() }
+        val bytes = zipOf("db/a.jsonl" to largeRow)
+        assertEquals(BackupException.Kind.LIMIT_EXCEEDED, kind {
+            BackupArchiveReader.read(ByteArrayInputStream(bytes), null, limits = ArchiveLimits(maxRowBytes = 90_000))
+        })
+    }
+
+    @Test
     fun encryptionOfEmptyAndChunkMultiples() {
         for (size in listOf(0, 1, BackupEncryption.CHUNK_SIZE, 2 * BackupEncryption.CHUNK_SIZE, 2 * BackupEncryption.CHUNK_SIZE + 5)) {
             val data = Random(size).nextBytes(size)
@@ -192,6 +210,31 @@ class BackupFormatTest {
                 val cut = out.toByteArray().copyOf(out.size() - (size % BackupEncryption.CHUNK_SIZE).let { if (it == 0) BackupEncryption.CHUNK_SIZE else it } - 16)
                 assertFailsWith<BackupException> { BackupEncryption.decrypt(ByteArrayInputStream(cut), pass).readBytes() }
             }
+        }
+    }
+
+    @Test
+    fun decryptsPythonFixtureWithUtf8Passphrase() {
+        // Generated with Python hashlib, hmac and cryptography, salt bytes 0 through 15.
+        val fixture = ("415448454e43310a01000003e810000102030405060708090a0b0c0d0e0f00010000" +
+            "b01e39da8ca8a56dde2d7a88b7be3afbcf1682fffc91f6140f845fcd028e444bfd45c0b35e48e7ea6c914768e1a7da8e683de1aef9c8e6").hexToByteArray()
+        val plain = BackupEncryption.decrypt(ByteArrayInputStream(fixture), "Athlete 🏃 é".toCharArray()).use { it.readBytes() }
+        assertContentEquals("short encrypted fixture".encodeToByteArray(), plain)
+    }
+
+    @Test
+    fun chunksAuthenticateTheirPositionAndBackup() {
+        val first = backup(pass)
+        val other = backup(pass)
+        val headerSize = 34 + BackupEncryption.SALT_SIZE
+        val sealedSize = BackupEncryption.CHUNK_SIZE + 16
+        val reordered = first.copyOf().apply {
+            first.copyInto(this, headerSize, headerSize + sealedSize, headerSize + 2 * sealedSize)
+            first.copyInto(this, headerSize + sealedSize, headerSize, headerSize + sealedSize)
+        }
+        val swapped = first.copyOf().apply { other.copyInto(this, headerSize, headerSize, headerSize + sealedSize) }
+        for (invalid in listOf(reordered, swapped)) {
+            assertEquals(BackupException.Kind.CORRUPT, kind { read(invalid, pass) })
         }
     }
 

@@ -230,6 +230,25 @@ class RrCorrectionTest {
     }
 
     @Test
+    fun contactLossWithoutRrStillEndsTheStretch() {
+        val stream = Stream(0).beats(List(35) { 1000.0 }).silence(1_000).beats(List(35) { 1000.0 }).input()
+        val lost = RrNotification(36_000, intArrayOf(), contact = false)
+        val r = analyseMorning(stream.notifications + lost, 0, 75_000, completed = true)
+        assertEquals(listOf(35, 35), r.correction.segments.map { it.beats.size })
+        assertEquals(MorningValidity.TOO_SHORT, r.validity)
+        assertFalse(r.restingHrValid)
+    }
+
+    @Test
+    fun zeroAndPairsThatStillFallBelowTheFloorAreRemoved() {
+        val around = List(25) { 312.5 }
+        val input = Stream().beats(around).beats(0.0, 125.0, 156.25).beats(around).input()
+        val correction = correctRr(input)
+        assertEquals(3, correction.count(RawStatus.REMOVED_IMPOSSIBLE))
+        assertEquals(listOf(25, 25), correction.segments.map { it.beats.size })
+    }
+
+    @Test
     fun nothingReceived() {
         val r = analyseHrv(RrInput(emptyList()))
         assertEquals(HrvValidity.NO_RR, r.validity)

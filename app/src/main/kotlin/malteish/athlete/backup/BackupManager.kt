@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
 import malteish.athlete.BuildConfig
 import malteish.athlete.data.AppDatabase
 import malteish.athlete.data.SessionDao
+import malteish.athlete.data.StrengthDao
 import malteish.athlete.recording.RawStreamCodec
 import malteish.athlete.recording.MorningGate
 import malteish.athlete.recording.RecordingEngine
@@ -113,6 +114,7 @@ class BackupManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val database: AppDatabase,
     private val dao: SessionDao,
+    private val strengthDao: StrengthDao,
     private val engine: RecordingEngine,
     private val morning: MorningGate,
 ) {
@@ -391,21 +393,30 @@ class BackupManager @Inject constructor(
      */
     suspend fun stage(preview: RestorePreview, passphrase: CharArray?) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (engine.live.value.sessionId != null || morning.running) throw IllegalStateException("recording")
-            val root = File(context.filesDir, RESTORE_DIR)
-            val staged = File(root, STAGED).apply { deleteRecursively(); mkdirs() }
+            val staged = RestoreSwitch.reserveStaging(context.filesDir) {
+                engine.live.value.sessionId != null || morning.running || strengthDao.activeWorkout() != null
+            }
             try {
                 if (staged.usableSpace < preview.neededBytes) throw IOException("ENOSPC: not enough space for restore")
                 val archive = File(staged, "archive")
-                context.contentResolver.openInputStream(preview.uri)?.use {
+                val summary = context.contentResolver.openInputStream(preview.uri)?.use {
                     BackupArchiveReader.read(it, passphrase, extractTo = archive, expected = preview.manifest)
                 } ?: throw FileNotFoundException("cannot open")
+                if (summary.encrypted != preview.encrypted) {
+                    throw BackupException(BackupException.Kind.CORRUPT, "encryption changed between checks")
+                }
+                val info = summary.manifest.database
+                val schema = context.assets.open("malteish.athlete.data.AppDatabase/${info.schemaVersion}.json")
+                    .bufferedReader().use { it.readText() }
                 val dbFile = File(staged, AppDatabase.FILE_NAME)
                 BundledSQLiteDriver().open(dbFile.path).use { conn ->
-                    DatabaseDump.load(conn, preview.manifest.database, archive)
+                    DatabaseDump.load(conn, info, archive, schema)
                     DatabaseDump.referenceProblem(conn)?.let { throw BackupException(BackupException.Kind.CORRUPT, it) }
+                    val rawPaths = summary.manifest.files.mapTo(HashSet()) { it.path }
                     for (ref in DatabaseDump.rawFileReferences(conn)) {
-                        if (!File(archive, ref).isFile) throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $ref")
+                        if (!ref.startsWith("raw/") || ref !in rawPaths) {
+                            throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $ref")
+                        }
                     }
                 }
                 File(archive, "db").deleteRecursively()
@@ -433,6 +444,9 @@ class BackupManager @Inject constructor(
 
     /** Whether a checked restore waits for the restart, e.g. after the screen that staged it was recreated. */
     fun restoreReady(): Boolean = File(File(File(context.filesDir, RESTORE_DIR), STAGED), READY).exists()
+
+    /** True once after a restart that could not switch a checked restore in and kept the current data. */
+    fun takeSwitchFailure(): Boolean = RestoreSwitch.takeSwitchFailure(context.filesDir)
 
     /** Restarts the app so the staged data are switched in before the database opens. */
     fun restartApp() {

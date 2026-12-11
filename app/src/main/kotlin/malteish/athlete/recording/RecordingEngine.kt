@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
@@ -104,7 +103,6 @@ class RecordingEngine @Inject constructor(
 
     private var active: Active? = null
     private var recovery: Deferred<Unit>? = null
-    private val sessionStart = Mutex()
 
     private sealed interface Item {
         val seq: Long
@@ -179,7 +177,7 @@ class RecordingEngine @Inject constructor(
 
     // Both entry points suspend while persisting. Serialize them until the session is active in memory.
     private suspend fun <T> withSessionStart(block: suspend () -> T): T = withContext(dispatcher) {
-        sessionStart.withLock { block() }
+        RestoreSwitch.recordingStart.withLock { block() }
     }
 
     /** Starts a new session. Called by [RecordingService] after it is in the foreground. */

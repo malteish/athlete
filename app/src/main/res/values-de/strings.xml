@@ -578,7 +578,10 @@
     <string name="restore_error_limits">Die Datei überschreitet die Grenzen für Größe oder Anzahl der Einträge.</string>
     <string name="restore_error_space">Zu wenig freier Speicher auf diesem Telefon.</string>
     <string name="restore_error_access">Die Datei lässt sich nicht öffnen.</string>
-    <string name="restore_error_recording">Während einer Aufzeichnung oder Morgenmessung nicht möglich.</string>
+    <string name="restore_error_recording">Während einer Aufzeichnung, einer Morgenmessung oder eines offenen Krafttrainings nicht möglich. Bitte zuerst beenden.</string>
+    <string name="restore_error_switch">Die geprüfte Sicherung ließ sich beim Neustart nicht übernehmen, deshalb wurde die Wiederherstellung rückgängig gemacht. Du kannst sie erneut starten.</string>
+    <string name="restore_recovery_blocked">Athlete konnte deine Daten noch nicht vollständig wiederherstellen. Die Dateien sind weiterhin auf diesem Gerät. Du kannst es erneut versuchen.</string>
+    <string name="restore_recovery_retry">Erneut versuchen</string>
     <string name="restore_error_read">Das Lesen der Datei ist fehlgeschlagen.</string>
     <string name="restore_error_other">Ein unerwarteter Fehler ist aufgetreten.</string>
     <string name="profile_data_open">Sicherung, Wiederherstellung</string>

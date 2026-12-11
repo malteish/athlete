@@ -1,7 +1,10 @@
 package malteish.athlete
 
 import android.app.Application
+import android.util.Log
+import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
+import java.io.IOException
 import javax.inject.Inject
 import malteish.athlete.backup.BackupManager
 import malteish.athlete.backup.RestoreSwitch
@@ -10,20 +13,44 @@ import malteish.athlete.recording.RecordingEngine
 
 @HiltAndroidApp
 class AthleteApp : Application() {
-    @Inject lateinit var engine: RecordingEngine
+    @Inject lateinit var engine: Lazy<RecordingEngine>
 
-    @Inject lateinit var backups: BackupManager
+    @Inject lateinit var backups: Lazy<BackupManager>
 
     /** Created with the process: its recovery marks a morning measurement left by a dead process as interrupted. */
-    @Inject lateinit var morning: MorningEngine
+    @Inject lateinit var morning: Lazy<MorningEngine>
+
+    internal var restoreBlocked = false
+        private set
 
     override fun onCreate() {
         // A checked restore waits for the next start; switch it in before injection can open the database.
-        RestoreSwitch.applyPending(this)
+        restoreBlocked = !tryRestore()
         super.onCreate()
+        if (!restoreBlocked) startWithData()
+    }
+
+    internal fun retryRestore(): Boolean {
+        if (restoreBlocked && tryRestore()) {
+            restoreBlocked = false
+            startWithData()
+        }
+        return !restoreBlocked
+    }
+
+    private fun tryRestore(): Boolean = try {
+        RestoreSwitch.applyPending(this)
+        true
+    } catch (e: IOException) {
+        Log.e("AthleteApp", "Restore recovery is blocked", e)
+        false
+    }
+
+    private fun startWithData() {
         // A new process owns no session yet; anything still marked as recording was left by a dead process.
-        engine.startRecovery()
+        engine.get().startRecovery()
+        morning.get()
         // The daily backup job is not kept across reboots; schedule it again on every start.
-        backups.schedule()
+        backups.get().schedule()
     }
 }

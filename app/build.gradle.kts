@@ -73,6 +73,8 @@ android {
         buildConfig = true
     }
 
+    sourceSets.getByName("main").assets.directories.add("schemas")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21

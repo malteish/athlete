@@ -21,9 +21,13 @@ data class HrvParams(
     val windowMs: Long = 60_000,
     val windowStepMs: Long = 10_000,
 ) {
+    init {
+        require(windowMs > 0 && windowStepMs > 0)
+    }
+
     companion object {
         /** Bump whenever a default above or a formula in this file changes. */
-        const val VERSION = 1
+        const val VERSION = 2
     }
 }
 
@@ -111,28 +115,36 @@ fun rollingRmssd(segments: List<Segment>, params: HrvParams = HrvParams()): List
     val result = mutableListOf<RmssdWindow>()
     for (s in segments) {
         val beats = s.beats
-        val n = beats.size
-        // prefixSq[k] = Σ squared differences of pairs (j−1, j) for j in 1..k; prefixC[k] = corrected beats in 0..k−1.
-        val prefixSq = DoubleArray(n)
-        for (j in 1 until n) {
-            val d = beats[j].nnMs - beats[j - 1].nnMs
-            prefixSq[j] = prefixSq[j - 1] + d * d
-        }
-        val prefixC = IntArray(n + 1)
-        for (j in 0 until n) prefixC[j + 1] = prefixC[j] + if (beats[j].corrected) 1 else 0
+        // Packet receipt jitter can invert times across packets. Use time order for membership and keep
+        // recording order for differences so a window never joins beats across a beat outside the window.
+        val byTime = beats.indices.sortedBy { beats[it].timeMs }
         var start = s.startMs
         var a = 0
         var b = 0 // window holds beats a until b (exclusive)
         while (start + params.windowMs <= s.endMs + 1) {
             val end = start + params.windowMs
-            while (a < n && beats[a].timeMs < start) a++
+            while (a < byTime.size && beats[byTime[a]].timeMs < start) a++
             if (b < a) b = a
-            while (b < n && beats[b].timeMs < end) b++
+            while (b < byTime.size && beats[byTime[b]].timeMs < end) b++
             val count = b - a
-            val corrected = prefixC[b] - prefixC[a]
-            val pairs = count - 1
+            var corrected = 0
+            var pairs = 0
+            var sumSq = 0.0
+            for (position in a until b) {
+                val index = byTime[position]
+                val beat = beats[index]
+                if (beat.corrected) corrected++
+                if (index > 0) {
+                    val previous = beats[index - 1]
+                    if (previous.timeMs in start..<end) {
+                        val difference = beat.nnMs - previous.nnMs
+                        sumSq += difference * difference
+                        pairs++
+                    }
+                }
+            }
             val rmssd = if (pairs >= 1 && 100.0 * corrected / count <= params.maxArtifactPercent) {
-                sqrt((prefixSq[b - 1] - prefixSq[a]) / pairs)
+                sqrt(sumSq / pairs)
             } else {
                 null
             }

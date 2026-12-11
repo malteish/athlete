@@ -15,6 +15,7 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -24,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import malteish.athlete.AthleteApp
 import malteish.athlete.MainActivity
 import malteish.athlete.R
 import malteish.athlete.sensor.HeartRateSensor
@@ -35,9 +37,11 @@ import malteish.athlete.sensor.HeartRateSensor
  */
 @AndroidEntryPoint
 class MorningService : Service() {
-    @Inject lateinit var engine: MorningEngine
+    @Inject lateinit var morningEngine: Lazy<MorningEngine>
 
-    @Inject lateinit var sensor: HeartRateSensor
+    @Inject lateinit var sensor: Lazy<HeartRateSensor>
+
+    private val engine get() = morningEngine.get()
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e("MorningService", "service", e) },
@@ -48,6 +52,10 @@ class MorningService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if ((application as AthleteApp).restoreBlocked) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_START -> if (!running) {
                 if (enterForeground()) {
@@ -88,7 +96,7 @@ class MorningService : Service() {
             NotificationChannel(CHANNEL, getString(R.string.morning_channel), NotificationManager.IMPORTANCE_LOW),
         )
         var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-        if (sensor.status.value.device != null && granted(Manifest.permission.BLUETOOTH_CONNECT)) {
+        if (sensor.get().status.value.device != null && granted(Manifest.permission.BLUETOOTH_CONNECT)) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         }
         return try {

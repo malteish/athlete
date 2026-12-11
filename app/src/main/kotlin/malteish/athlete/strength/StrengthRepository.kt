@@ -1,5 +1,7 @@
 package malteish.athlete.strength
 
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -12,7 +14,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.PlanLinkEntity
 import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
@@ -33,6 +37,7 @@ import malteish.athlete.recording.Uuid7
  */
 @Singleton
 class StrengthRepository @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val dao: StrengthDao,
     private val settings: SettingDao,
 ) {
@@ -76,16 +81,19 @@ class StrengthRepository @Inject constructor(
 
     // ------------------------------------------------------------ workouts
 
-    /** Starts a workout, optionally from [template]; returns the active workout instead if there already is one. */
-    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault()): String {
-        val start = now()
-        val w = Workout(
-            id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
-            localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
-            entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
-        )
-        return dao.startWorkout(StrengthData(workouts = listOf(w)).toRows())
-    }
+    /** Returns the existing or new active workout, or null if a restore has been staged. */
+    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault()): String? =
+        RestoreSwitch.recordingStart.withLock {
+            dao.activeWorkout()?.let { return@withLock it.id }
+            if (RestoreSwitch.pending(context.filesDir)) return@withLock null
+            val start = now()
+            val w = Workout(
+                id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
+                localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
+                entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
+            )
+            dao.startWorkout(StrengthData(workouts = listOf(w)).toRows())
+        }
 
     /**
      * Starts a workout from a planned session and writes its plan link ([link] builds it for the new id) in the same

@@ -58,7 +58,8 @@ The archive has no comment, so its last 22 bytes are the ZIP end-of-central-dire
 
 - `schemaVersion` is SQLite's `user_version`, i.e. the Room schema version (`app/schemas/`).
 - `tables` holds every table of the database, including Room's `room_master_table`, with the statements SQLite
-  stored for it. Restoring needs no knowledge of the entities.
+  stored for it. Those statements describe the export. In-app restore uses the Room schema and identity for that
+  version bundled with Athlete.
 - `files` lists every entry except the manifest itself, with its unpacked size and SHA-256 (lowercase hex).
 - Readers ignore unknown keys. A different `format`, a `formatVersion` other than 1 or an unknown codec is refused.
 
@@ -107,21 +108,64 @@ otherwise, and with the header (all bytes before the first chunk) as additional 
 is unique per file (random salt), nonces never repeat. A file cut at a chunk boundary lacks a chunk marked as last
 and is rejected as incomplete; reordered or altered chunks fail authentication.
 
-To decrypt by hand, e.g. in Python with `cryptography`:
+To decrypt by hand, save the following as `decrypt.py` and run `python3 decrypt.py input.zip.enc output.zip`.
+It uses Python's `cryptography` package and prompts for the passphrase.
 
 ```python
-import hashlib, hmac, struct
+import getpass
+import hashlib
+import hmac
+from pathlib import Path
+import struct
+import sys
+from tempfile import TemporaryDirectory
+
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-data = open("athlete-backup-….zip.enc", "rb").read()
-it, = struct.unpack(">I", data[9:13]); sl = data[13]; salt = data[14:14+sl]
-chunk, = struct.unpack(">I", data[14+sl:18+sl]); head = data[:34+sl]
-k = hashlib.pbkdf2_hmac("sha256", b"passphrase", salt, it, 64)
-assert hmac.new(k[32:], b"athlete-enc/1 key check", "sha256").digest()[:16] == data[18+sl:34+sl]
-body, out, i = data[34+sl:], b"", 0
-while body:
-    part, body = body[:chunk+16], body[chunk+16:]
-    out += AESGCM(k[:32]).decrypt(i.to_bytes(11, "big") + bytes([0 if body else 1]), part, head); i += 1
-open("backup.zip", "wb").write(out)
+
+
+def read_exact(source, size):
+    value = source.read(size)
+    if len(value) != size:
+        raise ValueError("incomplete encryption header")
+    return value
+
+
+source_path, output_path = map(Path, sys.argv[1:])
+with source_path.open("rb") as source:
+    prefix = read_exact(source, 14)
+    magic, kdf, iterations, salt_size = struct.unpack(">8sBIB", prefix)
+    if magic != b"ATHENC1\n" or kdf != 1:
+        raise ValueError("unsupported encryption format")
+    if not 1 <= iterations <= 10_000_000 or not 8 <= salt_size <= 64:
+        raise ValueError("invalid key derivation parameters")
+    salt = read_exact(source, salt_size)
+    chunk_bytes = read_exact(source, 4)
+    chunk_size, = struct.unpack(">I", chunk_bytes)
+    if not 1024 <= chunk_size <= 16 << 20:
+        raise ValueError("invalid chunk size")
+    check = read_exact(source, 16)
+    header = prefix + salt + chunk_bytes + check
+    passphrase = getpass.getpass().encode("utf-8")
+    keys = hashlib.pbkdf2_hmac("sha256", passphrase, salt, iterations, 64)
+    expected = hmac.digest(keys[32:], b"athlete-enc/1 key check", "sha256")[:16]
+    if not hmac.compare_digest(check, expected):
+        raise ValueError("wrong passphrase or damaged header")
+    aes = AESGCM(keys[:32])
+    with TemporaryDirectory(dir=output_path.absolute().parent) as directory:
+        temporary = Path(directory) / "backup.zip"
+        with temporary.open("wb") as output:
+            counter = 0
+            while True:
+                sealed = source.read(chunk_size + 16)
+                if len(sealed) < 16:
+                    raise ValueError("missing or incomplete final chunk")
+                final = not source.peek(1)
+                nonce = counter.to_bytes(11, "big") + bytes([final])
+                output.write(aes.decrypt(nonce, sealed, header))
+                if final:
+                    break
+                counter += 1
+        temporary.replace(output_path)
 ```
 
 ## Writing (spec 4, Sicherung)
@@ -139,7 +183,8 @@ open("backup.zip", "wb").write(out)
 ## Reading and restoring (spec 4, Wiederherstellung)
 
 Checks while reading: entry names against the patterns above; at most 100 000 entries; at most 32 GiB unpacked in
-total, counted while unpacking (sizes in ZIP headers are not trusted); manifest at most 16 MiB; no duplicate
+total, counted while unpacking (sizes in ZIP headers are not trusted); manifest and each JSONL row at most 16 MiB;
+no duplicate
 entries; every entry's size and SHA-256 equal the manifest; the manifest lists exactly the entries present; the
 ZIP ends with its end record.
 
@@ -147,15 +192,20 @@ ZIP ends with its end record.
    number of sessions, space needed (unpacked size plus the size of the rows, plus 20 MB) and free space, and
    whether existing data will be replaced. A schema version newer than the app's is refused here.
 2. **Staging pass** after confirmation: the file is read again and unpacked into `files/restore/staged/`; each
-   entry is stopped as soon as it exceeds its size from the preview pass. The tables are created from `createSql`,
-   filled in one transaction, row counts compared, `user_version` set. References are checked: every row with a
+   entry is stopped as soon as it exceeds its size from the preview pass. The manifest and the encryption mode
+   must match the preview. Staging waits for any recording being started and refuses an active session,
+   morning measurement or strength workout. Reserving the staging directory blocks new recordings until
+   the restore is switched in or staging fails. The bundled versioned Room schema supplies the tables, indices and Room identity.
+   Application table rows are loaded in one transaction, row counts compared, and `user_version` set. References are checked: every row with a
    `session_id` points to a session, every strength entry, set and correction to its workout (`workout_id`), every
-   strength set to its entry and every template line to its template, and every `raw_stream.file_name` exists. Then Room opens the staged database,
+   strength set to its entry and every template line to its template, and every `raw_stream.file_name` names a
+   verified raw archive entry. Then Room opens the staged database,
    which runs the migrations of an older schema and validates the result.
 3. A `READY` marker is written and the app restarts. At the next process start, before anything opens the
    database, the current database and raw files are moved aside, the staged ones moved in, then the old ones
    deleted. Each step is a rename and is skipped when done, so a process death in between is completed at the
-   following start. Without `READY`, leftovers of an aborted staging are deleted and nothing else changes.
+   following start. A failed rename preserves `READY` and stops startup before Room opens; the next start
+   retries the remaining moves. Without `READY`, leftovers of an aborted staging are cleaned up.
 
 A wrong passphrase, a cut-off or damaged file, too little space or an unknown version stop before step 3; the
 current data are not touched. Restoring replaces everything; merging two data sets is not supported (spec 4,
