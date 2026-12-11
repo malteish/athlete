@@ -2,12 +2,26 @@
 
 Method sheet in the sense of spec 3.9 for the HRV figures of a session (spec 3.8, 3.10) and the
 morning measurement (spec 3.11, [its own sheet](morning-measurement.md)). Reference implementation: `core/hrv` (`RrCorrection.kt`, `Hrv.kt`); the
-worked example below is the unit test `RrCorrectionTest.workedExampleWithMissedBeatAndGap`.
+worked examples below are the unit tests `RrCorrectionTest.workedExampleWithMissedBeatAndGap`,
+`RrCorrectionTest.belowFloorValueThatCompletesItsNeighbourIsAnExtraBeat` and
+`MorningTest.aNoisyRecordingCannotHideItsArtefactsInShortStretches`.
 
 | Part | Version | Constant |
 |---|---|---|
-| RR correction | 1 | `RrCorrectionParams.VERSION` |
+| RR correction | 2 | `RrCorrectionParams.VERSION` |
 | HRV figures and rolling RMSSD | 1 | `HrvParams.VERSION` |
+
+**Changes in RR correction version 2** (decided 2026-12-11):
+
+1. Intervals in segments too short to analyse (`SHORT_SEGMENT`) count in the artefact share, in the numerator
+   and the denominator, like removed impossible values already did. A noisy recording that falls apart into
+   short pieces can no longer hide its artefacts by leaving them out.
+2. An interval below `minRrMs` that, merged with its previous or next interval, lies within `relativeThreshold`
+   of the local median is an extra beat (`EXTRA_MERGED`) instead of being removed with a segment break.
+3. Display only: a share above 0 but below 0.1 % is shown as "< 0.1 %" instead of "0.0 %".
+
+Version 1 is not kept: figures are computed from the stored raw intervals, and stored morning results are
+recomputed when a version changes.
 
 Changing a default parameter or a rule below requires bumping the version and updating this sheet. The app
 shows both versions under the HRV figures. HRV figures are computed when a session is viewed and are not
@@ -36,10 +50,18 @@ ends at:
 | Notification outside the active spans (paused, interrupted) | not analysed (`INACTIVE`) |
 | Notification with contact = no | not analysed (`NO_CONTACT`) |
 | Receipt gap: time since the last notification with RR, minus the RR intervals of this one, exceeds `gapToleranceMs` | none lost; a new segment starts |
-| Interval below `minRrMs` or above `maxRrMs` | removed (`REMOVED_IMPOSSIBLE`), counts as a correction |
+| Interval above `maxRrMs` | removed (`REMOVED_IMPOSSIBLE`), counts as a correction |
+| Interval below `minRrMs` that fits no neighbour (see below) | removed (`REMOVED_IMPOSSIBLE`), counts as a correction |
+
+**Below the floor (version 2).** An interval below `minRrMs` is first compared with its neighbours: `med` is the
+median of up to `medianHalfWindow` intervals on each side that are not themselves below the floor. If
+\|RR[i] + RR[i−1] − med\| ≤ tol or \|RR[i] + RR[i+1] − med\| ≤ tol (tol as in step 2), the two are merged as an
+extra beat (`EXTRA_MERGED`, both count as changed) and the segment goes on; if both neighbours fit, the closer
+sum wins, the next interval on a tie. Otherwise the interval is removed and ends the segment, as in version 1.
 
 A segment with fewer than `minSegmentBeats` intervals is too short to judge and is excluded (`SHORT_SEGMENT`):
-it counts neither as analysed nor as corrected, and its time is reported as excluded.
+its intervals are not analysed, but they count as artefacts in the share (version 2), and its time is reported as
+excluded.
 
 ## Step 2: artefact detection and correction
 
@@ -84,8 +106,10 @@ On the corrected series (NN) of all analysed segments:
   differences. As in Kubios, corrected intervals take part.
 - **ln RMSSD** = ln(RMSSD in ms).
 - **SDNN** = sample standard deviation (n − 1) of all NN of all segments.
-- **Artefact share** = (changed + removed received intervals) / (received intervals in analysed segments +
-  removed ones) × 100. A merged extra beat counts as two changed intervals, a split missed beat as one.
+- **Artefact share** = (changed + removed + not judgeable received intervals) / (received intervals in analysed
+  segments + removed ones + those in too short segments) × 100. A merged extra beat counts as two changed
+  intervals, a split missed beat as one. Intervals during pauses or without skin contact are in neither count.
+  Shown with one decimal; a share above 0 but below 0.1 % reads "< 0.1 %".
 - **Usable time** = Σ NN over analysed segments; **longest uninterrupted stretch** = the largest segment's Σ NN.
 
 Coverage and validity rule (`HrvParams`, version 1):
@@ -94,6 +118,9 @@ Coverage and validity rule (`HrvParams`, version 1):
 |---|---|---|
 | Artefact share more than `maxArtifactPercent` (exactly 5 % is still valid) | 5 % | product convention (spec 3.11, 13), not a study result |
 | Usable time below `minValidMs` | 60 s | shortest window with good agreement to 5 min at rest (Esco & Flatt 2014) |
+
+Without any analysed segment (nothing received, or only stretches too short to judge) the reason shown is "no
+stretch long enough" rather than "too many artefacts".
 
 An invalid session shows "not valid" with the reason instead of RMSSD, ln RMSSD and SDNN.
 
@@ -143,3 +170,26 @@ RMSSD = √(380 859.375 / 100) = 61.71 ms;  ln RMSSD = 4.1225
 
 **Time.** Segment A Σ NN = 63 937.5 ms, segment B = 41 250 ms; usable 105.2 s ≥ 60 s; longest stretch 63.9 s.
 The 10 s dropout is neither usable time nor bridged.
+
+## Worked example (version 2: a value below the floor)
+
+30 intervals of 1000 ms, then 250 ms and 750 ms (raw 256 and 768), then 30 more of 1000 ms.
+
+**Below the floor.** 250 ms < 300 ms. Its plausible neighbours (five on each side, the 750 ms included) have the
+median 1000 ms; tol = 200 ms. With the previous interval: 1000 + 250 = 1250 ms, 250 ms off: does not fit. With
+the next: 250 + 750 = 1000 ms, 0 ms off: fits. The two are merged into one interval of 1000 ms (an extra beat),
+and the segment goes on. Version 1 removed the 250 ms value and split the series into 30 + 31 intervals, and the
+750 ms interval was then replaced by the median.
+
+**Result.** One segment of 61 corrected intervals, all 1000 ms. 62 received intervals, 2 changed:
+2 / 62 = 3.23 %.
+
+## Worked example (version 2: short stretches count as artefacts)
+
+A morning window of 70 s of clean 1000 ms beats, then ten pieces of 10 beats each, every piece after a 3 s
+dropout (each dropout ends a segment).
+
+- Analysed: one segment of 70 intervals, no corrections.
+- Too short to judge: 10 × 10 = 100 intervals.
+- Share = (0 + 100) / (70 + 100) = **58.8 %** → not valid. Version 1 left the pieces out and reported 0 % (valid),
+  although more than half of the recording was unusable.

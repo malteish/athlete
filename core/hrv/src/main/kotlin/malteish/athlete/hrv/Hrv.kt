@@ -30,7 +30,7 @@ data class HrvParams(
 enum class HrvValidity {
     VALID,
 
-    /** No RR intervals at all. */
+    /** No RR intervals at all, or none in a stretch long enough to judge (and no impossible values). */
     NO_RR,
 
     /** Less corrected series than [HrvParams.minValidMs]. */
@@ -85,7 +85,8 @@ fun analyseHrv(correction: RrCorrection, params: HrvParams = HrvParams()): HrvRe
     val sdnn = if (all.size < 2 || mean == null) null else sqrt(all.sumOf { (it - mean) * (it - mean) } / (all.size - 1))
     val artifacts = correction.artifactPercent
     val validity = when {
-        correction.raw.isEmpty() || artifacts == null -> HrvValidity.NO_RR
+        // Nothing received, or nothing in a stretch long enough to judge.
+        correction.raw.isEmpty() || artifacts == null || correction.analysedRawCount == 0 -> HrvValidity.NO_RR
         artifacts > params.maxArtifactPercent -> HrvValidity.TOO_MANY_ARTIFACTS
         correction.validMs < params.minValidMs || diffs == 0 -> HrvValidity.TOO_SHORT
         else -> HrvValidity.VALID

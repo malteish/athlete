@@ -15,6 +15,9 @@ import kotlin.math.roundToLong
  *    notification without contact, a receipt gap the RR intervals do not account for (more than
  *    [RrCorrectionParams.gapToleranceMs]) and an impossible value (outside [RrCorrectionParams.minRrMs]..
  *    [RrCorrectionParams.maxRrMs], which is removed) end a segment. Differences are never taken across segments.
+ *    Exception (version 2): a value below [RrCorrectionParams.minRrMs] that, added to its previous or next
+ *    interval, lies within [RrCorrectionParams.relativeThreshold] of the median of the plausible intervals around
+ *    it is an extra beat: the two are merged and the segment goes on.
  * 3. Within a segment, each interval is compared with the median of up to [RrCorrectionParams.medianHalfWindow]
  *    intervals on each side (itself excluded). Within [RrCorrectionParams.relativeThreshold] of that median it is
  *    kept. Otherwise it is classified and corrected:
@@ -22,7 +25,8 @@ import kotlin.math.roundToLong
  *    - short, and together with the next interval close to the median: an extra beat; the two are merged;
  *    - otherwise (for example an ectopic beat and its compensatory pause): replaced by the local median.
  * 4. Segments with fewer than [RrCorrectionParams.minSegmentBeats] intervals are too short to judge and are
- *    excluded.
+ *    excluded; their intervals count as artefacts in [RrCorrection.artifactPercent] (version 2), so a noisy
+ *    recording cannot hide its artefacts by breaking into short pieces.
  */
 data class RrCorrectionParams(
     val minRrMs: Double = 300.0,
@@ -34,7 +38,7 @@ data class RrCorrectionParams(
 ) {
     companion object {
         /** Bump whenever a default above or the rules in [correctRr] change. */
-        const val VERSION = 1
+        const val VERSION = 2
     }
 }
 
@@ -61,7 +65,10 @@ enum class RawStatus {
     /** Long, about 2× or 3× the local median: split into equal parts (a beat was not detected). */
     MISSED_SPLIT,
 
-    /** Short, and together with the next one about the local median: merged (a beat too many was detected). */
+    /**
+     * Short, and together with a neighbour about the local median: merged (a beat too many was detected). Also an
+     * interval below the possible range that merges this way.
+     */
     EXTRA_MERGED,
 
     /** Too long for its neighbours without being a multiple: replaced by the local median. */
@@ -76,7 +83,7 @@ enum class RawStatus {
     /** Received without skin contact: not analysed. */
     NO_CONTACT,
 
-    /** In a segment too short to judge: not analysed. */
+    /** In a segment too short to judge: not analysed, but counted as an artefact. */
     SHORT_SEGMENT,
 
     /** Received while paused or interrupted: not analysed. */
@@ -110,6 +117,11 @@ class RrCorrection(
     val raw: List<RawBeat>,
     /** Analysed segments only (at least [RrCorrectionParams.minSegmentBeats] intervals each). */
     val segments: List<Segment>,
+    /**
+     * Intervals of a too-short stretch at the very end of the input, which a live view may still see growing
+     * (part of [shortSegmentRawCount]).
+     */
+    val trailingShortRawCount: Int = 0,
 ) {
     /** Received intervals that took part in the analysis: those in analysed segments plus removed impossible values. */
     val analysedRawCount: Int = raw.count { it.status == RawStatus.KEPT || it.status.isCorrection }
@@ -119,8 +131,20 @@ class RrCorrection(
     /** Received intervals that were changed or removed. */
     val correctedRawCount: Int = raw.count { it.status.isCorrection }
 
-    /** Changed or removed intervals as a percentage of the analysed ones; null without analysed intervals. */
-    val artifactPercent: Double? = if (analysedRawCount == 0) null else 100.0 * correctedRawCount / analysedRawCount
+    /** Received intervals in segments too short to judge. */
+    val shortSegmentRawCount: Int = raw.count { it.status == RawStatus.SHORT_SEGMENT }
+
+    /** Intervals the artefact share is taken of: the analysed ones plus those in segments too short to judge. */
+    val consideredRawCount: Int = analysedRawCount + shortSegmentRawCount
+
+    /** Changed, removed or not judgeable (too short a segment) intervals: the artefact share's numerator. */
+    val artifactRawCount: Int = correctedRawCount + shortSegmentRawCount
+
+    /**
+     * [artifactRawCount] as a percentage of [consideredRawCount]; null if nothing was considered. Without
+     * analysed intervals at all (only short segments) it is 100 %.
+     */
+    val artifactPercent: Double? = if (consideredRawCount == 0) null else 100.0 * artifactRawCount / consideredRawCount
 
     val validMs: Double get() = segments.sumOf { it.durationMs }
     val longestSegmentMs: Double get() = segments.maxOfOrNull { it.durationMs } ?: 0.0
@@ -141,13 +165,35 @@ fun correctRr(input: RrInput, params: RrCorrectionParams = RrCorrectionParams())
     var lastSpan: Int? = null
     var segmentCounter = 0
 
-    fun close() {
-        if (current.isEmpty()) return
-        if (current.size < params.minSegmentBeats) {
-            current.forEach { raw[it] = raw[it].copy(status = RawStatus.SHORT_SEGMENT, segment = -1) }
+    var lastShortRun = 0
+
+    fun closeRun(units: List<IntArray>) {
+        if (units.isEmpty()) return
+        lastShortRun = 0
+        if (units.sumOf { it.size } < params.minSegmentBeats) {
+            lastShortRun = units.sumOf { it.size }
+            units.forEach { u -> u.forEach { raw[it] = raw[it].copy(status = RawStatus.SHORT_SEGMENT, segment = -1) } }
         } else {
             val index = segmentCounter++
-            segments += classify(index, current, raw, params)
+            segments += classify(index, units, raw, params)
+        }
+    }
+
+    fun close() {
+        if (current.isNotEmpty()) {
+            // Values below the floor: merged with a neighbour if that fits (extra beat), otherwise removed, which
+            // ends the segment there.
+            var run = mutableListOf<IntArray>()
+            for (unit in mergeBelowFloor(current, raw, params)) {
+                if (unit.size == 1 && raw[unit[0]].rrMs < params.minRrMs) {
+                    closeRun(run)
+                    run = mutableListOf()
+                    raw[unit[0]] = raw[unit[0]].copy(status = RawStatus.REMOVED_IMPOSSIBLE, segment = -1)
+                } else {
+                    run += unit
+                }
+            }
+            closeRun(run)
         }
         current = mutableListOf()
         lastReceiptMs = null
@@ -178,10 +224,11 @@ fun correctRr(input: RrInput, params: RrCorrectionParams = RrCorrectionParams())
         if (spanIndex != lastSpan || (previous != null && n.utcMs - previous - ms.sum() > params.gapToleranceMs)) close()
         lastSpan = spanIndex
         for (j in ms.indices) {
-            if (ms[j] < params.minRrMs || ms[j] > params.maxRrMs) {
+            if (ms[j] > params.maxRrMs) {
                 close()
                 raw += RawBeat(times[j], ms[j], RawStatus.REMOVED_IMPOSSIBLE, -1)
             } else {
+                // Values below the floor stay in the candidate for now; close() merges or removes them.
                 current += raw.size
                 raw += RawBeat(times[j], ms[j], RawStatus.KEPT, -1)
             }
@@ -189,19 +236,100 @@ fun correctRr(input: RrInput, params: RrCorrectionParams = RrCorrectionParams())
         lastReceiptMs = n.utcMs
     }
     close()
-    return RrCorrection(params, raw, segments)
+    val trailing = if (raw.lastOrNull()?.status == RawStatus.SHORT_SEGMENT) lastShortRun else 0
+    return RrCorrection(params, raw, segments, trailing)
 }
 
-/** Classifies and corrects one candidate segment; updates the statuses in [raw]. */
-private fun classify(index: Int, members: List<Int>, raw: MutableList<RawBeat>, p: RrCorrectionParams): Segment {
+/**
+ * Groups the candidate [members] into units: single intervals, and pairs where an interval below
+ * [RrCorrectionParams.minRrMs] is merged with its previous or next interval because their sum lies within
+ * [RrCorrectionParams.relativeThreshold] of the median of up to [RrCorrectionParams.medianHalfWindow] plausible
+ * intervals on each side (the closer fit wins; the next one on a tie). A value below the floor that fits no
+ * neighbour stays a single unit and is removed by the caller.
+ */
+internal fun mergeBelowFloor(members: List<Int>, raw: List<RawBeat>, p: RrCorrectionParams): List<IntArray> {
     val rr = DoubleArray(members.size) { raw[members[it]].rrMs }
+    val low = BooleanArray(rr.size) { rr[it] < p.minRrMs }
+    if (low.none { it }) return members.map { intArrayOf(it) }
+    val units = mutableListOf<IntArray>()
+    var i = 0
+    while (i < rr.size) {
+        if (!low[i]) {
+            // A plausible interval followed by a low one may be claimed by it below; look ahead.
+            if (i + 1 < rr.size && low[i + 1] && pairFits(rr, low, i + 1, i, p) && !nextFitsBetter(rr, low, i + 1, p)) {
+                units += intArrayOf(members[i], members[i + 1])
+                i += 2
+            } else {
+                units += intArrayOf(members[i])
+                i++
+            }
+            continue
+        }
+        if (i + 1 < rr.size && !low[i + 1] && pairFits(rr, low, i, i + 1, p)) {
+            units += intArrayOf(members[i], members[i + 1])
+            i += 2
+        } else {
+            units += intArrayOf(members[i])
+            i++
+        }
+    }
+    return units
+}
+
+/** Whether the low value at [i] merged with [partner] is within the threshold of the plausible local median. */
+private fun pairFits(rr: DoubleArray, low: BooleanArray, i: Int, partner: Int, p: RrCorrectionParams): Boolean {
+    if (low[partner]) return false
+    val med = plausibleMedian(rr, low, i, p.medianHalfWindow) ?: return false
+    return abs(rr[i] + rr[partner] - med) <= p.relativeThreshold * med
+}
+
+/** For the low value at [i]: whether merging with the next interval fits at least as well as with the previous. */
+private fun nextFitsBetter(rr: DoubleArray, low: BooleanArray, i: Int, p: RrCorrectionParams): Boolean {
+    if (i + 1 >= rr.size || !pairFits(rr, low, i, i + 1, p)) return false
+    val med = plausibleMedian(rr, low, i, p.medianHalfWindow) ?: return false
+    return abs(rr[i] + rr[i + 1] - med) <= abs(rr[i] + rr[i - 1] - med)
+}
+
+/** Median of up to [half] values on each side of [i] that are not below the floor; null without any. */
+private fun plausibleMedian(rr: DoubleArray, low: BooleanArray, i: Int, half: Int): Double? {
+    val window = mutableListOf<Double>()
+    var j = i - 1
+    while (j >= 0 && window.size < half) {
+        if (!low[j]) window += rr[j]
+        j--
+    }
+    val before = window.size
+    j = i + 1
+    while (j < rr.size && window.size - before < half) {
+        if (!low[j]) window += rr[j]
+        j++
+    }
+    if (window.isEmpty()) return null
+    window.sort()
+    val mid = window.size / 2
+    return if (window.size % 2 == 1) window[mid] else (window[mid - 1] + window[mid]) / 2
+}
+
+/**
+ * Classifies and corrects one candidate segment of [units] (single intervals, or pairs already merged as an
+ * extra beat by [mergeBelowFloor]); updates the statuses in [raw].
+ */
+private fun classify(index: Int, units: List<IntArray>, raw: MutableList<RawBeat>, p: RrCorrectionParams): Segment {
+    val members = units.map { it.last() }
+    val rr = DoubleArray(units.size) { k -> units[k].sumOf { raw[it].rrMs } }
     val out = mutableListOf<NnBeat>()
     fun mark(i: Int, status: RawStatus) {
-        raw[members[i]] = raw[members[i]].copy(status = status, segment = index)
+        units[i].forEach { raw[it] = raw[it].copy(status = status, segment = index) }
     }
     var i = 0
     while (i < rr.size) {
         val time = raw[members[i]].timeMs
+        if (units[i].size == 2) {
+            mark(i, RawStatus.EXTRA_MERGED)
+            out += NnBeat(time, rr[i], RawStatus.EXTRA_MERGED)
+            i++
+            continue
+        }
         val med = localMedian(rr, i, p.medianHalfWindow)
         val tolerance = p.relativeThreshold * med
         if (abs(rr[i] - med) <= tolerance) {
@@ -222,7 +350,7 @@ private fun classify(index: Int, members: List<Int>, raw: MutableList<RawBeat>, 
             }
             i++
         } else {
-            if (i + 1 < rr.size && abs(rr[i] + rr[i + 1] - med) <= tolerance) {
+            if (i + 1 < rr.size && units[i + 1].size == 1 && abs(rr[i] + rr[i + 1] - med) <= tolerance) {
                 mark(i, RawStatus.EXTRA_MERGED)
                 mark(i + 1, RawStatus.EXTRA_MERGED)
                 out += NnBeat(raw[members[i + 1]].timeMs, rr[i] + rr[i + 1], RawStatus.EXTRA_MERGED)

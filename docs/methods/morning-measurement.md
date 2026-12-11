@@ -4,18 +4,23 @@ Method sheet in the sense of spec 3.9 for the morning measurement of spec 3.11: 
 measured under a documented protocol and followed over weeks and months. It builds on
 [RR correction and HRV](rr-correction-and-hrv.md), whose rules apply unchanged. Reference implementation:
 `core/hrv` (`Morning.kt`, `Baseline.kt`); the worked examples below are the unit tests
-`MorningTest.workedExample_byHand` and `BaselineTest.workedExample_byHand`. Background and sources: research
+`MorningTest.workedExample_byHand`, `MorningTest.moreThanFivePercentCorrectedIsNotValid` and
+`BaselineTest.workedExample_byHand`. Background and sources: research
 report [02](../research/02-hrv-sleep-recovery.md), sections 1, 3.3, 4 and 5.
 
 | Part | Version | Constant |
 |---|---|---|
-| RR correction | 1 | `RrCorrectionParams.VERSION` |
+| RR correction | 2 | `RrCorrectionParams.VERSION` |
 | HRV figures | 1 | `HrvParams.VERSION` |
-| Morning measurement (window, validity, resting HR) | 1 | `MorningParams.VERSION` |
+| Morning measurement (window, validity, resting HR) | 2 | `MorningParams.VERSION` |
 | Baseline | 1 | `BaselineParams.VERSION` |
 
 Changing a default or a rule below requires bumping the version and updating this sheet. The result screen shows
 all four versions.
+
+**Version 2** (decided 2026-12-11): the resting heart rate has its own, looser validity rule (see Validity), and
+the RR correction is at version 2 (short stretches count as artefacts; a value below the floor can be an extra
+beat). Stored results are recomputed from the raw notifications at the next app start.
 
 ## Protocol
 
@@ -43,7 +48,8 @@ The note is not part of the protocol, so editing it changes nothing in the metho
 2. Settling: everything received is stored but not analysed. If more than 10 % of the intervals judged so far
    need correcting (`STRAP_CHECK_PERCENT`), the screen suggests checking the strap.
 3. Measurement window [start + settling, start + settling + window). The screen shows a countdown, the heart rate,
-   the corrections so far ("Korrigiert: n von m") and the RR intervals as received. With paced breathing it shows
+   the artefacts so far ("Bisher Artefakte: n von m") and the RR intervals as received. A stretch that is still
+   growing at the end and has not reached 20 intervals yet is not counted against the signal there. With paced breathing it shows
    "breathe in" / "breathe out" at the protocol's rate.
 4. At the end the app optionally vibrates and plays a tone, computes the result and opens it.
 
@@ -57,14 +63,18 @@ it is never valid, and it can be deleted.
 
 ## Storage
 
-All data are in the Room database, so the database backup covers them.
+All data are in the Room database (schema version 5, migration 4 → 5 adds only these tables), so the full backup
+covers them: it dumps every table of the database. Restoring a backup made before version 5 creates the tables
+empty through the migration. The restore check also requires every sample and result to belong to a stored
+measurement, and every measurement to a stored protocol. The screen options (vibration, tone, keep the screen on)
+are stored in the `setting` table and travel with the backup as well.
 
 | Table | Content |
 |---|---|
 | `morning_protocol` | one row per protocol version, never changed |
 | `morning_measurement` | protocol version, state (recording, complete, interrupted), start, window, end, time zone, local date, strap, note |
 | `morning_hr_sample` | every heart-rate notification as received: receipt time, bpm, RR in 1/1024 s, contact |
-| `morning_result` | derived figures with the three method versions they were computed with |
+| `morning_result` | derived figures with the three method versions they were computed with, the HRV validity and whether the resting heart rate is valid |
 
 The result is recomputed from the stored notifications at every app start for each measurement whose result is
 missing or was computed with another method version. The result screen always recomputes from the raw data.
@@ -78,22 +88,28 @@ notifications received during settling are kept as "not analysed" (`INACTIVE`). 
   divided by the time they cover. It is the mean heart rate over the window, as recommended in report 02, 5.1;
   the strap's own bpm values are not used.
 - **RMSSD**, **ln RMSSD**: as in the RR correction sheet, over the window only.
-- **Corrections**: count of each kind (split, merged, replaced long, replaced short, removed), the share of corrected
-  intervals, intervals without contact and in too short stretches.
+- **Corrections**: count of each kind (split, merged, replaced long, replaced short, removed), the artefact share
+  (changed, removed and in too short stretches, as in the RR correction sheet, version 2), intervals without
+  contact and in too short stretches.
 - **Usable time** (Σ corrected intervals) and **longest uninterrupted stretch**.
 - SDNN is stored for completeness but not shown, because it depends on the window length.
 
 ### Validity
 
-| Rule | Value | Status | Shown as |
-|---|---|---|---|
-| The measurement ran to the end of its window | – | – | "not valid: interrupted" |
-| RR intervals in the window | at least one | – | "not valid: no RR" |
-| Corrected intervals (`HrvParams.maxArtifactPercent`) | at most 5 % (5.0 % is still valid) | product convention (spec 3.11, 13), common practice (Kubios), not a study result | "not valid: too many corrections" |
-| Longest uninterrupted stretch (`MorningParams.minLongestStretchMs`) | at least 60 s | 60 s agrees well with 5 min at rest (Esco & Flatt 2014) | "not valid: too little uninterrupted data" |
+| Rule | Value | Applies to | Status | Shown as |
+|---|---|---|---|---|
+| The measurement ran to the end of its window | – | all figures | – | "not valid: interrupted" |
+| RR intervals in the window | at least one | all figures | – | "not valid: no RR" |
+| Longest uninterrupted stretch (`MorningParams.minLongestStretchMs`) | at least 60 s | all figures | 60 s agrees well with 5 min at rest (Esco & Flatt 2014) | "not valid: too little uninterrupted data" |
+| Artefact share (`HrvParams.maxArtifactPercent`) | at most 5 % (5.0 % is still valid) | RMSSD, ln RMSSD | product convention (spec 3.11, 13), common practice (Kubios), not a study result | "HRV not valid: too many artefacts" |
 
-A measurement that is not valid shows "not valid" with the reason instead of numbers, for resting heart rate as
-well: one rule for all figures of a measurement keeps the course simple and honest.
+So the **resting heart rate** is shown whenever the window ran to its end and has at least 60 s in one piece,
+even if the HRV figures are not valid because of more than 5 % artefacts (decision of 2026-12-11). Reason: a few
+corrected beats barely move the mean RR interval, but RMSSD, which is built from beat-to-beat differences, reacts
+strongly. Example: 120 beats of 1000 ms with 8 extra beats merged back (16 of 128 intervals changed, 12.5 %) still
+give a mean of exactly 1000 ms, 60 bpm. A figure that is not valid shows "not valid" with the reason instead of a
+number. The course of resting heart rate uses the same rule; the ln RMSSD and RMSSD courses and the baseline use
+only measurements with valid HRV figures.
 
 ## Baseline
 
@@ -110,7 +126,7 @@ view, and is released only when the conditions of spec 3.11 are documented; they
 | Robust spread | 1.4826 × median absolute deviation from the median. |
 | Restart after a protocol change | Only values of the protocol in effect that day count. |
 
-**Day value.** Only valid measurements count, one per local date: the first valid measurement of the day. Later
+**Day value.** Only measurements with valid HRV figures count, one per local date: the first valid measurement of the day. Later
 measurements of the same day are shown in the course and the table but do not enter the baseline.
 
 **Rule (version 1)** for day d, using only day values of the protocol in effect on d: the newest protocol of any
@@ -139,6 +155,8 @@ which condition is still missing. No baseline is computed for resting heart rate
 - Notifications are assigned to the window by their receipt time; a notification received right after the window
   starts can carry an interval that began up to its own length earlier.
 - The interrupted-process path, screen lock and strap reconnection during a measurement are not tested on a device.
+- A morning measurement and a training session never record at the same time (both need the strap); backup and
+  restore wait while a measurement runs.
 
 ## Worked example: one measurement
 
@@ -151,10 +169,11 @@ Start at 0 s, protocol default (60 s settling, 120 s window, so the window is [6
 
 **Correction.** Neighbours of the 2125 ms interval: five of 1000 ms and five of 1125 ms, median 1062.5 ms.
 k = round(2125 / 1062.5) = 2, and 2125 / 2 = 1062.5 ms lies within 20 % of the median: a missed beat, split into
-1062.5 + 1062.5 ms. 111 intervals received in the window, 1 corrected: 0.90 % ≤ 5 %.
+1062.5 + 1062.5 ms. 111 intervals received in the window, 1 corrected, none in too short stretches: 0.90 % ≤ 5 %.
 
 **Time.** One stretch of 112 corrected intervals, Σ = 56 × 2125 = 119 000 ms: usable 119 s, longest 119 s ≥ 60 s.
-Valid.
+Complete window and a minute in one piece: the resting heart rate is valid; with 0.90 % ≤ 5 % the HRV figures are
+valid too.
 
 **Resting heart rate.** Mean NN = 119 000 / 112 = 1062.5 ms; 60 000 / 1062.5 = **56.47 bpm**.
 

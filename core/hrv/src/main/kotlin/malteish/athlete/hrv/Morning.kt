@@ -57,9 +57,11 @@ data class MorningProtocol(
 }
 
 /**
- * Validity rule of the morning measurement. On top of the HRV rule (at most 5 % corrected intervals, a product
- * convention) the longest uninterrupted stretch must reach [minLongestStretchMs]: 60 s of contiguous data is the
- * shortest recording with good agreement to 5 min at rest (Esco & Flatt 2014), and the window must be complete.
+ * Validity rules of the morning measurement. The window must be complete and its longest uninterrupted stretch
+ * must reach [minLongestStretchMs]: 60 s of contiguous data is the shortest recording with good agreement to 5 min
+ * at rest (Esco & Flatt 2014). That is enough for the resting heart rate. The HRV figures need, on top, the HRV
+ * rule (artefact share at most 5 %, a product convention): RMSSD reacts strongly to a few corrected beats, the
+ * mean RR interval hardly (version 2).
  */
 data class MorningParams(
     val minLongestStretchMs: Long = 60_000,
@@ -68,7 +70,7 @@ data class MorningParams(
 ) {
     companion object {
         /** Bump whenever a default above, the window rule or the resting-HR definition changes. */
-        const val VERSION = 1
+        const val VERSION = 2
     }
 }
 
@@ -92,10 +94,18 @@ class MorningResult(
     val params: MorningParams,
     /** The analysis of the window only; beats before it are [RawStatus.INACTIVE]. */
     val hrv: HrvResult,
+    /** Validity of the HRV figures (RMSSD, ln RMSSD). */
     val validity: MorningValidity,
     val windowStartMs: Long,
     val windowEndMs: Long,
+    /**
+     * Whether the resting heart rate is shown: the window ran to its end and has an uninterrupted stretch of at
+     * least [MorningParams.minLongestStretchMs], even if the HRV figures are not valid because of too many
+     * corrections.
+     */
+    val restingHrValid: Boolean,
 ) {
+    /** Whether the HRV figures are valid (which implies [restingHrValid]). */
     val isValid: Boolean get() = validity == MorningValidity.VALID
 
     /**
@@ -124,21 +134,28 @@ fun analyseMorning(
     val hrv = analyseHrv(correctRr(input, params.correction), params.hrv)
     val validity = when {
         !completed -> MorningValidity.INTERRUPTED
-        hrv.validity == HrvValidity.NO_RR -> MorningValidity.NO_RR
+        hrv.correction.raw.none { it.status != RawStatus.INACTIVE } -> MorningValidity.NO_RR
+        // Received, but no stretch long enough to judge.
+        hrv.validity == HrvValidity.NO_RR -> MorningValidity.TOO_SHORT
         hrv.validity == HrvValidity.TOO_MANY_ARTIFACTS -> MorningValidity.TOO_MANY_ARTIFACTS
         hrv.validity == HrvValidity.TOO_SHORT -> MorningValidity.TOO_SHORT
         hrv.correction.longestSegmentMs < params.minLongestStretchMs -> MorningValidity.TOO_SHORT
         else -> MorningValidity.VALID
     }
-    return MorningResult(params, hrv, validity, windowStartMs, windowEndMs)
+    val restingHrValid = completed && hrv.meanNnMs != null && hrv.correction.longestSegmentMs >= params.minLongestStretchMs
+    return MorningResult(params, hrv, validity, windowStartMs, windowEndMs, restingHrValid)
 }
 
 /** What the measuring screen shows about signal quality while recording. */
 data class LiveQuality(
     /** Intervals received since [fromMs]. */
     val received: Int,
-    /** Of those, in stretches long enough to judge (at least [RrCorrectionParams.minSegmentBeats]). */
+    /**
+     * Of those, the intervals the artefact share is taken of ([RrCorrection.consideredRawCount]), except the
+     * stretch still growing at the end, which cannot be judged yet.
+     */
     val analysed: Int,
+    /** Of [analysed], changed, removed or in a finished stretch too short to judge. */
     val corrected: Int,
     /** Received without skin contact. */
     val noContact: Int,
@@ -149,7 +166,9 @@ data class LiveQuality(
 /** Signal quality of the notifications received since [fromMs], judged with the same correction as the result. */
 fun liveQuality(notifications: List<RrNotification>, fromMs: Long, params: RrCorrectionParams = RrCorrectionParams()): LiveQuality {
     val c = correctRr(RrInput(notifications.filter { it.utcMs >= fromMs }), params)
-    return LiveQuality(c.raw.size, c.analysedRawCount, c.correctedRawCount, c.count(RawStatus.NO_CONTACT))
+    // The last stretch may simply not have reached the minimum length yet; it is not counted against the signal.
+    val growing = c.trailingShortRawCount
+    return LiveQuality(c.raw.size, c.consideredRawCount - growing, c.artifactRawCount - growing, c.count(RawStatus.NO_CONTACT))
 }
 
 /** Share of corrected intervals during stabilisation above which the app suggests checking the strap. */

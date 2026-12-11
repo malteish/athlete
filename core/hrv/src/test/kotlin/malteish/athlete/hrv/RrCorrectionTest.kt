@@ -145,6 +145,50 @@ class RrCorrectionTest {
         assertEquals(19, r.count(RawStatus.SHORT_SEGMENT))
         assertEquals(19 * 1000.0, r.excludedShortMs)
         assertEquals(20, r.analysedRawCount)
+        // Version 2: intervals in a stretch too short to judge count as artefacts.
+        assertEquals(39, r.consideredRawCount)
+        assertEquals(19, r.artifactRawCount)
+        assertEquals(1900.0 / 39, r.artifactPercent!!, 1e-12)
+    }
+
+    @Test
+    fun onlyShortSegmentsAreAllArtefact() {
+        val r = analyseHrv(Stream().beats(List(10) { 1000.0 }).silence(5_000).beats(List(10) { 1000.0 }).input())
+        assertEquals(0, r.correction.analysedRawCount)
+        assertEquals(100.0, r.correction.artifactPercent)
+        assertEquals(HrvValidity.NO_RR, r.validity, "nothing long enough to judge")
+    }
+
+    /** Version 2 worked example of the method sheet: a 250 ms value below the floor that belongs to the next beat. */
+    @Test
+    fun belowFloorValueThatCompletesItsNeighbourIsAnExtraBeat() {
+        val r = correctRr(Stream().beats(List(30) { 1000.0 }).beats(250.0, 750.0).beats(List(30) { 1000.0 }).input())
+        assertEquals(0, r.count(RawStatus.REMOVED_IMPOSSIBLE))
+        assertEquals(2, r.count(RawStatus.EXTRA_MERGED))
+        val beats = r.segments.single().beats
+        assertEquals(61, beats.size)
+        assertTrue(beats.all { it.nnMs == 1000.0 })
+        assertEquals(62, r.analysedRawCount)
+        assertEquals(200.0 / 62, r.artifactPercent!!, 1e-12)
+    }
+
+    @Test
+    fun belowFloorValueMergesWithThePreviousBeatToo() {
+        val r = correctRr(Stream().beats(List(30) { 1000.0 }).beats(750.0, 250.0).beats(List(30) { 1000.0 }).input())
+        assertEquals(2, r.count(RawStatus.EXTRA_MERGED))
+        val beats = r.segments.single().beats
+        assertEquals(61, beats.size)
+        assertTrue(beats.all { it.nnMs == 1000.0 })
+        // The merged beat ends where the second part ended.
+        assertEquals(r.raw[31].timeMs, beats[30].timeMs)
+    }
+
+    @Test
+    fun belowFloorValueThatFitsNoNeighbourIsStillRemoved() {
+        // 281.25 + 1000 = 1281.25 ms: 28 % off the median, so not an extra beat.
+        val r = correctRr(Stream().beats(List(25) { 1000.0 }).beats(281.25).beats(List(25) { 1000.0 }).input())
+        assertEquals(1, r.count(RawStatus.REMOVED_IMPOSSIBLE))
+        assertEquals(2, r.segments.size)
     }
 
     @Test

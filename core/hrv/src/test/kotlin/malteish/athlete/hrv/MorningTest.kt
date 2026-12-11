@@ -4,6 +4,7 @@ import kotlin.math.ln
 import kotlin.math.sqrt
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -33,6 +34,7 @@ class MorningTest {
         val c = r.correction
 
         assertEquals(MorningValidity.VALID, r.validity)
+        assertTrue(r.restingHrValid)
         assertEquals(60, c.count(RawStatus.INACTIVE), "settling is recorded but not analysed, the impossible value too")
         assertEquals(0, c.count(RawStatus.REMOVED_IMPOSSIBLE))
         assertEquals(111, c.analysedRawCount)
@@ -60,6 +62,7 @@ class MorningTest {
     fun interruptedIsNeverValid() {
         val r = analyseMorning(workedExample().notifications, 60_000, 180_000, completed = false)
         assertEquals(MorningValidity.INTERRUPTED, r.validity)
+        assertFalse(r.restingHrValid)
     }
 
     @Test
@@ -78,6 +81,22 @@ class MorningTest {
         val r = analyseMorning(s.notifications, 60_000, 190_000, completed = true)
         assertTrue(r.correction.artifactPercent!! > 5.0)
         assertEquals(MorningValidity.TOO_MANY_ARTIFACTS, r.validity)
+        // The resting heart rate is still shown: complete window, more than a minute in one piece.
+        assertTrue(r.restingHrValid)
+        assertEquals(60.0, r.restingHrBpm!!, 1e-9)
+    }
+
+    @Test
+    fun aNoisyRecordingCannotHideItsArtefactsInShortStretches() {
+        // 70 s clean, then ten pieces of 10 beats each separated by 3 s dropouts: under version 1 the pieces were
+        // simply left out (0 % corrected, valid); now their 100 intervals count as artefacts: 100 / 170.
+        val s = Stream(nowMs = 60_000).beats(List(70) { 1000.0 })
+        repeat(10) { s.silence(3_000).beats(List(10) { 1000.0 }) }
+        val r = analyseMorning(s.notifications, 60_000, 300_000, completed = true)
+        assertEquals(100, r.correction.count(RawStatus.SHORT_SEGMENT))
+        assertEquals(10_000.0 / 170, r.correction.artifactPercent!!, 1e-9)
+        assertEquals(MorningValidity.TOO_MANY_ARTIFACTS, r.validity)
+        assertTrue(r.restingHrValid, "70 s in one piece")
     }
 
     @Test
@@ -88,6 +107,7 @@ class MorningTest {
         assertEquals(2, r.correction.segments.size)
         assertTrue(r.correction.validMs >= 60_000)
         assertEquals(MorningValidity.TOO_SHORT, r.validity)
+        assertFalse(r.restingHrValid)
     }
 
     @Test
@@ -120,5 +140,11 @@ class MorningTest {
         val early = liveQuality(Stream(nowMs = 0).beats(List(10) { 1000.0 }).notifications, 0)
         assertEquals(10, early.received)
         assertNull(early.artifactPercent, "fewer than 20 beats cannot be judged yet")
+        // A finished short stretch counts against the signal; the one still growing at the end does not.
+        val mixed = liveQuality(Stream(nowMs = 0).beats(List(30) { 1000.0 }).silence(5_000).beats(List(10) { 1000.0 })
+            .silence(5_000).beats(List(5) { 1000.0 }).notifications, 0)
+        assertEquals(45, mixed.received)
+        assertEquals(40, mixed.analysed)
+        assertEquals(10, mixed.corrected)
     }
 }
