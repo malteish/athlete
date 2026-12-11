@@ -149,7 +149,8 @@ ZIP ends with its end record.
 2. **Staging pass** after confirmation: the file is read again and unpacked into `files/restore/staged/`; each
    entry is stopped as soon as it exceeds its size from the preview pass. The tables are created from `createSql`,
    filled in one transaction, row counts compared, `user_version` set. References are checked: every row with a
-   `session_id` points to a session, and every `raw_stream.file_name` exists. Then Room opens the staged database,
+   `session_id` points to a session, every strength entry, set and correction to its workout (`workout_id`), every
+   strength set to its entry and every template line to its template, and every `raw_stream.file_name` exists. Then Room opens the staged database,
    which runs the migrations of an older schema and validates the result.
 3. A `READY` marker is written and the app restarts. At the next process start, before anything opens the
    database, the current database and raw files are moved aside, the staged ones moved in, then the old ones

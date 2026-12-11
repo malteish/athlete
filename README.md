@@ -5,15 +5,19 @@
 A local-first Android training companion for strength, endurance and training plans.
 No account, no cloud; the app does not request network access.
 
-**Status:** stage 1 of the [specification](docs/SPEC.md) (German), not yet accepted on a device ([device test
-protocol](docs/acceptance-stage-1.md)). The app records endurance sessions indoors or outdoors (GPS) with an
+**Status:** stages 1 and 2 of the [specification](docs/SPEC.md) (German), not yet accepted on a device (device test
+protocols for [stage 1](docs/acceptance-stage-1.md) and [stage 2](docs/acceptance-stage-2.md)). The app records endurance sessions indoors or outdoors (GPS) with an
 optional Polar H10 chest strap (heart rate, RR intervals, raw ECG and accelerometer), runs timed walk-run intervals
 with spoken, tone and vibration cues, is designed to lose at most 5 seconds of received data when the process dies,
 lets you add past sessions by hand and correct exertion, notes and distance with a traceable history, shows session
 details with zoomable charts and session HRV, exports GPX for OsmAnd, and makes checked, optionally encrypted full
 backups to a folder of your choice that can be restored on a fresh install. A guided morning measurement records
-resting heart rate and HRV under a versioned protocol and shows their long-term course. Strength training, plans and
-the remaining analysis are placeholders. Formats: [plan exchange](docs/formats/plan-format.md) (`core/plan`), [raw
+resting heart rate and HRV under a versioned protocol and shows their long-term course. Strength workouts are logged
+live or afterwards with supersets, exact decimal loads, notes, templates, an Undo for mis-confirmed sets and
+traceable corrections, from a built-in catalogue of exercises with self-written instructions or your own; each
+exercise shows its progress and personal bests. Plans and the remaining analysis are placeholders. Formats: [plan
+exchange](docs/formats/plan-format.md) (`core/plan`), [strength data](docs/formats/strength-format.md)
+(`core/strength`), [raw
 sensor data](docs/formats/raw-stream-format.md) (`core/recording`), [full backup](docs/formats/backup-format.md)
 (`core/backup`). Methods: [RR correction and HRV](docs/methods/rr-correction-and-hrv.md),
 [morning measurement](docs/methods/morning-measurement.md) (`core/hrv`).

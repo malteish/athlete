@@ -141,7 +141,7 @@ private fun workoutJson(w: Workout, catalogue: Catalogue): JsonObject {
             o["sets"] = JsonArray(e.sets.map { s ->
                 val so = linkedMapOf<String, JsonElement>("id" to JsonPrimitive(s.id), "confirmed" to JsonPrimitive(instant(s.confirmedUtcMs)))
                 putValues(so, s.values, profile)
-                s.rir?.let { so["rir"] = JsonPrimitive(it) }
+                s.rir?.let { so["rir"] = if (it % 1.0 == 0.0) JsonPrimitive(it.toLong()) else JsonPrimitive(it) }
                 if (s.flags.warmup) so["warmup"] = JsonPrimitive(true)
                 if (s.flags.drop) so["drop"] = JsonPrimitive(true)
                 if (s.flags.failure) so["failure"] = JsonPrimitive(true)
