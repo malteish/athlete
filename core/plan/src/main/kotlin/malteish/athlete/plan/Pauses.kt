@@ -38,9 +38,6 @@ enum class StayReason {
 data class ShiftLine(val sessionKey: String, val title: String, val from: LocalDate, val to: LocalDate?, val stay: StayReason?)
 
 object PauseShift {
-    /** How far a session is moved at most when looking for a free day; a window longer than this is cut here. */
-    const val MAX_DAYS = 366
-
     /**
      * For every open session of [state] (not in [completedKeys]) whose date is one of [paused]: the first later day
      * that is not paused and lies inside the session's window. Sessions with a fixed date or of kind event stay; so do
@@ -57,8 +54,12 @@ object PauseShift {
             if (s.fixedDate || s.kind == SessionKind.EVENT) return@mapNotNull ShiftLine(s.key, s.title, date, null, StayReason.FIXED)
             val window = s.window ?: return@mapNotNull ShiftLine(s.key, s.title, date, null, StayReason.NO_WINDOW)
             val latest = runCatching { LocalDate.parse(window.latest) }.getOrNull() ?: return@mapNotNull ShiftLine(s.key, s.title, date, null, StayReason.NO_WINDOW)
-            val first = date.plusDays(1).let { if (notBefore != null && it.isBefore(notBefore)) notBefore else it }
-            val to = generateSequence(first) { it.plusDays(1) }.take(MAX_DAYS).takeWhile { !it.isAfter(latest) }.firstOrNull { it !in paused }
+            val to = if (date >= latest) null else {
+                val first = maxOf(date.plusDays(1), notBefore ?: date)
+                generateSequence(first.takeIf { it <= latest }) { day ->
+                    day.takeIf { it < latest }?.plusDays(1)
+                }.firstOrNull { it !in paused }
+            }
             if (to == null) ShiftLine(s.key, s.title, date, null, StayReason.NO_FREE_DAY_IN_WINDOW) else ShiftLine(s.key, s.title, date, to, null)
         }.sortedWith(compareBy({ it.from }, { it.sessionKey }))
     }

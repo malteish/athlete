@@ -203,6 +203,8 @@ object DatabaseDump {
         if ("benchmark" in names && "benchmark_version" in names) {
             val orphans = count("SELECT COUNT(*) FROM benchmark_version WHERE benchmark_id NOT IN (SELECT id FROM benchmark)")
             if (orphans > 0) return "benchmark_version: $orphans rows without benchmark"
+            val withoutVersion = count("SELECT COUNT(*) FROM benchmark WHERE id NOT IN (SELECT benchmark_id FROM benchmark_version)")
+            if (withoutVersion > 0) return "benchmark: $withoutVersion rows without a protocol version"
             if ("benchmark_result" in names) {
                 val results = count("SELECT COUNT(*) FROM benchmark_result r WHERE NOT EXISTS (SELECT 1 FROM benchmark_version v WHERE v.benchmark_id = r.benchmark_id AND v.version = r.version)")
                 if (results > 0) return "benchmark_result: $results rows without their benchmark version"

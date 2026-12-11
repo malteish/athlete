@@ -1,6 +1,8 @@
 package malteish.athlete.plan
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 enum class BalanceStatus {
     COMPLETED,
@@ -78,6 +80,13 @@ class PlanTracker(
     fun pauseShift(planId: String, paused: Set<LocalDate>, notBefore: LocalDate? = null): List<ShiftLine> {
         val state = repository.head(planId)?.state ?: return emptyList()
         return PauseShift.propose(state, completedKeys(planId), paused, notBefore)
+    }
+
+    /** Uses the plan's local day, including when the device is in a different time zone. */
+    fun pauseShiftAt(planId: String, paused: Set<LocalDate>, now: Instant): List<ShiftLine> {
+        val state = repository.head(planId)?.state ?: return emptyList()
+        val today = now.atZone(ZoneId.of(state.toPlan().timeZone)).toLocalDate()
+        return PauseShift.propose(state, completedKeys(planId), paused, today)
     }
 
     /** Records that the workout started against [target] was completed. A session is completed at most once. */

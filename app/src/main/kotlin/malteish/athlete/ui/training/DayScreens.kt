@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,8 +25,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,8 +36,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import malteish.athlete.R
 import malteish.athlete.plan.PauseKind
-import malteish.athlete.plan.PauseShift
-import malteish.athlete.plan.ShiftLine
 import malteish.athlete.plan.StayReason
 import malteish.athlete.training.DayEntry
 import malteish.athlete.training.DayRepository
@@ -68,6 +69,7 @@ fun pauseText(k: PauseKind): String = stringResource(
 
 /** Days shown in the list, back from today; future entries are always shown. */
 private const val LIST_DAYS = 60L
+private const val MAX_RANGE_DAYS = 366L
 
 /**
  * One screen for a day's note and pause marker, marking a range of days, the list of entries, and the pause shift
@@ -106,7 +108,7 @@ fun DaysScreen(vm: DaysViewModel, plan: PlanViewModel) {
                 e.note?.let { Muted(it) }
             }
         }
-        ShiftCard(plan, days.orEmpty().filter { it.pause != null }.map { it.date }.toSet(), today)
+        ShiftCard(plan, days.orEmpty().filter { it.pause != null }.map { it.date }.toSet())
     }
 }
 
@@ -125,7 +127,7 @@ private fun RangeCard(vm: DaysViewModel, today: LocalDate) {
     var pause by rememberSaveable { mutableStateOf<PauseKind?>(PauseKind.SICK) }
     val f = runCatching { LocalDate.parse(from.trim()) }.getOrNull()
     val t = runCatching { LocalDate.parse(to.trim()) }.getOrNull()
-    val valid = f != null && t != null && !t.isBefore(f) && !t.isAfter(f.plusDays(PauseShift.MAX_DAYS.toLong()))
+    val valid = f != null && t != null && ChronoUnit.DAYS.between(f, t) in 0..MAX_RANGE_DAYS
     SectionCard(stringResource(R.string.days_range)) {
         Muted(stringResource(R.string.days_range_hint))
         DateField(stringResource(R.string.days_from), from, { from = it })
@@ -148,14 +150,15 @@ private fun stayText(r: StayReason): String = stringResource(
 
 /** The pause shift proposal of every plan; nothing changes until the user applies it, and it can be undone. */
 @Composable
-private fun ShiftCard(plan: PlanViewModel, paused: Set<LocalDate>, today: LocalDate) {
+private fun ShiftCard(plan: PlanViewModel, paused: Set<LocalDate>) {
     val data by plan.data.collectAsStateWithLifecycle()
     val d = data ?: return
+    var now by remember(d, paused) { mutableStateOf(Instant.ofEpochMilli(plan.now())) }
     SectionCard(stringResource(R.string.shift_title)) {
         Muted(stringResource(R.string.shift_hint))
         var any = false
         d.plans.forEach { p ->
-            val lines: List<ShiftLine> = d.tracker.pauseShift(p.planId, paused, notBefore = today)
+            val lines = d.tracker.pauseShiftAt(p.planId, paused, now)
             if (lines.isEmpty()) return@forEach
             any = true
             Text(p.plan.name, style = MaterialTheme.typography.titleSmall)
@@ -167,10 +170,11 @@ private fun ShiftCard(plan: PlanViewModel, paused: Set<LocalDate>, today: LocalD
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            val head = d.repository.head(p.planId)
-            val ops = head?.let { PauseShift.operations(it.state, lines) }
-            if (ops != null) OutlinedButton(onClick = { plan.edit(p.planId, ops) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.shift_apply, lines.count { it.to != null }))
+            val moves = lines.count { it.to != null }
+            if (moves > 0) OutlinedButton(onClick = {
+                plan.applyPauseShift(p.planId, p.head.id, lines) { now = Instant.ofEpochMilli(plan.now()) }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.shift_apply, moves))
             }
         }
         if (!any) Muted(stringResource(R.string.shift_nothing))

@@ -469,6 +469,10 @@ class DatabaseDumpTest {
         assertEquals(tables.sorted(), before.keys.sorted())
         assertEquals(before, contents(target).filterKeys { it in tables })
         assertNull(DatabaseDump.referenceProblem(target))
+        target.execSQL("DELETE FROM benchmark_version WHERE benchmark_id = 'b1' AND version = 1")
+        assertEquals("benchmark_result: 1 rows without their benchmark version", DatabaseDump.referenceProblem(target))
+        target.execSQL("DELETE FROM benchmark_version WHERE benchmark_id = 'b1'")
+        assertEquals("benchmark: 1 rows without a protocol version", DatabaseDump.referenceProblem(target))
         source.close()
         target.close()
     }

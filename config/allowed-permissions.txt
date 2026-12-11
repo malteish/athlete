@@ -27,5 +27,5 @@ android.permission.POST_NOTIFICATIONS
 # Keeps the CPU awake only while a session records, so saving within 5 s works with the display off.
 android.permission.WAKE_LOCK
 
-# Vibration when the strap is lost or saving falls behind (must be noticed with the display off).
+# Vibration for recording alerts and when the user-started recovery timer ends, including with the display off.
 android.permission.VIBRATE

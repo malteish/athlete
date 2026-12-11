@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="shift_preview_stale">Der Vorschlag hat sich geändert. Prüfe die aktuellen Termine und versuche es erneut.</string>
+    <string name="similar_blocks_unsteady">%1$d min mit ungleichmäßigem Tempo</string>
     <string name="days_title">Tage und Pausen</string>
     <string name="pause_sick">Krank</string>
     <string name="pause_travel">Reise</string>
@@ -76,7 +78,7 @@
     <string name="benchmark_needed">Name, Einheit, Aufbau und Abbruchbedingung sind nötig.</string>
 
     <string name="similar_title">Tempo bei ähnlicher Herzfrequenz</string>
-    <string name="similar_intro">Wie schnell du unterwegs warst, während deine Herzfrequenz in einem Band lag, Einheit für Einheit. Es zählen nur Minutenblöcke nach den ersten 10 Minuten, mit Herzfrequenz für mindestens 90 % des Blocks und ohne GPS-Lücke.</string>
+    <string name="similar_intro">Tempo bei ähnlicher Herzfrequenz, Einheit für Einheit. Es zählen gleichmäßige Minuten nach den ersten 10 aktiven Minuten. Die Herzfrequenz muss für mindestens 90 % der Minute vorliegen und die GPS-Strecke muss die ganze Minute abdecken.</string>
     <string name="similar_no_sessions">Noch keine beendete Outdoor-Einheit mit Herzfrequenz.</string>
     <string name="similar_choice">Sportart und Herzfrequenz</string>
     <string name="similar_centre">Herzfrequenz in der Mitte des Bands (bpm)</string>
@@ -90,8 +92,8 @@
     <string name="similar_blocks_hr">%1$d min mit zu wenig Herzfrequenz</string>
     <string name="similar_blocks_gps">%1$d min mit GPS-Lücke</string>
     <string name="similar_blocks_standing">%1$d min Stillstand</string>
-    <string name="similar_limits_title">Nicht berücksichtigt</string>
-    <string name="similar_limits">Steigung, Wind, Hitze, Untergrund, Ermüdung und der Anstieg der Herzfrequenz in langen Einheiten ändern das Tempo bei gleicher Herzfrequenz. Vergleiche Einheiten auf ähnlichen Strecken und bei ähnlichem Wetter. Methodenblatt Tempo bei ähnlicher Herzfrequenz, Version 1.</string>
+    <string name="similar_limits_title">Strecke und Wetter</string>
+    <string name="similar_limits">Die Werte sind am ehesten auf derselben Strecke in gleicher Richtung und bei ähnlicher Temperatur und ähnlichem Wind vergleichbar. Auch Steigung, Höhenlage, Untergrund, Ausrüstung und die bisherige Dauer der Einheit können das Tempo bei gleicher Herzfrequenz verändern. Methodenblatt Tempo bei ähnlicher Herzfrequenz, Version 1.</string>
     <string name="similar_chart_title">Tempo im Verlauf</string>
     <string name="similar_chart_description">Tempo in Metern pro Minute bei %1$d–%2$d bpm, ein Punkt pro Einheit, %3$d Einheiten.</string>
 </resources>

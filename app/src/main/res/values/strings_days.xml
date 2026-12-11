@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="shift_preview_stale">The proposal has changed. Check the latest dates and try again.</string>
+    <string name="similar_blocks_unsteady">%1$d min with uneven speed</string>
     <!-- Day notes and pause markers (spec 3.11), pause shift (spec 3.4) -->
     <string name="days_title">Days and pauses</string>
     <string name="pause_sick">Sick</string>
@@ -79,7 +81,7 @@
 
     <!-- Speed at similar heart rate (spec 3.9) -->
     <string name="similar_title">Speed at similar heart rate</string>
-    <string name="similar_intro">How fast you moved while your heart rate was in one band, session by session. Only one-minute blocks after the first 10 minutes count, with heart rate for at least 90 % of the block and no GPS break.</string>
+    <string name="similar_intro">Speed at a similar heart rate, session by session. Only steady minutes after the first 10 active minutes count. Heart rate must cover at least 90 % of the minute and the GPS track must cover the whole minute.</string>
     <string name="similar_no_sessions">No finished outdoor session with heart rate yet.</string>
     <string name="similar_choice">Sport and heart rate</string>
     <string name="similar_centre">Heart rate in the middle of the band (bpm)</string>
@@ -93,8 +95,8 @@
     <string name="similar_blocks_hr">%1$d min with too little heart rate</string>
     <string name="similar_blocks_gps">%1$d min with a GPS break</string>
     <string name="similar_blocks_standing">%1$d min standing</string>
-    <string name="similar_limits_title">Not accounted for</string>
-    <string name="similar_limits">Gradient, wind, heat, surface, fatigue and the heart rate rising over long sessions change the speed at the same heart rate. Compare sessions on similar routes and in similar weather. Method sheet speed at similar heart rate, version 1.</string>
+    <string name="similar_limits_title">Route and weather</string>
+    <string name="similar_limits">Values are most comparable on the same route in the same direction, in similar temperatures and wind. Grade, elevation, surface, equipment and time into the session can all affect speed at the same heart rate. Method sheet speed at similar heart rate, version 1.</string>
     <string name="similar_chart_title">Speed over time</string>
     <string name="similar_chart_description">Speed in metres per minute at %1$d–%2$d bpm, one point per session, %3$d sessions.</string>
 </resources>

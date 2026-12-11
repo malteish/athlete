@@ -1,5 +1,6 @@
 package malteish.athlete.plan
 
+import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -69,5 +70,38 @@ class PauseShiftTest {
         assertEquals(d("2027-01-14"), app.tracker.pauseShift(PLAN_ID, sick, notBefore = d("2027-01-14")).single { it.sessionKey == "run-b" }.to)
         // Seen on Saturday 16th the window is over.
         assertEquals(StayReason.NO_FREE_DAY_IN_WINDOW, app.tracker.pauseShift(PLAN_ID, sick, notBefore = d("2027-01-16")).single { it.sessionKey == "run-b" }.stay)
+    }
+
+    @Test
+    fun todayUsesThePlansTimeZoneNearMidnight() {
+        val app = Installation()
+        app.importFixture() // Europe/Berlin: already 14 January at this instant.
+        val lines = app.tracker.pauseShiftAt(PLAN_ID, setOf(d("2027-01-12")), Instant.parse("2027-01-13T23:30:00Z"))
+        assertEquals(d("2027-01-14"), lines.single { it.sessionKey == "run-b" }.to)
+    }
+
+    @Test
+    fun applyPreservesSessionIdentityAndParticipatesInThreeWayImport() {
+        val app = Installation()
+        val base = app.importFixture()
+        val original = checkNotNull(app.tracker.pin(PLAN_ID, "run-b"))
+        val proposal = app.tracker.pauseShift(PLAN_ID, paused)
+        app.edit(checkNotNull(PauseShift.operations(app.head.state, proposal)).toString())
+        val moved = checkNotNull(app.tracker.pin(PLAN_ID, "run-b"))
+        assertEquals(original.sessionInternalId, moved.sessionInternalId)
+        assertEquals("2027-01-12", original.localDate)
+        assertEquals("2027-01-14", moved.localDate)
+
+        val incoming = app.preview(app.patchOn(base, PATCH_STALE_BASE))
+        val change = incoming.change("session/run-b#localDate")
+        assertEquals(ChangeClass.CONFLICT, change.cls)
+        assertEquals(listOf(text("2027-01-12"), text("2027-01-14"), text("2027-01-15")), listOf(change.base, change.local, change.incoming))
+        app.applied(app.exchange.apply(incoming, mapOf(change.id to Choice.LOCAL)))
+        app.tracker.complete(original)
+        val done = app.tracker.weeklyBalance(PLAN_ID, week2, paused.map { it.toString() }.toSet())
+            .entries.single { it.sessionKey == "run-b" }
+        assertEquals(BalanceStatus.COMPLETED, done.status)
+        assertEquals("2027-01-12", done.target.localDate)
+        assertEquals("2027-01-14", done.current?.localDate)
     }
 }

@@ -20,6 +20,10 @@ object SimilarHrParams {
     /** Blocks of this length are kept or left out as a whole. */
     const val BLOCK_MS = 60_000L
 
+    /** Compare the speeds of four equal quarters of each minute. */
+    const val STEADY_WINDOW_MS = BLOCK_MS / 4
+    const val MAX_SPEED_CV = EfficiencyParams.MAX_SPEED_CV
+
     /** Valid heart rate must cover at least this share of a block. */
     const val MIN_HR_COVERAGE = 0.9
 
@@ -49,7 +53,7 @@ data class HrBand(val lowBpm: Int, val highBpm: Int) {
 }
 
 /** Why a block was left out; counted per session so the view can say what was excluded. */
-enum class BlockOutcome { IN_BAND, OUT_OF_BAND, TOO_LITTLE_HR, GPS_GAP, STANDING }
+enum class BlockOutcome { IN_BAND, OUT_OF_BAND, TOO_LITTLE_HR, GPS_GAP, STANDING, NOT_STEADY }
 
 enum class SimilarHrProblem { NO_TRACK, TOO_LITTLE_TIME }
 
@@ -72,8 +76,8 @@ object SimilarHr {
      * One session: active time after the first [SimilarHrParams.WARM_UP_MS] of active time is cut into one-minute
      * blocks from the start of each active interval (a partial block at the end of an interval is dropped). A block
      * counts when valid heart rate covers ≥ 90 % of it, its time-weighted mean heart rate lies in [band], the track
-     * covers it without a break over 15 s and its speed is at least 0.5 m/s. The session's value is the distance of the
-     * counted blocks over their time; it needs at least [SimilarHrParams.MIN_TIME_MS].
+     * covers it without a break over 15 s and the speed is steady and at least 0.5 m/s. The session's value is the
+     * distance of the counted blocks over their time; it needs at least [SimilarHrParams.MIN_TIME_MS].
      */
     fun session(points: List<HrPoint>, active: List<Interval>, segments: List<List<Fix>>, band: HrBand): SimilarHrResult {
         val counts = sortedMapOf<BlockOutcome, Int>()
@@ -87,25 +91,21 @@ object SimilarHr {
         for (iv in active.sortedBy { it.startMs }) {
             val warmLeft = (SimilarHrParams.WARM_UP_MS - activeBefore).coerceAtLeast(0)
             activeBefore += iv.lengthMs
-            val inside = points.filter { it.utcMs in iv.startMs..iv.endMs }
+            val inside = points.filter { it.utcMs in iv.startMs..iv.endMs && it.valid }
             var t = iv.startMs + warmLeft
             while (t + SimilarHrParams.BLOCK_MS <= iv.endMs) {
                 val end = t + SimilarHrParams.BLOCK_MS
-                val hr = HrMeans.timeWeighted(inside, t, end)
+                val hr = HrMeans.timeWeighted(inside.filter { it.utcMs in (t - ZoneParams.MAX_SPACING_MS)..(end + ZoneParams.MAX_SPACING_MS) }, t, end)
                 val fixes = segments.asSequence()
-                    .map { s -> s.filter { it.utcMs in (t - gap)..(end + gap) }.sortedBy { it.utcMs } }
-                    .firstOrNull { it.size >= 2 && it.first().utcMs - t <= gap && end - it.last().utcMs <= gap && it.zipWithNext().none { (a, b) -> b.utcMs - a.utcMs > gap } }
-                val outcome = when {
-                    hr == null || hr.coverage < SimilarHrParams.MIN_HR_COVERAGE -> BlockOutcome.TOO_LITTLE_HR
-                    fixes == null -> BlockOutcome.GPS_GAP
-                    Efficiency.distance(fixes, t, end) / (SimilarHrParams.BLOCK_MS / 1000.0) < SimilarHrParams.MIN_SPEED_MPS -> BlockOutcome.STANDING
-                    hr.mean !in band -> BlockOutcome.OUT_OF_BAND
-                    else -> BlockOutcome.IN_BAND
-                }
+                    .filter { it.isNotEmpty() && it.first().utcMs <= t && it.last().utcMs >= end }
+                    .map { s -> s.filter { it.utcMs in maxOf(iv.startMs, t - gap)..minOf(iv.endMs, end + gap) } }
+                    .firstOrNull { it.size >= 2 && it.first().utcMs <= t && it.last().utcMs >= end && it.zipWithNext().none { (a, b) -> b.utcMs - a.utcMs > gap && a.utcMs < end && b.utcMs > t } }
+                val blockDistance = fixes?.let { Efficiency.distance(it, t, end) } ?: 0.0
+                val outcome = blockOutcome(hr, fixes, blockDistance, t, band)
                 counts[outcome] = (counts[outcome] ?: 0) + 1
                 if (outcome == BlockOutcome.IN_BAND) {
                     time += SimilarHrParams.BLOCK_MS
-                    distance += Efficiency.distance(fixes!!, t, end)
+                    distance += blockDistance
                     hrWeighted += hr!!.mean * hr.coveredMs
                     hrCovered += hr.coveredMs
                 }
@@ -115,7 +115,17 @@ object SimilarHr {
         if (time < SimilarHrParams.MIN_TIME_MS) return SimilarHrResult.NotAvailable(SimilarHrProblem.TOO_LITTLE_TIME, time, counts)
         return SimilarHrResult.Ok(time, distance, hrWeighted / hrCovered, counts)
     }
+
+    private fun blockOutcome(hr: HrMean?, fixes: List<Fix>?, distance: Double, start: Long, band: HrBand): BlockOutcome {
+        if (hr == null || hr.coverage < SimilarHrParams.MIN_HR_COVERAGE) return BlockOutcome.TOO_LITTLE_HR
+        if (fixes == null) return BlockOutcome.GPS_GAP
+        if (distance / (SimilarHrParams.BLOCK_MS / 1000.0) < SimilarHrParams.MIN_SPEED_MPS) return BlockOutcome.STANDING
+        val window = SimilarHrParams.STEADY_WINDOW_MS
+        val quarterDistances = List(4) { i -> Efficiency.distance(fixes, start + i * window, start + (i + 1) * window) }
+        if (Efficiency.cv(quarterDistances) > SimilarHrParams.MAX_SPEED_CV) return BlockOutcome.NOT_STEADY
+        return if (hr.mean in band) BlockOutcome.IN_BAND else BlockOutcome.OUT_OF_BAND
+    }
 }
 
 /** Cache key of one session's result: anything that changes the session or the method gives a new key. */
-data class SimilarHrKey(val sessionId: String, val activeMs: Long?, val elapsedMs: Long?, val band: HrBand, val version: Int = SimilarHrParams.VERSION)
+data class SimilarHrKey(val sessionId: String, val lastSeq: Long, val activeMs: Long?, val elapsedMs: Long?, val band: HrBand, val version: Int = SimilarHrParams.VERSION)

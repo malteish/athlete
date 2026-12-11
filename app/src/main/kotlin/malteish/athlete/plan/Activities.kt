@@ -46,6 +46,7 @@ data class Activity(
     val rpeRatedUtcMs: Long? = null,
     val note: String? = null,
     val workout: Workout? = null,
+    val lastRecordedSequence: Long? = null,
 ) {
     /**
      * Duration for the subjective load (spec 3.9): active time of an endurance session (explicit pauses out, rests
@@ -103,6 +104,7 @@ data class Activity(
                     program = r.program?.let { runCatching { IntervalProgram.decode(it) }.getOrNull() },
                     activeMs = r.activeMs ?: if (r.manual && r.endUtcMs != null) r.endUtcMs - r.startUtcMs else null,
                     elapsedMs = r.elapsedMs, distanceM = layer.distanceM(r.distanceM), avgHr = r.avgHr, maxHr = r.maxHr,
+                    lastRecordedSequence = r.lastSeq,
                     rpe = layer.rpe(), rpeRatedUtcMs = layer.active(malteish.athlete.recording.CorrectionField.RPE)?.createdUtcMs, note = layer.note(),
                 )
             }

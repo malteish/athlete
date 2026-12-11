@@ -1,5 +1,7 @@
 package malteish.athlete.plan
 
+import androidx.room3.withWriteTransaction
+import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
 import javax.inject.Inject
@@ -10,6 +12,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import malteish.athlete.data.AppDatabase
 import malteish.athlete.data.GoalEntity
 import malteish.athlete.data.GoalEntryEntity
 import malteish.athlete.data.GoalMilestoneEntity
@@ -25,6 +28,7 @@ import malteish.athlete.data.StrengthExerciseEntity
 import malteish.athlete.data.toExercise
 import malteish.athlete.recording.Uuid7
 import malteish.athlete.strength.Catalogue
+import malteish.athlete.training.DayRepository
 
 /** The ability tags suggested by the spec (3.4); built in, like the exercise catalogue. Never rename an id. */
 object BuiltinAbilities {
@@ -109,6 +113,8 @@ private fun GoalEntity.toGoal(milestones: List<GoalMilestoneEntity>) = Goal(
 class PlanStore @Inject constructor(
     private val dao: PlanDao,
     private val strengthDao: StrengthDao,
+    private val days: DayRepository,
+    private val database: AppDatabase,
 ) {
     var now: () -> Long = System::currentTimeMillis
     private val lock = Mutex()
@@ -139,16 +145,18 @@ class PlanStore @Inject constructor(
         )
     }
 
-    /** Runs [block] on freshly loaded plan data and stores what it committed. */
     private suspend fun <T> transact(block: (PlanExchange, PlanTracker, SnapshotPlanRepository) -> T): T = lock.withLock {
+        commitPlanChange { exchange, tracker, repo -> withContext(Dispatchers.Default) { block(exchange, tracker, repo) } }
+    }
+
+    /** Runs [block] on freshly loaded plan data and stores what it committed. Callers hold [lock]. */
+    private suspend fun <T> commitPlanChange(block: suspend (PlanExchange, PlanTracker, SnapshotPlanRepository) -> T): T {
         val rows = dao.all()
         val activities = dao.activityIds().toSet()
         val catalog = catalog(rows, strengthDao.exercises())
         val data = PlanData(rows, activities, catalog)
         val repo = data.repository
-        val result = withContext(Dispatchers.Default) {
-            block(PlanExchange(repo, { catalog }, now, ::newId), PlanTracker(repo, { catalog }, now), repo)
-        }
+        val result = block(PlanExchange(repo, { catalog }, now, ::newId), PlanTracker(repo, { catalog }, now), repo)
         if (repo.commits.isNotEmpty()) {
             dao.writeCommits(
                 revisions = repo.commits.map { c ->
@@ -160,12 +168,26 @@ class PlanStore @Inject constructor(
                 remember = repo.commits.mapNotNull { c -> c.revision.documentIdentity?.let { PlanDocumentEntity(c.revision.planId, it) } },
             )
         }
-        result
+        return result
     }
 
     suspend fun create(planId: String, name: String, timeZone: String): ApplyResult = transact { ex, _, _ -> ex.create(planId, name, timeZone) }
     suspend fun copy(source: String, planId: String, name: String): ApplyResult = transact { ex, _, _ -> ex.copy(source, planId, name) }
     suspend fun edit(planId: String, operations: EditOperations): ApplyResult = transact { ex, _, _ -> ex.editLocally(planId, operations.toString()) }
+
+    /** Recheck the confirmed preview against the current plan, links, pause days and local time. */
+    suspend fun applyPauseShift(planId: String, revisionId: String, preview: List<ShiftLine>): ApplyResult = lock.withLock {
+        database.withWriteTransaction {
+            commitPlanChange { exchange, tracker, repo ->
+                val head = repo.head(planId) ?: return@commitPlanChange ApplyResult.Stale
+                if (head.id != revisionId) return@commitPlanChange ApplyResult.Stale
+                val current = tracker.pauseShiftAt(planId, days.pausedDates(), Instant.ofEpochMilli(now()))
+                if (current != preview) return@commitPlanChange ApplyResult.Stale
+                val operations = PauseShift.operations(head.state, current) ?: return@commitPlanChange ApplyResult.NoChange
+                exchange.editLocally(planId, operations.toString())
+            }
+        }
+    }
     suspend fun revert(planId: String): ApplyResult = transact { ex, _, _ -> ex.revertHead(planId) }
     suspend fun preview(text: String): PreviewResult = transact { ex, _, _ -> ex.preview(text) }
     suspend fun apply(preview: ImportPreview, choices: Map<String, Choice>): ApplyResult = transact { ex, _, _ -> ex.apply(preview, choices) }

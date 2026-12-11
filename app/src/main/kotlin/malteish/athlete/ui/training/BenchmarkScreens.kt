@@ -71,8 +71,7 @@ class BenchmarkViewModel @Inject constructor(private val repo: DayRepository) : 
     }
 
     fun update(b: Benchmark, name: String, abilities: List<String>, archived: Boolean, protocol: Protocol, onDone: () -> Unit) = viewModelScope.launch {
-        repo.updateBenchmark(b, name, abilities, archived)
-        repo.newVersion(b, protocol)
+        repo.updateBenchmark(b, name, abilities, archived, protocol)
         onDone()
     }
 

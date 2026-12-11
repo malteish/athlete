@@ -19,7 +19,7 @@ per session, over time. No VO2max, no trend line, no judgement.
 | Sport | – | the session; only sessions of one sport are compared |
 | Heart-rate band | bpm, both ends inclusive | chosen centre ± 5 bpm (default: median of the sessions' average heart rates, rounded to 5) |
 | Heart rate | bpm | strap, valid values only |
-| Position | accepted fixes of the track filter | finished outdoor sessions, not entered by hand |
+| Position | accepted fixes of the track filter | finished outdoor recordings, reported horizontal accuracy ≤ 25 m, and sport-specific speed checks |
 | Active intervals | – | start, pause, resume, stop |
 
 ## Rules
@@ -30,9 +30,12 @@ per session, over time. No VO2max, no trend line, no judgement.
    interval is dropped. Paused time is never in a block.
 3. A block counts when, checked in this order:
    - valid heart rate covers at least **90 %** of it (otherwise "too little heart rate");
-   - one accepted GPS segment covers it, with fixes within **15 s** of both edges and no spacing above 15 s
+   - one accepted GPS segment covers the whole minute, with a fix at or before its start and at or after its end,
+     and no spacing above **15 s** within the minute
      (otherwise "GPS break");
    - its speed is at least **0.5 m/s** (otherwise "standing");
+   - its four 15-second speeds have a sample coefficient of variation (standard deviation ÷ mean) of at most
+     **10 %** (otherwise "uneven speed");
    - its time-weighted mean heart rate lies in the band (otherwise "outside the band").
 4. The session gives a value when the counted blocks add up to at least **5 min**:
    speed = their distance ÷ their time (m/min, also shown as min/km); heart rate = time-weighted mean over their
@@ -40,7 +43,8 @@ per session, over time. No VO2max, no trend line, no judgement.
 
 Distance and heart-rate means are computed as in the speed-per-heart-rate sheet (straight lines between fixes, a
 pair straddling an edge counted by time; a heart-rate value holds until the next valid value within 5 s). The view
-lists, per session, how many minutes were left out and why. The 5 min minimum and ± 5 bpm are product conventions.
+lists, per session, how many minutes were left out and why. The 5 min minimum, ± 5 bpm and 10 % steadiness cutoff
+are product conventions.
 
 ## Worked example (with a gap)
 
@@ -64,7 +68,8 @@ out, giving exactly the 5 min minimum), a band nobody reached (too little time) 
 
 ## Limits
 
-Gradient, wind, heat, surface, shoes or bike, fatigue and cardiac drift in long sessions change the speed at a given
-heart rate, and none is corrected. "Comparable conditions" is therefore left to you: compare sessions on similar
-routes and in similar weather. Heart rate in the band is a mean over a minute; short surges inside a block are
-averaged. Indoor sessions (no track) give no value.
+The app checks sport, heart-rate band, GPS coverage and steadiness. For the conditions it cannot check, use the
+same route and direction, or routes with a similar gradient, elevation and surface. Compare similar temperatures
+and wind, similar equipment and a similar point in the session. A flat run and an uphill run can both give a value
+without being comparable. Heart rate is averaged over a minute, so short swings can remain. Indoor sessions
+without GPS give no value.

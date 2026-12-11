@@ -18,7 +18,8 @@ order.
 | Protocol: setup, side, equipment, stop condition | creates a new version | setup and stop condition are required; side and equipment optional |
 
 Text is trimmed; an empty optional field is "not given". A changed protocol (after trimming) is a new **version**
-numbered 1, 2, …; the newest is current, and new results go to it. Results keep the version they were taken under.
+numbered 1, 2, …; the newest is current. The result form names the selected version so a past attempt can be added
+to the version it was taken under. Results keep that version.
 
 ## History and best so far
 

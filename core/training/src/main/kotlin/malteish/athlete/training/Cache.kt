@@ -2,7 +2,7 @@ package malteish.athlete.training
 
 /**
  * Derived figures per session, kept in memory (spec 7: "Abgeleitet: neu berechenbarer Zwischenspeicher"). The key
- * holds everything the figure depends on (session, its active and elapsed time, parameters, method version), so a
+ * holds the session and recording sequence, durations, parameters and method version, so a
  * changed input is a different key and an old entry is simply never asked for again. Least recently used entries
  * are dropped beyond [maxEntries]. Thread-safe.
  */
@@ -27,11 +27,12 @@ class DerivedCache<K : Any, V : Any>(private val maxEntries: Int = 2_000) {
 }
 
 /**
- * What one session's TRIMP depends on. [activeMs] and [elapsedMs] change when a session is continued after an
- * interruption, so its heart rate may have changed; a finished session's heart rate never changes.
+ * What one session's TRIMP depends on. [lastSeq] changes when recording adds heart-rate samples or events.
+ * Corrections to the distance, effort rating and note have no effect on TRIMP.
  */
 data class TrimpKey(
     val sessionId: String,
+    val lastSeq: Long,
     val activeMs: Long?,
     val elapsedMs: Long?,
     val restBpm: Int,

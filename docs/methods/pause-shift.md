@@ -20,10 +20,11 @@ For every open session of the active plan whose date is marked:
 2. A session without a window **stays** ("no window"): only a window says how far the plan lets it move. You can
    still move it by hand.
 3. Otherwise it moves to the **first later day that is not marked**, no later than the window's last day and never
-   before today. If there is none it **stays** ("no free day within the window").
+   before today in the plan's time zone. If there is none it **stays** ("no free day within the window").
 
 Nothing changes until you apply the proposal; applying makes one local plan revision with the moves (inside their
-windows, so the windows do not change), which can be undone like any other revision. Relative deadlines are not part
+windows, so the windows do not change), which can be undone like any other revision. If the plan or proposed moves
+have changed since the preview, the app asks you to check the proposal again. Relative deadlines are not part
 of the plan format, so they are not shifted.
 
 ## Worked example

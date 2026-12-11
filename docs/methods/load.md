@@ -56,10 +56,10 @@ TRIMP = Σ Δt · HRr · a · e^(b · HRr), Δt in minutes, HRr = (HR − rest) 
 - **Coverage:** TRIMP is given only when valid heart rate covers **at least 90 %** of active time (product
   convention); otherwise it says "zu wenig Herzfrequenz" with the coverage.
 - The exponential weighting comes from a generic lactate curve of a small group, not from the person.
-- **Cache.** Each session's TRIMP is kept in memory under everything it depends on: session, active and elapsed time,
-  resting and maximum value, coefficients and this sheet's version (`TrimpKey`). A changed input is a new key, so
-  the cache never returns a stale value; it only saves reading the heart rate of every session again each time the
-  load view opens (`CacheTest`).
+- **Cache.** Each session's TRIMP is kept in memory by session ID, last recorded sequence, active and elapsed time,
+  resting and maximum heart rate, coefficients and method version (`TrimpKey`). The zone set selected for a session
+  is checked each time, so changed anchors use a new key and ineligible anchors give no TRIMP. Correcting a note,
+  distance or effort rating leaves TRIMP's inputs the same (`CacheTest`).
 
 ## Short and long average
 

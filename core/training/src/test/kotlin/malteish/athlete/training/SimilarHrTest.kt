@@ -12,13 +12,13 @@ class SimilarHrTest {
     private val min = 60_000L
 
     /** Fixes every 5 s heading north at 3 m/s, none strictly between [gapFrom] and [gapTo]. */
-    private fun track(endMs: Long, gapFrom: Long = -1, gapTo: Long = -1): List<Fix> {
+    private fun track(endMs: Long, gapFrom: Long = -1, gapTo: Long = -1, speed: (Long) -> Double = { 3.0 }): List<Fix> {
         var lat = 47.0
         val out = mutableListOf<Fix>()
         var t = 0L
         while (t <= endMs) {
             if (t !in (gapFrom + 1)..<gapTo) out += Fix(t, lat, 11.0, horizontalAccuracyM = 5f)
-            lat += Math.toDegrees(3.0 * 5 / earthRadius)
+            lat += Math.toDegrees(speed(t) * 5 / earthRadius)
             t += 5_000
         }
         return out
@@ -59,5 +59,14 @@ class SimilarHrTest {
         assertEquals(0L, off.timeInBandMs)
         val noTrack = assertIs<SimilarHrResult.NotAvailable>(SimilarHr.session(hr(20 * min), listOf(Interval(0, 20 * min)), emptyList(), HrBand.around(145)))
         assertEquals(SimilarHrProblem.NO_TRACK, noTrack.problem)
+    }
+
+    @Test
+    fun incompleteTrackAndUnevenSpeedAreExcludedEvenWithHeartRateInBand() {
+        val end = 16 * min
+        val fixes = track(end - 5_000) { t -> if (t in 10 * min..<10 * min + 15_000) 5.0 else 3.0 }
+        val r = assertIs<SimilarHrResult.NotAvailable>(SimilarHr.session(hr(end), listOf(Interval(0, end)), listOf(fixes), HrBand.around(145)))
+        assertEquals(4 * min, r.timeInBandMs)
+        assertEquals(mapOf(BlockOutcome.IN_BAND to 4, BlockOutcome.GPS_GAP to 1, BlockOutcome.NOT_STEADY to 1), r.blocks)
     }
 }

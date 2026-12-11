@@ -67,7 +67,10 @@ fun SimilarHrScreen(vm: TrainingViewModel, plan: PlanViewModel) {
     // Default centre: the median of the sessions' average heart rates, rounded to 5 bpm.
     val defaultCentre = remember(usable, sport) {
         val hrs = usable.filter { it.sport == sport }.mapNotNull { it.avgHr }.sorted()
-        if (hrs.isEmpty()) 140 else (Math.round(hrs[hrs.size / 2] / 5.0) * 5).toInt()
+        if (hrs.isEmpty()) 140 else {
+            val median = (hrs[(hrs.size - 1) / 2] + hrs[hrs.size / 2]) / 2
+            (Math.round(median / 5.0) * 5).toInt().coerceIn(SimilarHrParams.CENTRE_RANGE)
+        }
     }
     var centreText by rememberSaveable(sport) { mutableStateOf("") }
     val typed = centreText.trim().toIntOrNull()
@@ -139,7 +142,7 @@ fun SimilarHrScreen(vm: TrainingViewModel, plan: PlanViewModel) {
                 )
             },
             timeBase = "local training date of each session",
-            filter = "finished outdoor sessions of one sport with heart rate; one-minute blocks after 10 min warm-up, heart-rate coverage ≥ 90 %, mean in the band, no GPS break over 15 s, speed ≥ 0.5 m/s; method version ${SimilarHrParams.VERSION}",
+            filter = "finished outdoor sessions of one sport; one-minute blocks after 10 min warm-up, heart-rate coverage ≥ 90 %, mean in band, GPS covers the block without gaps over 15 s, mean speed ≥ 0.5 m/s with quarter-minute speed CV ≤ 10 %; method version ${SimilarHrParams.VERSION}",
             gaps = "a session with less than ${SimilarHrParams.MIN_TIME_MS / 60_000} min in the band has empty speed cells",
         )
         TableCard(stringResource(R.string.plan_table), table, "speed-at-similar-hr.csv", plan)
@@ -154,6 +157,7 @@ private fun excludedText(r: SimilarHrResult): String? {
         b[BlockOutcome.TOO_LITTLE_HR]?.let { stringResource(R.string.similar_blocks_hr, it) },
         b[BlockOutcome.GPS_GAP]?.let { stringResource(R.string.similar_blocks_gps, it) },
         b[BlockOutcome.STANDING]?.let { stringResource(R.string.similar_blocks_standing, it) },
+        b[BlockOutcome.NOT_STEADY]?.let { stringResource(R.string.similar_blocks_unsteady, it) },
     )
     return if (parts.isEmpty()) null else stringResource(R.string.similar_blocks_excluded, parts.joinToString())
 }

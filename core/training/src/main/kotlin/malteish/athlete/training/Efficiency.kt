@@ -123,7 +123,7 @@ object Efficiency {
         return sum
     }
 
-    private fun cv(values: List<Double>): Double {
+    internal fun cv(values: List<Double>): Double {
         if (values.size < 2) return 0.0
         val mean = values.average()
         if (mean <= 0) return Double.POSITIVE_INFINITY

@@ -28,12 +28,11 @@ session is open and the 60 s have not passed, the session screen says "Die 60 s 
 
 **Signal at 60 s.** The vibration at the end uses the Android vibration usage *alarm* (`USAGE_ALARM`), not
 *notification*. The user started a 60 s timer on purpose and usually has the phone locked in a pocket or on the
-floor; Android drops or mutes notification vibrations in silent mode on many devices and under Do Not Disturb, while
-alarm vibrations follow the alarm stream, which silent mode does not mute and Do Not Disturb lets through by
-default. That is the same choice a clock app makes for its timer. The vibration is a single 400 ms pulse, only for
-this user-started measurement; interval announcements keep their own usage. If the user also mutes alarms (alarm
-volume 0 on some devices, or a Do Not Disturb rule that blocks alarms), there is no vibration and the screen still
-shows the countdown and "fertig". This needs a device check (silent, vibrate-only and Do Not Disturb).
+floor. Android can play an alarm vibration in silent mode and when the user's Do Not Disturb policy allows alarms.
+The app uses the existing `VIBRATE` permission and requests no Do Not Disturb access or bypass. The vibration is a
+single 400 ms pulse for this user-started measurement. The countdown and "fertig" stay visible on screen when the
+device suppresses the signal. Device checks still cover silent mode, vibrate-only mode and Do Not Disturb with
+alarms allowed and blocked. [Android vibration API](https://developer.android.com/reference/android/os/Vibrator).
 
 ## Inputs and rule
 
