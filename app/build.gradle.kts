@@ -99,6 +99,7 @@ room3 {
 dependencies {
     implementation(project(":core:plan"))
     implementation(project(":core:recording"))
+    implementation(project(":core:hrv"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

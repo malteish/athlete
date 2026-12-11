@@ -2,9 +2,9 @@ package malteish.athlete.recording
 
 /**
  * One heart-rate value as received. [valid] is false when the strap reported no skin contact or a zero value;
- * such values are stored but not used for statistics.
+ * such values are stored but not used for statistics. [contact] is the strap's contact flag (null: not reported).
  */
-data class HrPoint(val utcMs: Long, val bpm: Int, val valid: Boolean = bpm > 0)
+data class HrPoint(val utcMs: Long, val bpm: Int, val valid: Boolean = bpm > 0, val contact: Boolean? = null)
 
 data class HrStats(
     val averageBpm: Double?,

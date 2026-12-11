@@ -90,8 +90,10 @@ enum class RawStatus {
 /** A received interval: when its beat was received, its length in ms (exact, not rounded) and its fate. */
 data class RawBeat(val timeMs: Long, val rrMs: Double, val status: RawStatus, val segment: Int)
 
-/** An interval of the corrected (NN) series. [corrected] is true if it was produced by a correction. */
-data class NnBeat(val timeMs: Long, val nnMs: Double, val corrected: Boolean)
+/** An interval of the corrected (NN) series; [source] is [RawStatus.KEPT] or the correction that produced it. */
+data class NnBeat(val timeMs: Long, val nnMs: Double, val source: RawStatus) {
+    val corrected: Boolean get() = source != RawStatus.KEPT
+}
 
 /** An uninterrupted stretch of analysed beats. */
 class Segment(val index: Int, val beats: List<NnBeat>) {
@@ -204,7 +206,7 @@ private fun classify(index: Int, members: List<Int>, raw: MutableList<RawBeat>, 
         val tolerance = p.relativeThreshold * med
         if (abs(rr[i] - med) <= tolerance) {
             mark(i, RawStatus.KEPT)
-            out += NnBeat(time, rr[i], corrected = false)
+            out += NnBeat(time, rr[i], RawStatus.KEPT)
             i++
             continue
         }
@@ -213,21 +215,21 @@ private fun classify(index: Int, members: List<Int>, raw: MutableList<RawBeat>, 
             if (k in 2..3 && abs(rr[i] / k - med) <= tolerance) {
                 mark(i, RawStatus.MISSED_SPLIT)
                 val part = rr[i] / k
-                for (m in 0 until k) out += NnBeat(time - (part * (k - 1 - m)).roundToLong(), part, corrected = true)
+                for (m in 0 until k) out += NnBeat(time - (part * (k - 1 - m)).roundToLong(), part, RawStatus.MISSED_SPLIT)
             } else {
                 mark(i, RawStatus.LONG_REPLACED)
-                out += NnBeat(time, med, corrected = true)
+                out += NnBeat(time, med, RawStatus.LONG_REPLACED)
             }
             i++
         } else {
             if (i + 1 < rr.size && abs(rr[i] + rr[i + 1] - med) <= tolerance) {
                 mark(i, RawStatus.EXTRA_MERGED)
                 mark(i + 1, RawStatus.EXTRA_MERGED)
-                out += NnBeat(raw[members[i + 1]].timeMs, rr[i] + rr[i + 1], corrected = true)
+                out += NnBeat(raw[members[i + 1]].timeMs, rr[i] + rr[i + 1], RawStatus.EXTRA_MERGED)
                 i += 2
             } else {
                 mark(i, RawStatus.SHORT_REPLACED)
-                out += NnBeat(time, med, corrected = true)
+                out += NnBeat(time, med, RawStatus.SHORT_REPLACED)
                 i++
             }
         }

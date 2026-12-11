@@ -11,6 +11,11 @@ import malteish.athlete.data.SessionDao
 import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.SessionEventEntity
 import malteish.athlete.data.SessionSummaryEntity
+import malteish.athlete.hrv.HrvResult
+import malteish.athlete.hrv.RrInput
+import malteish.athlete.hrv.RrNotification
+import malteish.athlete.hrv.Span
+import malteish.athlete.hrv.analyseHrv
 
 /** Everything the detail screen and the GPX export need, computed from the stored rows. */
 class SessionDetails(
@@ -29,6 +34,8 @@ class SessionDetails(
     val track: TrackSummary?,
     val rawStreams: List<RawStreamEntity>,
     val rawBytes: Long,
+    /** RR correction and HRV over active time; null without any RR interval. */
+    val hrv: HrvResult?,
 ) {
     val sport: Sport get() = Sport.valueOf(session.sport)
     val state: SessionState get() = SessionState.valueOf(session.state)
@@ -69,6 +76,7 @@ class SessionSummaries @Inject constructor(
             track = track,
             rawStreams = dao.rawStreams(id),
             rawBytes = raw.sessionBytes(id),
+            hrv = hrvOf(hrRows, active),
         )
     }
 
@@ -90,13 +98,19 @@ class SessionSummaries @Inject constructor(
         )
     }
 
+    private fun hrvOf(rows: List<HrSampleEntity>, active: List<Interval>): HrvResult? {
+        val notifications = rows.mapNotNull { r -> r.rr1024?.let { RrNotification(r.utcMs, decodeRr(it), r.contact) } }
+        if (notifications.none { it.rr1024.isNotEmpty() }) return null
+        return analyseHrv(RrInput(notifications, active.map { Span(it.startMs, it.endMs) }))
+    }
+
     companion object {
         /** Bump when any figure in the summary is computed differently; outdated rows are recomputed on view. */
         const val ALGORITHM_VERSION = 1
     }
 }
 
-fun HrSampleEntity.toPoint() = HrPoint(utcMs, bpm, valid = bpm > 0 && contact != false)
+fun HrSampleEntity.toPoint() = HrPoint(utcMs, bpm, valid = bpm > 0 && contact != false, contact = contact)
 
 fun LocationFixEntity.toFix() = Fix(utcMs, latitude, longitude, horizontalAccuracyM, speedMps, mslAltitudeM)
 
