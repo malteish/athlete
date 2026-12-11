@@ -63,6 +63,7 @@ class DatabaseDumpTest {
         withStrength: Boolean = withMorning,
         withPlans: Boolean = withStrength,
         withTraining: Boolean = withPlans,
+        withDays: Boolean = withTraining,
         withInstallRecord: Boolean = true,
     ) {
         if (withInstallRecord) c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
@@ -138,6 +139,16 @@ class DatabaseDumpTest {
             c.execSQL("INSERT INTO field_test VALUES ('t1', 'TALK', 1, '2026-12-09', 1765300000000, NULL, 'stages=120%3AC%2C130%3AU', 'windig')")
             c.execSQL("INSERT INTO goal VALUES ('trail-short', 'Kürzere Strecke', 'event', 'finish', 'event', 'at_least', NULL, NULL, NULL, NULL, NULL, '2027-09-18', '25 km', NULL, 0, 1765000000001, NULL, NULL)")
             c.execSQL("UPDATE goal SET fallback_key = 'trail-short' WHERE `key` = 'trail-2027'")
+        }
+        if (withDays) {
+            // Synthetic version-9 rows: a paused day with a note, a note-only day, a benchmark in two protocol versions with results.
+            c.execSQL("INSERT INTO day_entry VALUES ('2026-12-10', 'sick', 'Erkältung', 1765300000000)")
+            c.execSQL("INSERT INTO day_entry VALUES ('2026-12-11', NULL, 'Knie ruhig', 1765400000000)")
+            c.execSQL("INSERT INTO benchmark VALUES ('b1', 'Hängen', 's', 'higher', 'athlete:grip', 1765000000000, 0)")
+            c.execSQL("INSERT INTO benchmark_version VALUES ('b1', 1, 'Stange 3 cm', NULL, 'Kreide', 'Griff löst sich', 1765000000000)")
+            c.execSQL("INSERT INTO benchmark_version VALUES ('b1', 2, 'Stange 4 cm', 'beidseitig', NULL, 'Griff löst sich', 1765100000000)")
+            c.execSQL("INSERT INTO benchmark_result VALUES ('r1', 'b1', 1, '2026-12-01', 41.5, NULL, 1765000000000)")
+            c.execSQL("INSERT INTO benchmark_result VALUES ('r2', 'b1', 2, '2026-12-08', 35.0, 'neue Stange', 1765100000000)")
         }
     }
 
@@ -411,6 +422,52 @@ class DatabaseDumpTest {
         }
         assertNull(DatabaseDump.referenceProblem(target))
         target.execSQL("INSERT INTO field_test VALUES ('t', 'COOPER', 1, '2027-01-01', 1, '$sid', 'distance_m=2800', NULL)")
+        assertNull(DatabaseDump.referenceProblem(target))
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun version8BackupIsMigratedToTheDayAndBenchmarkTables() = runTest {
+        val source = open("v8.db")
+        createFromSchema(source, 8)
+        fill(source, withV4 = true, withDays = false)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "x8")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        assertEquals(8, summary.manifest.database.schemaVersion)
+        assertEquals(false, summary.manifest.database.tables.any { it.name in setOf("day_entry", "benchmark", "benchmark_version", "benchmark_result") })
+
+        val target = open("staged8.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 8 }.forEach { it.migrate(target) }
+        target.prepare("SELECT (SELECT COUNT(*) FROM day_entry) + (SELECT COUNT(*) FROM benchmark), (SELECT COUNT(*) FROM rest_day), (SELECT COUNT(*) FROM hr_zone_set)").use {
+            it.step()
+            assertEquals(0, it.getLong(0))
+            assertEquals(1, it.getLong(1))
+            assertEquals(1, it.getLong(2))
+        }
+        assertNull(DatabaseDump.referenceProblem(target))
+        target.execSQL("INSERT INTO benchmark_result VALUES ('r', 'nope', 1, '2027-01-01', 1.0, NULL, 1)")
+        assertNotNull(DatabaseDump.referenceProblem(target), "a result must name an existing benchmark version")
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun dayAndBenchmarkRowsSurviveTheRoundTripUnchanged() = runTest {
+        val source = open("days.db")
+        createFromSchema(source, AppDatabase.VERSION)
+        fill(source, withV4 = true)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "xd")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        val target = open("days-target.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        val tables = listOf("day_entry", "benchmark", "benchmark_version", "benchmark_result")
+        val before = contents(source).filterKeys { it in tables }
+        assertEquals(tables.sorted(), before.keys.sorted())
+        assertEquals(before, contents(target).filterKeys { it in tables })
         assertNull(DatabaseDump.referenceProblem(target))
         source.close()
         target.close()

@@ -64,3 +64,59 @@ data class FieldTestEntity(
     val inputs: String,
     val note: String?,
 )
+
+/*
+ * Version 9: day entries (spec 3.11 "Tagesnotiz und Pause-Marker", 3.4) and benchmarks (spec 3.4).
+ */
+
+/**
+ * One local day: a pause marker and/or a day note. [pause] is a [malteish.athlete.plan.PauseKind] id (sick, travel,
+ * pause) or null; [note] is free text or null. A row with neither is deleted rather than kept.
+ */
+@Entity(tableName = "day_entry")
+data class DayEntryEntity(
+    @PrimaryKey @ColumnInfo(name = "local_date") val localDate: String,
+    val pause: String?,
+    val note: String?,
+    @ColumnInfo(name = "updated_utc_ms") val updatedUtcMs: Long,
+)
+
+/**
+ * A freely defined test (spec 3.4 "Benchmark"). The protocol lives in [BenchmarkVersionEntity]: changing setup,
+ * side, equipment or stop condition makes a new version, so results of different versions are never compared.
+ * [direction] is "higher" or "lower" (which way is better); [abilities] are ability refs, comma-separated.
+ */
+@Entity(tableName = "benchmark")
+data class BenchmarkEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val unit: String,
+    val direction: String,
+    val abilities: String,
+    @ColumnInfo(name = "created_utc_ms") val createdUtcMs: Long,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+)
+
+/** One protocol version of a benchmark; never changed once results refer to it. */
+@Entity(tableName = "benchmark_version", primaryKeys = ["benchmark_id", "version"])
+data class BenchmarkVersionEntity(
+    @ColumnInfo(name = "benchmark_id") val benchmarkId: String,
+    val version: Int,
+    val setup: String,
+    val side: String?,
+    val equipment: String?,
+    @ColumnInfo(name = "stop_condition") val stopCondition: String,
+    @ColumnInfo(name = "created_utc_ms") val createdUtcMs: Long,
+)
+
+/** One attempt: value in the benchmark's unit under protocol [version]. */
+@Entity(tableName = "benchmark_result", indices = [Index("benchmark_id")])
+data class BenchmarkResultEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "benchmark_id") val benchmarkId: String,
+    val version: Int,
+    @ColumnInfo(name = "local_date") val localDate: String,
+    val value: Double,
+    val note: String?,
+    @ColumnInfo(name = "created_utc_ms") val createdUtcMs: Long,
+)

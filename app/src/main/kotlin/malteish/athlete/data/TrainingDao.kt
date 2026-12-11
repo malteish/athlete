@@ -39,3 +39,40 @@ interface TrainingDao {
     @Query("DELETE FROM field_test WHERE id = :id")
     suspend fun deleteFieldTest(id: String)
 }
+
+/** Day entries and benchmarks (version 9). */
+@Dao
+interface DayDao {
+    @Query("SELECT * FROM day_entry ORDER BY local_date")
+    fun observeDays(): Flow<List<DayEntryEntity>>
+
+    @Upsert
+    suspend fun putDay(row: DayEntryEntity)
+
+    @Query("DELETE FROM day_entry WHERE local_date = :date")
+    suspend fun deleteDay(date: String)
+
+    @Query("SELECT * FROM day_entry WHERE local_date = :date")
+    suspend fun day(date: String): DayEntryEntity?
+
+    @Query("SELECT * FROM benchmark ORDER BY name, id")
+    fun observeBenchmarks(): Flow<List<BenchmarkEntity>>
+
+    @Query("SELECT * FROM benchmark_version ORDER BY benchmark_id, version")
+    fun observeBenchmarkVersions(): Flow<List<BenchmarkVersionEntity>>
+
+    @Query("SELECT * FROM benchmark_result ORDER BY local_date, created_utc_ms")
+    fun observeBenchmarkResults(): Flow<List<BenchmarkResultEntity>>
+
+    @Upsert
+    suspend fun putBenchmark(row: BenchmarkEntity)
+
+    @Insert
+    suspend fun insertBenchmarkVersion(row: BenchmarkVersionEntity)
+
+    @Insert
+    suspend fun insertBenchmarkResult(row: BenchmarkResultEntity)
+
+    @Query("DELETE FROM benchmark_result WHERE id = :id")
+    suspend fun deleteBenchmarkResult(id: String)
+}

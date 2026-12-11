@@ -40,6 +40,10 @@ import androidx.sqlite.execSQL
         HrZoneSetEntity::class,
         RestDayEntity::class,
         FieldTestEntity::class,
+        DayEntryEntity::class,
+        BenchmarkEntity::class,
+        BenchmarkVersionEntity::class,
+        BenchmarkResultEntity::class,
     ],
     version = AppDatabase.VERSION,
     exportSchema = true,
@@ -53,9 +57,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun strengthDao(): StrengthDao
     abstract fun planDao(): PlanDao
     abstract fun trainingDao(): TrainingDao
+    abstract fun dayDao(): DayDao
 
     companion object {
-        const val VERSION = 8
+        const val VERSION = 9
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -110,7 +115,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+        /** Version 9 adds day entries (pause markers, day notes) and benchmarks. Only new tables. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MIGRATION_8_9_SQL.forEach(connection::execSQL)
+            }
+        }
+
+        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
     }
 }
 
@@ -183,4 +195,13 @@ internal val MIGRATION_7_8_SQL = listOf(
     "CREATE TABLE `rest_day` (`local_date` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`local_date`))",
     "CREATE TABLE `field_test` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `method_version` INTEGER NOT NULL, `local_date` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, `source_session_id` TEXT, `inputs` TEXT NOT NULL, `note` TEXT, PRIMARY KEY(`id`))",
     "CREATE INDEX `index_field_test_kind` ON `field_test` (`kind`)",
+)
+
+/** Day entries and benchmarks; must match `schemas/…/9.json` (MigrationTest checks that). */
+internal val MIGRATION_8_9_SQL = listOf(
+    "CREATE TABLE `day_entry` (`local_date` TEXT NOT NULL, `pause` TEXT, `note` TEXT, `updated_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`local_date`))",
+    "CREATE TABLE `benchmark` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `unit` TEXT NOT NULL, `direction` TEXT NOT NULL, `abilities` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, `archived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+    "CREATE TABLE `benchmark_version` (`benchmark_id` TEXT NOT NULL, `version` INTEGER NOT NULL, `setup` TEXT NOT NULL, `side` TEXT, `equipment` TEXT, `stop_condition` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`benchmark_id`, `version`))",
+    "CREATE TABLE `benchmark_result` (`id` TEXT NOT NULL, `benchmark_id` TEXT NOT NULL, `version` INTEGER NOT NULL, `local_date` TEXT NOT NULL, `value` REAL NOT NULL, `note` TEXT, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_benchmark_result_benchmark_id` ON `benchmark_result` (`benchmark_id`)",
 )

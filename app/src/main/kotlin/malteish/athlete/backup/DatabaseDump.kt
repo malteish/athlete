@@ -199,6 +199,15 @@ object DatabaseDump {
                 if (cycles > 0) return "goal: $cycles goals in fallback cycles"
             }
         }
+        // Benchmarks (version 9): versions belong to a benchmark, results to a version of their benchmark.
+        if ("benchmark" in names && "benchmark_version" in names) {
+            val orphans = count("SELECT COUNT(*) FROM benchmark_version WHERE benchmark_id NOT IN (SELECT id FROM benchmark)")
+            if (orphans > 0) return "benchmark_version: $orphans rows without benchmark"
+            if ("benchmark_result" in names) {
+                val results = count("SELECT COUNT(*) FROM benchmark_result r WHERE NOT EXISTS (SELECT 1 FROM benchmark_version v WHERE v.benchmark_id = r.benchmark_id AND v.version = r.version)")
+                if (results > 0) return "benchmark_result: $results rows without their benchmark version"
+            }
+        }
         if ("morning_measurement" in names && "morning_protocol" in names) {
             val orphans = count("SELECT COUNT(*) FROM morning_measurement WHERE protocol_version NOT IN (SELECT version FROM morning_protocol)")
             if (orphans > 0) return "morning_measurement: $orphans rows without protocol"
