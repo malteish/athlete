@@ -580,7 +580,8 @@
     <string name="restore_error_limits">The file exceeds the size or entry limits for backups.</string>
     <string name="restore_error_space">Not enough free space on this phone.</string>
     <string name="restore_error_access">The file cannot be opened.</string>
-    <string name="restore_error_recording">Not possible while a session or morning measurement is recording.</string>
+    <string name="restore_error_recording">Not possible while a session or morning measurement is recording or a strength workout is open. Finish it first.</string>
+    <string name="restore_error_switch">The checked backup could not be switched in when the app restarted, so the restore was undone. You can start it again.</string>
     <string name="restore_error_read">Reading the file failed.</string>
     <string name="restore_error_other">An unexpected error occurred.</string>
     <string name="profile_data_open">Backup, restore</string>

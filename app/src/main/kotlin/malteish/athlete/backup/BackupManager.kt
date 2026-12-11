@@ -445,6 +445,9 @@ class BackupManager @Inject constructor(
     /** Whether a checked restore waits for the restart, e.g. after the screen that staged it was recreated. */
     fun restoreReady(): Boolean = File(File(File(context.filesDir, RESTORE_DIR), STAGED), READY).exists()
 
+    /** True once after a restart that could not switch a checked restore in and kept the current data. */
+    fun takeSwitchFailure(): Boolean = RestoreSwitch.takeSwitchFailure(context.filesDir)
+
     /** Restarts the app so the staged data are switched in before the database opens. */
     fun restartApp() {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return

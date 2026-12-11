@@ -124,6 +124,26 @@ class RestoreSwitchTest {
     }
 
     @Test
+    fun aFreshSwitchThatFailsIsUndoneSoTheAppStartsWithItsData() {
+        current()
+        staged(ready = false)
+        // A READY marker that cannot be removed: the failure comes after every file has been moved.
+        File(files, "restore/staged/READY/blocker").apply { parentFile.mkdirs() }.writeText("1")
+
+        assertFalse(RestoreSwitch.apply(files, db, cache))
+        assertEquals("old db", db.readText())
+        assertEquals("old wal", File(db.path + "-wal").readText())
+        assertEquals("old raw", File(files, "raw/a/ecg.athraw").readText())
+        assertFalse(File(files, "raw/b").exists())
+        assertFalse(RestoreSwitch.pending(files), "recording is not blocked by an undone restore")
+        assertTrue(RestoreSwitch.takeSwitchFailure(files))
+        assertFalse(RestoreSwitch.takeSwitchFailure(files), "reported once")
+        // The next start finds nothing to do.
+        assertFalse(RestoreSwitch.apply(files, db, cache))
+        assertEquals("old db", db.readText())
+    }
+
+    @Test
     fun stagingWaitsForARecordingStartAndRejectsAnActiveRecording() = runTest {
         val finishStarting = CompletableDeferred<Unit>()
         var active = false

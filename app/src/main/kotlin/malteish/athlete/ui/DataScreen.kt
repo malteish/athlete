@@ -80,7 +80,14 @@ class DataViewModel @Inject constructor(
     /** A running morning measurement blocks backup and restore like a recording session. */
     val morningLive = morning.live
     // A restore staged earlier still waits for the restart; recording is blocked until then, so offer it again.
-    private val _restore = MutableStateFlow<RestoreUi>(if (backups.restoreReady()) RestoreUi.Ready else RestoreUi.Idle)
+    // A restore the last restart could not switch in was undone; say so once.
+    private val _restore = MutableStateFlow<RestoreUi>(
+        when {
+            backups.restoreReady() -> RestoreUi.Ready
+            backups.takeSwitchFailure() -> RestoreUi.Failed(R.string.restore_error_switch, null)
+            else -> RestoreUi.Idle
+        },
+    )
     val restore: StateFlow<RestoreUi> = _restore.asStateFlow()
     private val _lastRun = MutableStateFlow<BackupFailure?>(null)
 

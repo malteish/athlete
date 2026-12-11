@@ -226,6 +226,27 @@ class DatabaseDumpTest {
     }
 
     @Test
+    fun aDatabaseMigratedOnTheDeviceRestoresAgainstTheExportedSchema() = runTest {
+        // Real devices that installed an early version carry a migrated database, not one built from the schema:
+        // a backup of it must match the current exported schema (tables, column names and types, paths).
+        open("migrated.db").use { source ->
+            createFromSchema(source, 1)
+            AppDatabase.MIGRATIONS.forEach { it.migrate(source) }
+            source.execSQL("PRAGMA user_version = ${AppDatabase.VERSION}")
+            fill(source, withV4 = true)
+            val extracted = File(tmp, "xm")
+            val summary = BackupArchiveReader.read(ByteArrayInputStream(backup(source, null)), null, extractTo = extracted)
+            open("migrated-target.db").use { target ->
+                DatabaseDump.load(target, summary.manifest.database, extracted, schema(AppDatabase.VERSION))
+                val before = contents(source).mapValues { (_, rows) -> rows.toSet() }
+                val after = contents(target).mapValues { (_, rows) -> rows.toSet() }
+                assertEquals(before.keys, after.keys)
+                assertNull(DatabaseDump.referenceProblem(target))
+            }
+        }
+    }
+
+    @Test
     fun version2RestoresWithTheTrustedSchemaAndMigratesToCurrent() = runTest {
         open("version2.db").use { source ->
             createFromSchema(source, 2)
