@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import malteish.athlete.backup.BackupManager
 import malteish.athlete.data.AppDatabase
 import malteish.athlete.data.InstallRecordDao
 import malteish.athlete.data.SessionDao
@@ -59,8 +60,12 @@ class AppViewModel @Inject constructor(
     private val rawStore: RawStreamStore,
     private val settings: SettingDao,
     private val announcer: Announcer,
+    private val backups: BackupManager,
 ) : ViewModel() {
     val live = engine.live
+    val backupStatus = backups.status
+
+    fun refreshBackupStatus() = backups.refresh()
     val voice = announcer.voice
     val sensorStatus = sensor.status
 

@@ -1,0 +1,189 @@
+package malteish.athlete.backup
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import malteish.athlete.data.AppDatabase
+import org.junit.After
+import org.junit.Test
+
+/**
+ * Full backup of the database without a phone: a database built from the exported Room schema is written into an
+ * archive (also encrypted), read back with all checks, loaded into a fresh database and compared row by row.
+ */
+class DatabaseDumpTest {
+    private val schemaDir = File("schemas/${AppDatabase::class.java.name}")
+    private val tmp: File = Files.createTempDirectory("dump").toFile()
+
+    @After
+    fun cleanUp() {
+        tmp.deleteRecursively()
+    }
+
+    private fun open(name: String): SQLiteConnection = BundledSQLiteDriver().open(File(tmp, name).path)
+
+    private fun createFromSchema(c: SQLiteConnection, version: Int) {
+        val db = Json.parseToJsonElement(File(schemaDir, "$version.json").readText()).jsonObject.getValue("database").jsonObject
+        db.getValue("entities").jsonArray.map { it.jsonObject }.forEach { e ->
+            val table = e.getValue("tableName").jsonPrimitive.content
+            c.execSQL(e.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+            e["indices"]?.jsonArray?.forEach { i -> c.execSQL(i.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
+        }
+        db["setupQueries"]?.jsonArray?.forEach { c.execSQL(it.jsonPrimitive.content) }
+        c.execSQL("PRAGMA user_version = $version")
+    }
+
+    private val sid = "0194f7a0-0000-7000-8000-000000000001"
+
+    private fun fill(c: SQLiteConnection, withV4: Boolean) {
+        c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
+        val v4cols = if (withV4) ", manual, program" else ""
+        val v4vals = if (withV4) ", 0, 'walk 300; 8x(run 60; walk 90)'" else ""
+        c.execSQL(
+            "INSERT INTO session (id, sport, outdoor, state, start_utc_ms, end_utc_ms, time_zone, local_date, last_seq, last_persisted_utc_ms, sensor_id, sensor_name$v4cols) " +
+                "VALUES ('$sid', 'RUNNING', 1, 'FINISHED', 1765000000000, 1765003600000, 'Europe/Berlin', '2026-12-06', 3, 1765003600000, NULL, 'Polar H10 \"Ä\"'$v4vals)",
+        )
+        c.execSQL("INSERT INTO session_event (session_id, seq, type, utc_ms, elapsed_ns, detail) VALUES ('$sid', 1, 'START', 1765000000000, 123456789012, NULL)")
+        c.execSQL("INSERT INTO hr_sample (session_id, seq, utc_ms, elapsed_ns, bpm, rr_1024, contact) VALUES ('$sid', 2, 1765000001000, 1, 131, x'00ff0402', NULL)")
+        c.execSQL(
+            "INSERT INTO location_fix VALUES ('$sid', 3, 1765000002000, 2, 1765000002000, 52.520008, 13.404954, 34.5, NULL, 3.9, NULL, 2.75, NULL, 0.1, 'gps')",
+        )
+        c.execSQL("INSERT INTO raw_stream VALUES ('$sid', 'ecg', 'raw/$sid/ecg.athraw', 'athraw/1', 'sampleRateHz=130', 1, 73, 400)")
+        if (withV4) {
+            c.execSQL("INSERT INTO session_correction VALUES ('c1', '$sid', 'RPE', '6', 1765003700000, NULL)")
+            c.execSQL("INSERT INTO session_correction VALUES ('c2', '$sid', 'DISTANCE_M', NULL, 1765003800000, 1765003900000)")
+            c.execSQL("INSERT INTO setting VALUES ('interval_setup', 'warm=5;reps=8')")
+        }
+    }
+
+    /** Every row of every table, as text, for comparison. */
+    private fun contents(c: SQLiteConnection): Map<String, List<String>> = DatabaseDump.tables(c).associate { t ->
+        t.name to c.prepare("SELECT * FROM `${t.name}` ORDER BY rowid").use { st ->
+            buildList {
+                while (st.step()) {
+                    add((0 until st.getColumnCount()).joinToString("|") { i ->
+                        if (st.isNull(i)) "NULL" else when (t.columns[i].type) {
+                            "BLOB" -> st.getBlob(i).joinToString(",")
+                            "REAL" -> st.getDouble(i).toString()
+                            else -> st.getText(i)
+                        }
+                    })
+                }
+            }
+        }
+    }
+
+    private fun backup(c: SQLiteConnection, passphrase: CharArray?): ByteArray {
+        val out = ByteArrayOutputStream()
+        BackupArchiveWriter(out, passphrase, iterations = 1_000).use { w ->
+            val db = DatabaseDump.dump(c, w)
+            w.add("raw/$sid/ecg.athraw", ByteArrayInputStream(ByteArray(400) { it.toByte() }))
+            w.finish(
+                Manifest(
+                    createdUtcMs = 1, app = AppInfo("malteish.athlete", "test", 1), database = db,
+                    codecs = mapOf("rows" to RowCodec.CODEC, "raw" to "athraw/1"), files = emptyList(),
+                ),
+            )
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun roundTripKeepsEveryRowAndTheSchemaVersion() = runTest {
+        for (passphrase in listOf(null, "long enough passphrase".toCharArray())) {
+            val source = open("source.db")
+            createFromSchema(source, AppDatabase.VERSION)
+            fill(source, withV4 = true)
+            val bytes = backup(source, passphrase)
+
+            val extracted = File(tmp, "x").apply { deleteRecursively() }
+            val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), passphrase, extractTo = extracted)
+            val target = open("target.db")
+            DatabaseDump.load(target, summary.manifest.database, extracted)
+
+            assertEquals(contents(source), contents(target))
+            assertEquals(AppDatabase.VERSION, DatabaseDump.userVersion(target))
+            assertNull(DatabaseDump.referenceProblem(target))
+            assertEquals(listOf("raw/$sid/ecg.athraw"), DatabaseDump.rawFileReferences(target))
+            assertEquals(true, File(extracted, "raw/$sid/ecg.athraw").isFile)
+            source.close()
+            target.close()
+            File(tmp, "source.db").delete()
+            File(tmp, "target.db").delete()
+        }
+    }
+
+    @Test
+    fun snapshotWithVacuumIntoIsComplete() = runTest {
+        val source = open("live.db")
+        createFromSchema(source, AppDatabase.VERSION)
+        fill(source, withV4 = true)
+        val snap = File(tmp, "snap.db")
+        source.prepare("VACUUM INTO ?").use { it.bindText(1, snap.path); it.step() }
+        val copy = open("snap.db")
+        assertEquals(contents(source), contents(copy))
+        assertEquals(AppDatabase.VERSION, DatabaseDump.userVersion(copy))
+        source.close()
+        copy.close()
+    }
+
+    @Test
+    fun olderBackupIsLoadedAsIsAndMigratedSeparately() = runTest {
+        val source = open("v3.db")
+        createFromSchema(source, 3)
+        fill(source, withV4 = false)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "x3")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        assertEquals(3, summary.manifest.database.schemaVersion)
+
+        val target = open("staged.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted)
+        assertEquals(3, DatabaseDump.userVersion(target))
+        // What Room does when it opens the staged database: run the missing migrations.
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 3 }.forEach { it.migrate(target) }
+        target.prepare("SELECT sensor_name, manual FROM session").use {
+            it.step()
+            assertEquals("Polar H10 \"Ä\"", it.getText(0))
+            assertEquals(0, it.getLong(1))
+        }
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun orphanRowsAndRowCountMismatchAreFound() = runTest {
+        val c = open("orphan.db")
+        createFromSchema(c, AppDatabase.VERSION)
+        fill(c, withV4 = true)
+        c.execSQL("INSERT INTO hr_sample (session_id, seq, utc_ms, elapsed_ns, bpm, rr_1024, contact) VALUES ('missing', 1, 1, 1, 80, NULL, NULL)")
+        assertNotNull(DatabaseDump.referenceProblem(c))
+
+        val bytes = backup(c, null)
+        val extracted = File(tmp, "xo")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        val lying = summary.manifest.database.copy(
+            tables = summary.manifest.database.tables.map { if (it.name == "hr_sample") it.copy(rows = 99) else it },
+        )
+        val target = open("lying.db")
+        val e = assertFailsWith<BackupException> { DatabaseDump.load(target, lying, extracted) }
+        assertEquals(BackupException.Kind.CORRUPT, e.kind)
+        // The failed load leaves no half-filled tables behind.
+        assertEquals(emptyList(), DatabaseDump.tables(target).map { it.name })
+        c.close()
+        target.close()
+    }
+}

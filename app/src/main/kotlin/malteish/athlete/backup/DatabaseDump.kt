@@ -1,0 +1,147 @@
+package malteish.athlete.backup
+
+import androidx.sqlite.SQLITE_DATA_BLOB
+import androidx.sqlite.SQLITE_DATA_FLOAT
+import androidx.sqlite.SQLITE_DATA_INTEGER
+import androidx.sqlite.SQLITE_DATA_NULL
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
+import androidx.sqlite.execSQL
+import java.io.File
+
+/**
+ * Turns a database into `jsonl/1` table files and back, table by table, without knowing the entities: what is
+ * in the database is what is in the backup, including Room's own `room_master_table`, so a restored database
+ * opens with the same schema version and is migrated by Room like any older database (spec 4, Wiederherstellung 2).
+ */
+object DatabaseDump {
+    private val tableName = Regex("^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+
+    fun userVersion(connection: SQLiteConnection): Int =
+        connection.prepare("PRAGMA user_version").use { if (it.step()) it.getLong(0).toInt() else 0 }
+
+    /** Tables of the database with their statements and columns; rows are counted while dumping. */
+    fun tables(connection: SQLiteConnection): List<TableInfo> {
+        val tables = connection.prepare(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata' ORDER BY name",
+        ).use { st -> buildList { while (st.step()) add(st.getText(0) to st.getText(1)) } }
+        return tables.map { (name, sql) ->
+            require(tableName.matches(name)) { "unexpected table name" }
+            val indices = connection.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL ORDER BY name").use { st ->
+                st.bindText(1, name)
+                buildList { while (st.step()) add(st.getText(0)) }
+            }
+            val columns = connection.prepare("PRAGMA table_info(`$name`)").use { st ->
+                buildList { while (st.step()) add(ColumnInfo(st.getText(1), st.getText(2))) }
+            }
+            TableInfo(name, sql, indices, columns, rows = 0, file = ArchivePaths.table(name.lowercase()))
+        }
+    }
+
+    /** Writes every table into [writer]; returns the database part of the manifest. */
+    fun dump(connection: SQLiteConnection, writer: BackupArchiveWriter): DatabaseInfo {
+        val version = userVersion(connection)
+        val tables = tables(connection).map { t ->
+            var rows = 0L
+            writer.write(t.file) { out ->
+                connection.prepare("SELECT ${t.columns.joinToString { "`${it.name}`" }} FROM `${t.name}` ORDER BY rowid").use { st ->
+                    while (st.step()) {
+                        out.write(RowCodec.encode(t.columns, t.columns.indices.map { st.value(it) }).toByteArray(Charsets.UTF_8))
+                        out.write('\n'.code)
+                        rows++
+                    }
+                }
+            }
+            t.copy(rows = rows)
+        }
+        return DatabaseInfo(version, tables)
+    }
+
+    private fun SQLiteStatement.value(i: Int): SqlValue = when (getColumnType(i)) {
+        SQLITE_DATA_NULL -> SqlValue.Null
+        SQLITE_DATA_INTEGER -> SqlValue.Integer(getLong(i))
+        SQLITE_DATA_FLOAT -> SqlValue.Real(getDouble(i))
+        SQLITE_DATA_BLOB -> SqlValue.Blob(getBlob(i))
+        else -> SqlValue.Text(getText(i))
+    }
+
+    /**
+     * Creates the tables of [database] in the empty database behind [connection] and fills them from the table files
+     * below [dir], in one transaction. Row counts must match the manifest.
+     */
+    fun load(connection: SQLiteConnection, database: DatabaseInfo, dir: File) {
+        connection.execSQL("BEGIN IMMEDIATE")
+        try {
+            for (t in database.tables) {
+                if (!tableName.matches(t.name) || !t.createSql.trimStart().startsWith("CREATE TABLE", ignoreCase = true)) {
+                    throw BackupException(BackupException.Kind.CORRUPT, "unexpected table definition")
+                }
+                connection.execSQL(t.createSql)
+                val insert = "INSERT INTO `${t.name}` (${t.columns.joinToString { "`${it.name}`" }}) VALUES (${t.columns.joinToString { "?" }})"
+                var rows = 0L
+                connection.prepare(insert).use { st ->
+                    File(dir, t.file).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                        for (line in lines) {
+                            if (line.isEmpty()) continue
+                            val values = RowCodec.decode(t.columns, line)
+                            values.forEachIndexed { i, v ->
+                                when (v) {
+                                    SqlValue.Null -> st.bindNull(i + 1)
+                                    is SqlValue.Integer -> st.bindLong(i + 1, v.value)
+                                    is SqlValue.Real -> st.bindDouble(i + 1, v.value)
+                                    is SqlValue.Text -> st.bindText(i + 1, v.value)
+                                    is SqlValue.Blob -> st.bindBlob(i + 1, v.value)
+                                }
+                            }
+                            st.step()
+                            st.reset()
+                            st.clearBindings()
+                            rows++
+                        }
+                    }
+                }
+                if (rows != t.rows) throw BackupException(BackupException.Kind.CORRUPT, "${t.name}: $rows rows, manifest says ${t.rows}")
+                for (index in t.indexSql) {
+                    if (!index.trimStart().startsWith("CREATE", ignoreCase = true) || !index.contains("INDEX", ignoreCase = true)) {
+                        throw BackupException(BackupException.Kind.CORRUPT, "unexpected index definition")
+                    }
+                    connection.execSQL(index)
+                }
+            }
+            connection.execSQL("PRAGMA user_version = ${database.schemaVersion}")
+            connection.execSQL("COMMIT")
+        } catch (e: Throwable) {
+            runCatching { connection.execSQL("ROLLBACK") }
+            throw e
+        }
+    }
+
+    /**
+     * Checks references (spec 4, Wiederherstellung 1): every row that belongs to a session points to an existing
+     * session. Returns a description of the first problem, or null.
+     */
+    fun referenceProblem(connection: SQLiteConnection): String? {
+        val tables = tables(connection)
+        if (tables.none { it.name == "session" }) return null
+        for (t in tables) {
+            if (t.name == "session" || t.columns.none { it.name == "session_id" }) continue
+            val orphans = connection.prepare("SELECT COUNT(*) FROM `${t.name}` WHERE session_id NOT IN (SELECT id FROM session)").use {
+                it.step()
+                it.getLong(0)
+            }
+            if (orphans > 0) return "${t.name}: $orphans rows without session"
+        }
+        return null
+    }
+
+    /** Relative raw file names the database refers to (`raw_stream.file_name`). */
+    fun rawFileReferences(connection: SQLiteConnection): List<String> {
+        val hasTable = connection.prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'raw_stream'").use { it.step(); it.getLong(0) > 0 }
+        if (!hasTable) return emptyList()
+        return connection.prepare("SELECT file_name FROM raw_stream").use { st -> buildList { while (st.step()) add(st.getText(0)) } }
+    }
+
+    /** Session ids, for deciding which raw directories belong into a backup. */
+    fun sessionIds(connection: SQLiteConnection): Set<String> =
+        connection.prepare("SELECT id FROM session").use { st -> buildSet { while (st.step()) add(st.getText(0)) } }
+}

@@ -179,7 +179,7 @@
     <string name="raw_none">Kein EKG und keine Beschleunigung aufgezeichnet.</string>
     <string name="raw_files_total">Rohdateien auf diesem Telefon</string>
     <string name="delete_title">Einheit löschen?</string>
-    <string name="delete_text">Die Einheit vom %1$s wird endgültig gelöscht: %2$d Herzfrequenzwerte, %3$d Standortfixes und die Rohdateien (%4$s). Planverknüpfungen gibt es noch nicht. Bereits exportierte oder geteilte Dateien bleiben unberührt.</string>
+    <string name="delete_text">Die Einheit vom %1$s wird endgültig gelöscht: %2$d Herzfrequenzwerte, %3$d Standortfixes, die Rohdateien (%4$s), Einträge und Korrekturen. Planverknüpfungen gibt es noch nicht. Bestehende Sicherungen und bereits exportierte oder geteilte Dateien enthalten sie weiterhin.</string>
 
     <!-- Plan -->
     <string name="plan_title">Pläne</string>
@@ -198,7 +198,6 @@
     <string name="storage_raw">Rohdateien (EKG, Beschleunigung)</string>
     <string name="storage_hint">Auf diesem Telefon gemessen, nicht geschätzt.</string>
     <string name="profile_data">Daten und Sicherung</string>
-    <string name="profile_data_not_yet">Sicherung, Wiederherstellung und weitere Exporte kommen in einer späteren Version. Bis dahin liegen die Daten nur auf diesem Telefon; GPX-Export gibt es je Einheit.</string>
     <string name="about_hint">Version, Kanal, Startzähler und Datenbankschema</string>
 
     <!-- Notification -->
@@ -308,4 +307,75 @@
     <string name="rpe_5">schwer</string>
     <string name="rpe_7">sehr schwer</string>
     <string name="rpe_10">maximal</string>
+    <!-- Sicherung und Wiederherstellung (Spezifikation 4) -->
+    <string name="backup_title">Sicherung</string>
+    <string name="backup_never">Noch keine erfolgreiche Sicherung. Bis dahin liegen deine Daten nur auf diesem Telefon.</string>
+    <string name="backup_last_success">Letzte erfolgreiche Sicherung</string>
+    <string name="backup_target">Gespeichert in</string>
+    <string name="backup_size">Größe</string>
+    <string name="backup_last_failure">Letzter Versuch %1$s fehlgeschlagen: %2$s</string>
+    <string name="backup_overdue">Die tägliche Sicherung ist überfällig.</string>
+    <string name="backup_running">Sichern und prüfen …</string>
+    <string name="action_backup_now">Jetzt sichern</string>
+    <string name="backup_done_checked">Geschrieben, erneut gelesen und geprüft.</string>
+    <string name="backup_settings">Einstellungen der Sicherung</string>
+    <string name="backup_folder">Ordner</string>
+    <string name="backup_folder_none">keiner gewählt</string>
+    <string name="action_choose_folder">Ordner wählen</string>
+    <string name="backup_folder_error">Dieser Ordner lässt sich nicht verwenden. Bitte einen anderen wählen.</string>
+    <string name="backup_folder_hint">Jeder Ordner geht, etwa einer, den Syncthing oder Nextcloud synchronisiert. Die App behält den Zugriff, bis du einen anderen Ordner wählst.</string>
+    <string name="backup_daily">Täglich sichern</string>
+    <string name="backup_encrypt">Mit Passphrase verschlüsseln</string>
+    <string name="backup_encrypt_hint">Ohne Passphrase lässt sich eine verschlüsselte Sicherung nicht wiederherstellen, auch nicht durch die App. Bewahre sie sicher außerhalb dieses Telefons auf.</string>
+    <string name="backup_keep_hint">Die %1$d neuesten Sicherungen bleiben erhalten. Eine neue Sicherung ersetzt eine ältere erst, wenn sie erneut gelesen und geprüft ist.</string>
+    <string name="backup_passphrase_title">Passphrase für Sicherungen</string>
+    <string name="backup_passphrase_text">Mindestens %1$d Zeichen. Du brauchst sie zum Wiederherstellen, auch auf einem neuen Telefon.</string>
+    <string name="backup_passphrase">Passphrase</string>
+    <string name="backup_passphrase_repeat">Passphrase wiederholen</string>
+    <string name="backup_passphrase_mismatch">Die beiden Eingaben unterscheiden sich.</string>
+    <string name="backup_fail_no_folder">Kein Ordner gewählt.</string>
+    <string name="backup_fail_access">Die App kann nicht mehr in den Sicherungsordner schreiben. Bitte den Ordner neu wählen.</string>
+    <string name="backup_fail_target_full">Der Sicherungsordner ist voll. Die vorige Sicherung bleibt erhalten.</string>
+    <string name="backup_fail_local_space">Zu wenig freier Speicher auf dem Telefon, um die Sicherung vorzubereiten.</string>
+    <string name="backup_fail_recording">Während einer Aufzeichnung wartet die Sicherung.</string>
+    <string name="backup_fail_passphrase">Die gespeicherte Passphrase lässt sich nicht lesen. Bitte die Passphrase neu setzen.</string>
+    <string name="backup_fail_verify">Die geschriebene Datei ließ sich nicht fehlerfrei zurücklesen und wurde gelöscht. Die vorige Sicherung bleibt erhalten.</string>
+    <string name="backup_fail_write">Das Schreiben der Sicherung ist fehlgeschlagen. Die vorige Sicherung bleibt erhalten.</string>
+    <string name="today_backup_title">Sicherung braucht Aufmerksamkeit</string>
+    <string name="action_open_data">Daten und Sicherung öffnen</string>
+    <string name="restore_title">Wiederherstellen</string>
+    <string name="restore_hint">Wähle eine Sicherungsdatei. Sie wird zuerst vollständig geprüft; danach siehst du, was sie enthält, und entscheidest. Deine jetzigen Daten werden erst nach der Prüfung und erst nach deiner Bestätigung ersetzt.</string>
+    <string name="action_choose_backup">Sicherungsdatei wählen</string>
+    <string name="restore_passphrase_title">Diese Sicherung ist verschlüsselt</string>
+    <string name="restore_checking">Sicherung wird geprüft …</string>
+    <string name="restore_staging">Wiederherstellung wird vorbereitet …</string>
+    <string name="restore_wait">Das kann bei großen Sicherungen etwas dauern. Bitte die App geöffnet lassen.</string>
+    <string name="restore_preview_title">Diese Sicherung wiederherstellen?</string>
+    <string name="restore_created">Erstellt</string>
+    <string name="restore_from_app">Aus App</string>
+    <string name="restore_schema">Datenfassung</string>
+    <string name="restore_sessions">Einheiten</string>
+    <string name="restore_needed">Benötigter Platz</string>
+    <string name="restore_free">Frei auf diesem Telefon</string>
+    <string name="restore_replaces">Die %1$d Einheiten auf diesem Telefon und alle übrigen Daten werden durch die Sicherung ersetzt.</string>
+    <string name="restore_fresh">Auf diesem Telefon gibt es noch keine Einheiten; alles wird wiederhergestellt.</string>
+    <string name="action_restore">Wiederherstellen</string>
+    <string name="action_restore_replace">Ersetzen</string>
+    <string name="restore_ready_title">Geprüft und bereit</string>
+    <string name="restore_ready_text">Die Sicherung ist geprüft und vorbereitet. Die App startet jetzt neu und wechselt zu den wiederhergestellten Daten.</string>
+    <string name="action_restart">Jetzt neu starten</string>
+    <string name="restore_failed_title">Wiederherstellen nicht möglich</string>
+    <string name="restore_unchanged">Deine jetzigen Daten sind unverändert.</string>
+    <string name="restore_error_not_backup">Diese Datei ist keine Sicherung dieser App.</string>
+    <string name="restore_error_passphrase">Die Passphrase passt nicht.</string>
+    <string name="restore_error_truncated">Die Datei ist unvollständig, etwa beim Kopieren abgeschnitten.</string>
+    <string name="restore_error_corrupt">Die Datei ist beschädigt: Ihr Inhalt passt nicht zu den Prüfsummen.</string>
+    <string name="restore_error_version">Die Sicherung stammt aus einer neueren App-Version oder einem neueren Format. Bitte zuerst die App aktualisieren.</string>
+    <string name="restore_error_limits">Die Datei überschreitet die Grenzen für Größe oder Anzahl der Einträge.</string>
+    <string name="restore_error_space">Zu wenig freier Speicher auf diesem Telefon.</string>
+    <string name="restore_error_access">Die Datei lässt sich nicht öffnen.</string>
+    <string name="restore_error_recording">Während einer Aufzeichnung nicht möglich.</string>
+    <string name="restore_error_read">Das Lesen der Datei ist fehlgeschlagen.</string>
+    <string name="restore_error_other">Ein unerwarteter Fehler ist aufgetreten.</string>
+    <string name="profile_data_open">Sicherung, Wiederherstellung</string>
 </resources>
