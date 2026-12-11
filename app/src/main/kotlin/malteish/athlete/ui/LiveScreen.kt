@@ -45,7 +45,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import malteish.athlete.R
+import malteish.athlete.recording.Announcer
 import malteish.athlete.recording.GpsState
+import malteish.athlete.recording.IntervalProgram
 import malteish.athlete.recording.LiveState
 import malteish.athlete.recording.SessionState
 import malteish.athlete.recording.paceSecondsPerKm
@@ -110,6 +112,7 @@ fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> 
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                live.program?.let { ProgramBlock(it, live.activeMs(now)) }
                 BigValue(stringResource(R.string.live_time), Format.duration(live.activeMs(now)))
                 Muted(stringResource(R.string.live_elapsed, Format.duration(now - live.startUtcMs)))
                 BigValue(stringResource(R.string.live_hr), heartRateText(live, sensor, now))
@@ -154,6 +157,46 @@ fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> 
                     Text(stringResource(R.string.action_keep_recording))
                 }
             },
+        )
+    }
+}
+
+/**
+ * Current and next step with the time left in the step (spec 6, "Ausdauer live"). Derived from active time, so it
+ * stands still during a pause. Words carry the meaning, not colour.
+ */
+@Composable
+private fun ProgramBlock(program: IntervalProgram, activeMs: Long) {
+    val pos = program.positionAt(activeMs)
+    val step = pos.current
+    Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+        if (step == null) {
+            Text(stringResource(R.string.live_program_done), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Muted(stringResource(R.string.live_program_done_hint))
+            return@Column
+        }
+        val counter = buildString {
+            append(stringResource(R.string.live_step_counter, step.index + 1, pos.stepCount))
+            if (step.rounds > 0) append(" · ").append(stringResource(R.string.live_step_round, step.round, step.rounds))
+        }
+        Text(counter.uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(Announcer.movementLabel(step.movement)),
+            fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold,
+        )
+        Text(
+            Format.duration(pos.remainingMs + 999),
+            fontSize = 88.sp, lineHeight = 88.sp, fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.displayLarge.tabular(),
+        )
+        val next = pos.next
+        Text(
+            if (next == null) {
+                stringResource(R.string.live_step_last)
+            } else {
+                stringResource(R.string.live_step_next, stringResource(Announcer.movementLabel(next.movement)), Format.duration(next.durationMs))
+            },
+            style = MaterialTheme.typography.titleMedium,
         )
     }
 }

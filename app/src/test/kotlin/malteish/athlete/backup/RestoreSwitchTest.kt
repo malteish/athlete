@@ -1,0 +1,93 @@
+package malteish.athlete.backup
+
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.junit.After
+import org.junit.Test
+
+class RestoreSwitchTest {
+    private val base: File = Files.createTempDirectory("switch").toFile()
+    private val files = File(base, "files").apply { mkdirs() }
+    private val cache = File(base, "cache").apply { mkdirs() }
+    private val db = File(base, "databases/athlete.db")
+
+    @After
+    fun cleanUp() {
+        base.deleteRecursively()
+    }
+
+    private fun current() {
+        db.parentFile.mkdirs()
+        db.writeText("old db")
+        File(db.path + "-wal").writeText("old wal")
+        File(files, "raw/a/ecg.athraw").apply { parentFile.mkdirs() }.writeText("old raw")
+    }
+
+    private fun staged(ready: Boolean) {
+        val staged = File(files, "restore/staged")
+        File(staged, "athlete.db").apply { parentFile.mkdirs() }.writeText("new db")
+        File(staged, "archive/raw/b/ecg.athraw").apply { parentFile.mkdirs() }.writeText("new raw")
+        if (ready) File(staged, "READY").writeText("1")
+    }
+
+    @Test
+    fun readyRestoreReplacesDatabaseAndRawFiles() {
+        current()
+        staged(ready = true)
+        assertTrue(RestoreSwitch.apply(files, db, cache))
+        assertEquals("new db", db.readText())
+        assertFalse(File(db.path + "-wal").exists(), "old WAL must not be replayed onto the restored database")
+        assertEquals("new raw", File(files, "raw/b/ecg.athraw").readText())
+        assertFalse(File(files, "raw/a").exists())
+        assertFalse(File(files, "restore").exists())
+    }
+
+    @Test
+    fun unfinishedStagingIsDiscardedAndDataStay() {
+        current()
+        staged(ready = false)
+        assertFalse(RestoreSwitch.apply(files, db, cache))
+        assertEquals("old db", db.readText())
+        assertEquals("old raw", File(files, "raw/a/ecg.athraw").readText())
+        assertFalse(File(files, "restore").exists())
+    }
+
+    @Test
+    fun switchInterruptedAfterMovingOldDataIsCompleted() {
+        current()
+        staged(ready = true)
+        // Simulate a process death right after step 1.
+        val previous = File(files, "restore/previous").apply { mkdirs() }
+        db.renameTo(File(previous, "athlete.db"))
+        File(db.path + "-wal").renameTo(File(previous, "athlete.db-wal"))
+        File(files, "raw").renameTo(File(previous, "raw"))
+        assertTrue(RestoreSwitch.apply(files, db, cache))
+        assertEquals("new db", db.readText())
+        assertEquals("new raw", File(files, "raw/b/ecg.athraw").readText())
+    }
+
+    @Test
+    fun switchInterruptedAfterMovingDatabaseIsCompleted() {
+        current()
+        staged(ready = true)
+        val staged = File(files, "restore/staged")
+        val previous = File(files, "restore/previous").apply { mkdirs() }
+        db.renameTo(File(previous, "athlete.db"))
+        File(db.path + "-wal").renameTo(File(previous, "athlete.db-wal"))
+        File(files, "raw").renameTo(File(previous, "raw"))
+        File(staged, "athlete.db").renameTo(db)
+        assertTrue(RestoreSwitch.apply(files, db, cache))
+        assertEquals("new db", db.readText())
+        assertEquals("new raw", File(files, "raw/b/ecg.athraw").readText())
+    }
+
+    @Test
+    fun nothingPendingDoesNothing() {
+        current()
+        assertFalse(RestoreSwitch.apply(files, db, cache))
+        assertEquals("old db", db.readText())
+    }
+}

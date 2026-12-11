@@ -26,6 +26,10 @@ data class SessionEntity(
     @ColumnInfo(name = "last_persisted_utc_ms") val lastPersistedUtcMs: Long?,
     @ColumnInfo(name = "sensor_id") val sensorId: String?,
     @ColumnInfo(name = "sensor_name") val sensorName: String?,
+    /** Entered by hand afterwards, without sensor data (spec 3.3); its times are as entered. */
+    @ColumnInfo(defaultValue = "0") val manual: Boolean = false,
+    /** Interval program in [malteish.athlete.recording.IntervalProgram.encode] form; null for a free session. */
+    val program: String? = null,
 )
 
 /** Start, pause, resume, stop, interruptions, clock anchors and sensor/GPS state changes, in [seq] order. */
@@ -122,4 +126,28 @@ data class SensorDeviceEntity(
     @PrimaryKey val id: String,
     val name: String,
     @ColumnInfo(name = "remembered_utc_ms") val rememberedUtcMs: Long,
+)
+
+/**
+ * Corrections lie as their own layer over what was recorded or entered (spec 1.2, 3.3, 7): rows are only added,
+ * never changed, except that a correction can be revoked. The effective value of a field is the newest row that is
+ * not revoked; without one, the recorded value applies. [field] holds a
+ * [malteish.athlete.recording.CorrectionField] name; [value] null means "no value" (e.g. a distance removed).
+ */
+@Entity(tableName = "session_correction", indices = [Index("session_id")])
+data class SessionCorrectionEntity(
+    /** UUIDv7; also orders rows created in the same millisecond. */
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "session_id") val sessionId: String,
+    val field: String,
+    val value: String?,
+    @ColumnInfo(name = "created_utc_ms") val createdUtcMs: Long,
+    @ColumnInfo(name = "revoked_utc_ms") val revokedUtcMs: Long?,
+)
+
+/** User settings that belong to the data and travel with a backup (spec 4: "Einstellungen"). */
+@Entity(tableName = "setting")
+data class SettingEntity(
+    @PrimaryKey val key: String,
+    val value: String,
 )

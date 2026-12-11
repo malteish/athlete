@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,9 +46,18 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
     var sport by rememberSaveable { mutableStateOf(Sport.RUNNING) }
     var outdoor by rememberSaveable { mutableStateOf(true) }
     var askNoLocation by rememberSaveable { mutableStateOf(false) }
+    var intervals by rememberSaveable { mutableStateOf(false) }
+    var setupText by rememberSaveable { mutableStateOf<String?>(null) }
+    val voice by app.voice.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (setupText == null) setupText = app.loadIntervalSetup().encode() }
+    LaunchedEffect(intervals) { if (intervals) app.checkVoice() }
+    val setup = IntervalSetup.decode(setupText)
+    val program = if (intervals) setup.program() else null
 
     fun startNow(withGps: Boolean) {
-        app.start(StartRequest(sport, withGps))
+        if (intervals && program == null) return
+        if (intervals) app.saveIntervalSetup(setup)
+        app.start(StartRequest(sport, withGps, program))
         navigator.push(Route.Live)
     }
 
@@ -80,6 +90,11 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
                 FilterChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor_gps)) })
                 FilterChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor_no_gps)) })
             }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !intervals, onClick = { intervals = false }, label = { Text(stringResource(R.string.training_mode_free)) })
+                FilterChip(selected = intervals, onClick = { intervals = true }, label = { Text(stringResource(R.string.training_mode_intervals)) })
+            }
+            if (intervals) IntervalSetupFields(setup, voice) { setupText = it.encode() }
             SensorLine(sensor) { navigator.push(Route.Sensor) }
             if (outdoor) GpsLine(app)
             if (live.sessionId != null) {
@@ -88,9 +103,15 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
                     Text(stringResource(R.string.action_open_live))
                 }
             } else {
-                Button(onClick = ::onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+                Button(onClick = ::onStart, enabled = !intervals || program != null, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
                     Text(stringResource(R.string.action_start), style = MaterialTheme.typography.titleMedium)
                 }
+            }
+        }
+        SectionCard(stringResource(R.string.manual_title)) {
+            Muted(stringResource(R.string.manual_hint))
+            OutlinedButton(onClick = { navigator.push(Route.ManualEntry) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.action_add_manual))
             }
         }
         SectionCard(stringResource(R.string.training_strength)) { NotYet(stringResource(R.string.training_strength_not_yet)) }

@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -53,6 +54,9 @@ sealed interface Route {
     data object Profile : Route
     data object Sensor : Route
     data object About : Route
+    data object ManualEntry : Route
+    data class EditSession(val sessionId: String) : Route
+    data object Data : Route
 
     fun encode(): String = when (this) {
         is Main -> "main:${tab.name}"
@@ -61,6 +65,9 @@ sealed interface Route {
         Profile -> "profile"
         Sensor -> "sensor"
         About -> "about"
+        ManualEntry -> "manual"
+        is EditSession -> "edit:$sessionId"
+        Data -> "data"
     }
 
     companion object {
@@ -71,6 +78,9 @@ sealed interface Route {
             s == "profile" -> Profile
             s == "sensor" -> Sensor
             s == "about" -> About
+            s == "manual" -> ManualEntry
+            s.startsWith("edit:") -> EditSession(s.removePrefix("edit:"))
+            s == "data" -> Data
             else -> Main(Tab.TODAY)
         }
     }
@@ -112,8 +122,6 @@ fun rememberNavigator(): Navigator {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int) {
-    val live by app.live.collectAsStateWithLifecycle()
-
     LaunchedEffect(openLiveRequests) {
         if (openLiveRequests > 0) navigator.push(Route.Live)
     }
@@ -122,10 +130,23 @@ fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int) {
     val route = navigator.current
     if (route == Route.Live) {
         LiveScreen(app, onClose = { navigator.back() }, onFinished = { id ->
-            if (id != null) navigator.replaceTop(Route.Detail(id)) else navigator.back()
+            if (id != null) {
+                // After the session: exertion and note (spec 3.1); back leads to the session page.
+                navigator.replaceTop(Route.Detail(id))
+                navigator.push(Route.EditSession(id))
+            } else {
+                navigator.back()
+            }
         })
         return
     }
+    CompositionLocalProvider(LocalNavigator provides navigator) { MainScaffold(app, navigator, route) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) {
+    val live by app.live.collectAsStateWithLifecycle()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -181,6 +202,11 @@ fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int) {
                     val status by app.status.collectAsStateWithLifecycle()
                     StatusScreen(status)
                 }
+                Route.ManualEntry -> ManualEntryScreen(onSaved = { id ->
+                    navigator.replaceTop(Route.Detail(id))
+                })
+                is Route.EditSession -> SessionEditScreen(route.sessionId)
+                Route.Data -> DataScreen(app)
                 Route.Live -> Unit
             }
         }
@@ -194,6 +220,9 @@ private fun titleOf(route: Route): Int = when (route) {
     Route.Profile -> R.string.title_profile
     Route.Sensor -> R.string.title_sensor
     Route.About -> R.string.title_about
+    Route.ManualEntry -> R.string.title_manual
+    is Route.EditSession -> R.string.title_edit_session
+    Route.Data -> R.string.profile_data
 }
 
 /** The running session is one tap away from every area (spec 6). */

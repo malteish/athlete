@@ -18,6 +18,7 @@ data class SessionListRow(
     val activeMs: Long?,
     val distanceM: Double?,
     val avgHr: Double?,
+    val manual: Boolean = false,
 )
 
 @Dao
@@ -40,7 +41,8 @@ interface SessionDao {
     @Query(
         """
         SELECT s.id AS id, s.sport AS sport, s.outdoor AS outdoor, s.state AS state, s.start_utc_ms AS startUtcMs,
-               s.time_zone AS timeZone, m.active_ms AS activeMs, m.distance_m AS distanceM, m.avg_hr AS avgHr
+               s.time_zone AS timeZone, m.active_ms AS activeMs, m.distance_m AS distanceM, m.avg_hr AS avgHr,
+               s.manual AS manual
         FROM session s LEFT JOIN session_summary m ON m.session_id = s.id
         ORDER BY s.start_utc_ms DESC
         """,
@@ -125,6 +127,48 @@ interface SessionDao {
     @Query("DELETE FROM session WHERE id = :id")
     suspend fun deleteSessionRow(id: String)
 
+    @Query("DELETE FROM session_correction WHERE session_id = :id")
+    suspend fun deleteCorrections(id: String)
+
+    @Insert
+    suspend fun insertCorrections(rows: List<SessionCorrectionEntity>)
+
+    @Query("SELECT * FROM session_correction WHERE session_id = :id ORDER BY created_utc_ms, id")
+    suspend fun corrections(id: String): List<SessionCorrectionEntity>
+
+    @Query("SELECT * FROM session_correction WHERE session_id = :id ORDER BY created_utc_ms, id")
+    fun observeCorrections(id: String): Flow<List<SessionCorrectionEntity>>
+
+    @Query("UPDATE session_correction SET revoked_utc_ms = :utcMs WHERE id = :correctionId AND revoked_utc_ms IS NULL")
+    suspend fun revokeCorrection(correctionId: String, utcMs: Long): Int
+
+    /** Sessions whose time span overlaps [startUtcMs, endUtcMs), for the duplicate hint of a manual entry. */
+    @Query(
+        """
+        SELECT * FROM session
+        WHERE start_utc_ms < :endUtcMs AND COALESCE(end_utc_ms, last_persisted_utc_ms, start_utc_ms) > :startUtcMs
+        ORDER BY start_utc_ms
+        """,
+    )
+    suspend fun overlapping(startUtcMs: Long, endUtcMs: Long): List<SessionEntity>
+
+    /** Stores a manual session with its events and entered values in one transaction (spec 3.3). */
+    @Transaction
+    suspend fun insertManual(session: SessionEntity, events: List<SessionEventEntity>, corrections: List<SessionCorrectionEntity>) {
+        insertSession(session)
+        insertEvents(events)
+        if (corrections.isNotEmpty()) insertCorrections(corrections)
+    }
+
+    @Query("SELECT COUNT(*) FROM session")
+    suspend fun sessionCount(): Int
+
+    @Query("SELECT MIN(start_utc_ms) FROM session")
+    suspend fun firstStartUtcMs(): Long?
+
+    @Query("SELECT MAX(start_utc_ms) FROM session")
+    suspend fun lastStartUtcMs(): Long?
+
     /** Removes the session and every row that belongs to it. Raw files are removed by the caller. */
     @Transaction
     suspend fun deleteSession(id: String) {
@@ -133,6 +177,7 @@ interface SessionDao {
         deleteFixes(id)
         deleteRawStreams(id)
         deleteSummary(id)
+        deleteCorrections(id)
         deleteSessionRow(id)
     }
 }
@@ -153,4 +198,13 @@ interface SensorDeviceDao {
 
     @Query("DELETE FROM sensor_device")
     suspend fun clear()
+}
+
+@Dao
+interface SettingDao {
+    @Query("SELECT value FROM setting WHERE `key` = :key")
+    suspend fun get(key: String): String?
+
+    @Upsert
+    suspend fun put(setting: SettingEntity)
 }

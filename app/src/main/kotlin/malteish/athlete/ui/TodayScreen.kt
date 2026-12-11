@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -24,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import kotlinx.coroutines.delay
 import malteish.athlete.R
+import malteish.athlete.backup.BackupFailure
 import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.SessionListRow
 import malteish.athlete.recording.SessionState
@@ -72,6 +74,17 @@ fun TodayScreen(app: AppViewModel, navigator: Navigator) {
             }
         }
         if (interrupted.size > 1) Muted(stringResource(R.string.today_more_interrupted, interrupted.size - 1))
+
+        // Lost folder access or an overdue daily backup shows here, where it is noticed (spec 4, Sicherung 3).
+        val backup by app.backupStatus.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { app.refreshBackupStatus() }
+        backup.attention(app.nowUtcMs())?.let { reason ->
+            SectionCard(stringResource(R.string.today_backup_title)) {
+                Text(stringResource(backupFailureText(reason)), color = MaterialTheme.colorScheme.error)
+                if (reason != BackupFailure.ACCESS_LOST) Muted(stringResource(R.string.backup_overdue))
+                OutlinedButton(onClick = { navigator.push(Route.Data) }) { Text(stringResource(R.string.action_open_data)) }
+            }
+        }
 
         val last = sessions?.firstOrNull { it.state == SessionState.FINISHED.name }
         SectionCard(stringResource(R.string.today_last_session)) {
@@ -128,6 +141,7 @@ fun SessionSummaryLine(row: SessionListRow, modifier: Modifier = Modifier) {
             row.avgHr?.let { add("Ø ${it.toInt()} bpm") }
         }
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium.tabular())
+        if (row.manual) Muted(stringResource(R.string.state_manual))
         when (row.state) {
             SessionState.INTERRUPTED.name -> Muted(stringResource(R.string.state_interrupted))
             SessionState.RECORDING.name, SessionState.PAUSED.name -> Muted(stringResource(R.string.state_live))

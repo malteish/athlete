@@ -76,6 +76,12 @@ enum class EventType {
     /** Saving exceeded the 5-second deadline or failed. */
     PERSIST_LATE,
     PERSIST_RECOVERED,
+
+    /** A step of the interval program began ("Schrittwechsel", spec 3.1); detail names index and movement. */
+    STEP,
+
+    /** The interval program is complete; the session keeps recording. */
+    PROGRAM_DONE,
 }
 
 data class TimedEvent(val type: EventType, val utcMs: Long)
