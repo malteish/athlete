@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import malteish.athlete.R
 import kotlin.coroutines.resume
@@ -47,30 +49,48 @@ class Announcer @Inject constructor(@param:ApplicationContext private val contex
     private val _voice = MutableStateFlow(VoiceStatus.UNKNOWN)
     val voice: StateFlow<VoiceStatus> = _voice.asStateFlow()
 
+    /** Serialises opening and closing the engine, which suspends while the engine starts. */
+    private val engineLock = Mutex()
+
     /** Starts the speech engine for a session and checks the voice. Safe to call repeatedly. */
     fun prepare() {
         scope.launch {
-            if (tts == null) _voice.value = openTts()
+            engineLock.withLock {
+                if (tts == null) {
+                    val e = openTts()
+                    _voice.value = if (e != null) VoiceStatus.READY else VoiceStatus.UNAVAILABLE
+                    tts = e
+                }
+            }
         }
     }
 
-    /** Checks the voice without keeping the engine open, for the start screen. */
+    /**
+     * Checks the voice without keeping the engine open, for the start screen. Uses its own engine, so a session
+     * started while the check runs keeps the engine [prepare] opened for it.
+     */
     fun checkVoice() {
         scope.launch {
-            if (tts != null) return@launch
-            _voice.value = openTts()
-            if (tts != null) release()
+            engineLock.withLock {
+                if (tts != null) return@launch
+                val e = openTts()
+                _voice.value = if (e != null) VoiceStatus.READY else VoiceStatus.UNAVAILABLE
+                runCatching { e?.shutdown() }
+            }
         }
     }
 
     fun release() {
         scope.launch {
-            runCatching { tts?.shutdown() }
-            tts = null
+            engineLock.withLock {
+                runCatching { tts?.shutdown() }
+                tts = null
+            }
         }
     }
 
-    private suspend fun openTts(): VoiceStatus {
+    /** A started engine with a usable offline voice for the app language, or null. */
+    private suspend fun openTts(): TextToSpeech? {
         var engine: TextToSpeech? = null
         val status = withTimeoutOrNull(TTS_INIT_TIMEOUT_MS) {
             suspendCancellableCoroutine { cont ->
@@ -80,7 +100,7 @@ class Announcer @Inject constructor(@param:ApplicationContext private val contex
         val e = engine
         if (status != TextToSpeech.SUCCESS || e == null) {
             runCatching { e?.shutdown() }
-            return VoiceStatus.UNAVAILABLE
+            return null
         }
         val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
         val ok = runCatching {
@@ -92,7 +112,7 @@ class Announcer @Inject constructor(@param:ApplicationContext private val contex
         }.getOrDefault(false)
         if (!ok) {
             runCatching { e.shutdown() }
-            return VoiceStatus.UNAVAILABLE
+            return null
         }
         e.setAudioAttributes(
             AudioAttributes.Builder()
@@ -100,13 +120,13 @@ class Announcer @Inject constructor(@param:ApplicationContext private val contex
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),
         )
-        tts = e
-        return VoiceStatus.READY
+        return e
     }
 
     private fun say(text: String) {
         scope.launch {
-            val e = tts ?: return@launch
+            // Waits for an engine still starting, so the first step of a session is spoken too.
+            val e = engineLock.withLock { tts } ?: return@launch
             runCatching { e.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), text.hashCode().toString()) }
                 .onFailure { Log.w(TAG, "speak", it) }
         }

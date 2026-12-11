@@ -268,6 +268,12 @@ class BackupManager @Inject constructor(
                             f.inputStream().use { w.add("raw/$id/${f.name}", it) }
                         }
                     }
+                    // A restore refuses a backup whose database names a raw file it lacks (e.g. a session deleted
+                    // while this run copied files), so such a file must not count as a good backup.
+                    val added = w.entries().mapTo(HashSet()) { it.path }
+                    DatabaseDump.rawFileReferences(conn).firstOrNull { it !in added }?.let {
+                        throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $it")
+                    }
                     written = w.finish(manifestFor(db))
                 }
             }
