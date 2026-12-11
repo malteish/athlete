@@ -49,6 +49,29 @@ class ChartModelTest {
     }
 
     @Test
+    fun columnsKeepTheFirstIndexOfEachColumn() {
+        val p = pts(0L to 5.0, 100L to 1.0, 200L to 9.0, 1000L to 4.0, 1100L to 3.0)
+        val runs = reduceToColumns(p, p.indices, 0, 2000, columns = 2, maxGapX = 5_000)
+        assertEquals(listOf(Column(0, 1.0, 9.0, 0), Column(1000, 3.0, 4.0, 3)), runs.single())
+    }
+
+    @Test
+    fun aTapOnAMarkerFindsItsX() {
+        // A beat line with a corrected beat at 2000 ms that stands out in y; the marker series marks it.
+        val line = ChartSeries("rr", pts(0L to 800.0, 1000L to 800.0, 2000L to 1400.0, 3000L to 800.0), maxGapX = 3_500)
+        val rings = ChartSeries("marks", pts(2000L to 1400.0), maxGapX = 3_500, style = SeriesStyle.POINTS, emphasis = SeriesEmphasis.MARKER, selectable = false)
+        val toX = { t: Long -> t / 10f } // 1 px per 10 ms
+        val toY = { v: Double -> (2000 - v).toFloat() / 2 } // 1 px per 2 ms, upwards
+        // A finger slightly off the ring still hits it (at 2120 ms; with dense beats a plain x selection could take
+        // a neighbour).
+        assertEquals(2000L, nearestMarkerX(listOf(line, rings), 212f, 305f, 16f, 0L..3000L, toX, toY))
+        // Far from the ring in y: no marker, the ordinary selection applies.
+        assertNull(nearestMarkerX(listOf(line, rings), 205f, 600f, 16f, 0L..3000L, toX, toY))
+        // Lines are never markers.
+        assertNull(nearestMarkerX(listOf(line), 200f, 300f, 16f, 0L..3000L, toX, toY))
+    }
+
+    @Test
     fun explicitBreakSplitsARun() {
         val p = listOf(ChartPoint(0, 1.0), ChartPoint(1000, 2.0), ChartPoint(1100, 3.0, gapBefore = true))
         assertEquals(2, reduceToColumns(p, p.indices, 0, 2000, 100, 5_000).size)
@@ -109,6 +132,20 @@ class ChartModelTest {
         // A year with at most 6 ticks: quarters.
         val quarters = axis.ticks(ms(LocalDate.of(2027, 1, 1)), ms(LocalDate.of(2027, 12, 31)), 6)
         assertEquals(listOf(1, 4, 7, 10).map { ms(LocalDate.of(2027, it, 1)) }, quarters)
+    }
+
+    @Test
+    fun shortDatesDropOnlyTheYear() {
+        assertEquals("dd.MM", CalendarAxis.withoutYear("dd.MM.yy"))
+        assertEquals("M/d", CalendarAxis.withoutYear("M/d/yy"))
+        // ISO-style locales put the year first; the day must stay.
+        assertEquals("MM-dd", CalendarAxis.withoutYear("y-MM-dd"))
+        assertEquals("M. d.", CalendarAxis.withoutYear("yy. M. d."))
+        val zone = ZoneId.of("Europe/Stockholm")
+        val day = LocalDate.of(2026, 12, 11).atStartOfDay(zone).toInstant().toEpochMilli()
+        val label = CalendarAxis(zone, Locale.forLanguageTag("sv-SE")).label(day, day - 86_400_000L, day + 86_400_000L)
+        assertTrue(label.contains("11"), label)
+        assertTrue(!label.contains("2026"), label)
     }
 
     @Test

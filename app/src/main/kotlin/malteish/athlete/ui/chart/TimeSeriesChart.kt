@@ -139,6 +139,8 @@ fun TimeSeriesChart(
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = muted)
     var selection by remember { mutableStateOf<ChartSelection?>(null) }
     var size by remember { mutableStateOf(IntSize.Zero) }
+    // The y scale of the last frame, so a tap can be matched against drawn marks; not state, nothing redraws on it.
+    val drawnScale = remember { arrayOfNulls<YScale>(1) }
     val currentSeries by rememberUpdatedState(series)
     // Keep a selection on the same value when the data refreshes (live sessions refresh every few seconds):
     // anchor at the selected point, not at the tapped x, which may only have matched with the finger tolerance.
@@ -155,6 +157,23 @@ fun TimeSeriesChart(
     fun tolerance(): Long {
         val w = (size.width - layout.left - layout.right).coerceAtLeast(1f)
         return (with(density) { 24.dp.toPx() } / w * viewport.visible.span).toLong()
+    }
+    /** Selects at a tap; a tap on a marker (e.g. a correction ring) selects the point it marks. */
+    fun tapAt(at: Offset) {
+        val scale = drawnScale[0]
+        val v = viewport.visible
+        val w = (size.width - layout.left - layout.right).coerceAtLeast(1f)
+        val bottom = size.height - layout.bottom
+        val radius = with(density) { 16.dp.toPx() }
+        val marker = scale?.let {
+            val slack = tolerance()
+            nearestMarkerX(
+                currentSeries, at.x, at.y, radius, (v.start - slack)..(v.end + slack),
+                toX = { t -> layout.left + (t - v.start).toFloat() / v.span.coerceAtLeast(1) * w },
+                toY = { y -> (bottom - (y - it.min) / (it.max - it.min) * (bottom - layout.top)).toFloat() },
+            )
+        }
+        selection = if (marker != null) select(currentSeries, marker) else select(currentSeries, xAt(at.x), tolerance())
     }
     fun step(delta: Int) {
         val s = selection ?: return
@@ -197,12 +216,13 @@ fun TimeSeriesChart(
                 .pointerInput(viewport) {
                     detectTapGestures(
                         onDoubleTap = { viewport.reset() },
-                        onTap = { selection = select(currentSeries, xAt(it.x), tolerance()) },
-                        onLongPress = { selection = select(currentSeries, xAt(it.x), tolerance()) },
+                        onTap = { tapAt(it) },
+                        onLongPress = { tapAt(it) },
                     )
                 }
                 .pointerInput(viewport) {
                     // Pinch zooms; a sideways drag pans when zoomed. Vertical drags are left to the page scroll.
+                    // A sideways drag is consumed even when there is nothing to pan, so it does not end as a tap.
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         var panning = false
@@ -221,13 +241,13 @@ fun TimeSeriesChart(
                                 if (zoom != 1f) viewport.zoom(zoom.toDouble(), xAt(centroid.x))
                                 viewport.pan((-pan.x / w * viewport.visible.span).toLong())
                                 event.changes.forEach { it.consume() }
-                            } else if (viewport.isZoomed) {
+                            } else {
                                 val pan = event.calculatePan()
                                 dragX += pan.x
                                 dragY += pan.y
                                 if (!panning && abs(dragX) > viewConfiguration.touchSlop && abs(dragX) > abs(dragY)) panning = true
                                 if (panning) {
-                                    viewport.pan((-pan.x / w * viewport.visible.span).toLong())
+                                    if (viewport.isZoomed) viewport.pan((-pan.x / w * viewport.visible.span).toLong())
                                     event.changes.forEach { it.consume() }
                                 }
                             }
@@ -236,7 +256,7 @@ fun TimeSeriesChart(
                 },
         ) {
             Canvas(Modifier.fillMaxWidth().height(height)) {
-                drawChart(series, bands, viewport.visible, xAxis, yUnit, selection, layout, measurer, labelStyle, onSurface, muted, shade, markers)
+                drawnScale[0] = drawChart(series, bands, viewport.visible, xAxis, yUnit, selection, layout, measurer, labelStyle, onSurface, muted, shade, markers)
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -299,7 +319,7 @@ private fun DrawScope.drawChart(
     muted: Color,
     shade: Color,
     markers: List<Long> = emptyList(),
-) {
+): YScale {
     val left = layout.left
     val top = layout.top
     val right = size.width - layout.right
@@ -399,4 +419,5 @@ private fun DrawScope.drawChart(
             }
         }
     }
+    return scale
 }

@@ -4,7 +4,9 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
@@ -146,11 +148,24 @@ class CalendarAxis(private val zone: ZoneId, private val locale: Locale) : XAxis
             days > 120 -> "MMM yy"
             else -> null
         }
-        return if (pattern != null) {
-            DateTimeFormatter.ofPattern(pattern, locale).format(date)
-        } else {
-            DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale).format(date)
-                .replace(Regex("[./-]?\\d{2,4}$"), "") // drop the year for short spans
+        return DateTimeFormatter.ofPattern(pattern ?: shortDateWithoutYear, locale).format(date)
+    }
+
+    /** The locale's short date pattern with the year field removed, for short spans. */
+    private val shortDateWithoutYear: String = withoutYear(
+        DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.SHORT, null, IsoChronology.INSTANCE, locale),
+    )
+
+    companion object {
+        /**
+         * Removes the year from a date pattern together with the separator that joins it to the rest: the one after
+         * it when the year comes first ("y-MM-dd" → "MM-dd"), else the one before it ("dd.MM.yy" → "dd.MM").
+         */
+        fun withoutYear(pattern: String): String {
+            val leading = Regex("""^y+[^A-Za-z']*""")
+            val other = Regex("""[^A-Za-z']*y+""")
+            return (if (leading.containsMatchIn(pattern)) pattern.replaceFirst(leading, "") else pattern.replaceFirst(other, ""))
+                .ifEmpty { pattern }
         }
     }
 }
@@ -229,27 +244,70 @@ fun reduceToColumns(points: List<ChartPoint>, indices: IntRange, from: Long, to:
     if (indices.isEmpty() || columns <= 0) return emptyList()
     val span = (to - from).coerceAtLeast(1).toDouble()
     val runs = mutableListOf<MutableList<Column>>()
-    var previous: ChartPoint? = null
+    // The open column is accumulated in locals and stored once it is complete, so merging a point allocates
+    // nothing; this runs for every point on every frame while panning or pinching.
+    var run: MutableList<Column>? = null
+    var colX = 0L
+    var colMin = 0.0
+    var colMax = 0.0
+    var colFirst = -1
     var lastCol = Long.MIN_VALUE
+    var previousX = 0L
     for (i in indices) {
         val p = points[i]
         val col = floor((p.x - from) / span * columns).toLong()
-        val newRun = previous == null || p.gapBefore || p.x - previous.x > maxGapX
-        if (newRun) {
-            runs += mutableListOf<Column>()
-            lastCol = Long.MIN_VALUE
-        }
-        val run = runs.last()
-        if (col == lastCol) {
-            val c = run.last()
-            run[run.lastIndex] = c.copy(min = minOf(c.min, p.y), max = maxOf(c.max, p.y))
-        } else {
-            run += Column(p.x, p.y, p.y, i)
+        val newRun = run == null || p.gapBefore || p.x - previousX > maxGapX
+        if (newRun || col != lastCol) {
+            if (colFirst >= 0) run!! += Column(colX, colMin, colMax, colFirst)
+            if (newRun) run = mutableListOf<Column>().also { runs += it }
+            colX = p.x
+            colMin = p.y
+            colMax = p.y
+            colFirst = i
             lastCol = col
+        } else {
+            if (p.y < colMin) colMin = p.y
+            if (p.y > colMax) colMax = p.y
         }
-        previous = p
+        previousX = p.x
     }
+    if (colFirst >= 0) run!! += Column(colX, colMin, colMax, colFirst)
     return runs
+}
+
+/**
+ * x of the marker point nearest to a tap at ([tapX], [tapY]) on screen, within [radiusPx]; null if none. Markers are
+ * [SeriesStyle.POINTS] series with [SeriesEmphasis.MARKER] (e.g. corrected beats). They are not selectable
+ * themselves, but they mark a point of a selectable series at the same x: a tap on the mark selects that point,
+ * not a neighbour that is nearer in time only. [toX] and [toY] map values to screen pixels.
+ */
+fun nearestMarkerX(
+    series: List<ChartSeries>,
+    tapX: Float,
+    tapY: Float,
+    radiusPx: Float,
+    xSpan: LongRange,
+    toX: (Long) -> Float,
+    toY: (Double) -> Float,
+): Long? {
+    var best: Long? = null
+    var bestD2 = radiusPx * radiusPx
+    for (s in series) {
+        if (s.style != SeriesStyle.POINTS || s.emphasis != SeriesEmphasis.MARKER) continue
+        var i = lowerBound(s.points, xSpan.first)
+        while (i < s.points.size && s.points[i].x <= xSpan.last) {
+            val p = s.points[i]
+            val dx = toX(p.x) - tapX
+            val dy = toY(p.y) - tapY
+            val d2 = dx * dx + dy * dy
+            if (d2 <= bestD2) {
+                bestD2 = d2
+                best = p.x
+            }
+            i++
+        }
+    }
+    return best
 }
 
 /** A rounded y range with ticks at a 1-2-5 step. */

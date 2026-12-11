@@ -322,7 +322,7 @@
     <string name="morning_timing_other">anderer fester Zeitpunkt</string>
     <string name="morning_timing_hint">Gleich nach dem Aufwachen und dem Toilettengang, vor Kaffee, Essen, Nachrichten oder Sport. Bei einer anderen Routine beschreib sie in der Notiz jeder Messung. Die Uhrzeit wird bei jeder Messung gespeichert.</string>
     <string name="morning_breathing">Atmung</string>
-    <string name="morning_breathing_spontaneous">spontan</string>
+    <string name="morning_breathing_spontaneous">frei (nicht gesteuert)</string>
     <string name="morning_breathing_paced">geführt</string>
     <string name="morning_breathing_paced_rate">geführt, %1$s Atemzüge pro Minute</string>
     <string name="morning_breathing_rate">Atemzüge pro Minute (3–30)</string>
@@ -545,6 +545,7 @@
     <string name="backup_fail_recording">Während einer Aufzeichnung oder Morgenmessung wartet die Sicherung.</string>
     <string name="backup_fail_passphrase">Die gespeicherte Passphrase lässt sich nicht lesen. Bitte die Passphrase neu setzen.</string>
     <string name="backup_fail_verify">Die geschriebene Datei ließ sich nicht fehlerfrei zurücklesen und wurde gelöscht. Die vorige Sicherung bleibt erhalten.</string>
+    <string name="backup_fail_already_running">Es lief bereits eine Sicherung oder Wiederherstellung, daher wurde keine neue Sicherung gestartet.</string>
     <string name="backup_fail_write">Das Schreiben der Sicherung ist fehlgeschlagen. Die vorige Sicherung bleibt erhalten.</string>
     <string name="today_backup_title">Sicherung braucht Aufmerksamkeit</string>
     <string name="action_open_data">Daten und Sicherung öffnen</string>
@@ -585,6 +586,7 @@
     <string name="profile_data_open">Sicherung, Wiederherstellung</string>
     <string name="morning_reason_artifacts">Mehr als %1$d %% der Abstände mussten korrigiert werden oder lagen in zu kurzen Abschnitten (%2$s %%), deshalb werden RMSSD und ln RMSSD nicht gezeigt. Der Ruhepuls hängt davon kaum ab und wird gezeigt, wenn die Messung vollständig ist und mindestens %3$d s am Stück vorliegen.</string>
     <string name="morning_resting_hr_only">Ruhepuls %1$s, HRV nicht gültig: %2$s</string>
+    <string name="restore_pending_blocks_recording">Eine Wiederherstellung ist vorbereitet und wartet auf den Neustart der App. Starte die App zuerst neu; eine neue Aufzeichnung würde durch die wiederhergestellten Daten ersetzt.</string>
     <string name="morning_busy_training">Eine Morgenmessung läuft; eine Einheit kann danach starten.</string>
     <string name="morning_hrv_not_valid_title">HRV nicht gültig</string>
 

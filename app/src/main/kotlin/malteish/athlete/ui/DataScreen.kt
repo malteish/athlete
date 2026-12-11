@@ -79,7 +79,8 @@ class DataViewModel @Inject constructor(
 
     /** A running morning measurement blocks backup and restore like a recording session. */
     val morningLive = morning.live
-    private val _restore = MutableStateFlow<RestoreUi>(RestoreUi.Idle)
+    // A restore staged earlier still waits for the restart; recording is blocked until then, so offer it again.
+    private val _restore = MutableStateFlow<RestoreUi>(if (backups.restoreReady()) RestoreUi.Ready else RestoreUi.Idle)
     val restore: StateFlow<RestoreUi> = _restore.asStateFlow()
     private val _lastRun = MutableStateFlow<BackupFailure?>(null)
 
@@ -172,6 +173,7 @@ fun backupFailureText(f: BackupFailure): Int = when (f) {
     BackupFailure.NO_PASSPHRASE -> R.string.backup_fail_passphrase
     BackupFailure.VERIFY_FAILED -> R.string.backup_fail_verify
     BackupFailure.WRITE_FAILED -> R.string.backup_fail_write
+    BackupFailure.ALREADY_RUNNING -> R.string.backup_fail_already_running
 }
 
 /** Data and backup (spec 4, 6 "Profil"): last successful backup with its target, settings, restore. */
@@ -226,6 +228,7 @@ fun DataScreen(app: AppViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(if (status.running) R.string.backup_running else R.string.action_backup_now)) }
             if (busy) Muted(stringResource(R.string.backup_fail_recording))
+            if (lastRun == BackupFailure.ALREADY_RUNNING) Muted(stringResource(R.string.backup_fail_already_running))
             if (lastRun == null && !status.running && ok != null && (vm.now() - ok) < 60_000) Muted(stringResource(R.string.backup_done_checked))
         }
 
