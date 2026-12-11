@@ -1,0 +1,139 @@
+# Method sheet: heart-rate zones and time in zones
+
+Method sheet in the sense of spec 3.9 ("Herzfrequenz-Bereiche"). Reference implementation: `core/training`
+(`Zones.kt`); the worked example below is the unit test `ZonesTest.workedExample_byHand`. Background and sources:
+research report [01](../research/01-endurance-physiology.md), sections 1.1 and 3.
+
+| Part | Version | Constant |
+|---|---|---|
+| Zones and time in zones | 1 | `ZoneParams.VERSION` |
+
+Changing a rule below requires bumping the version and updating this sheet.
+
+## What the app does and does not do
+
+- Zones are **entered or confirmed by the user** and never changed by the app. A test result that concerns zones
+  (field-test peak, 30-min time trial, talk test) *offers* a new zone set with the new value; it is saved only when
+  the user confirms (spec 3.9: "nie automatisch").
+- Zones carry no judgement. Time in a zone is a count, not a target, and there is no colour that alone carries a
+  meaning (spec 6).
+
+## Inputs
+
+A zone set belongs to one sport (running, walking, cycling, other) and is valid from a date. It is stored with its
+source and protocol in words, and whether boundaries are lower or upper limits.
+
+| Input | Unit | Allowed | Needed for |
+|---|---|---|---|
+| Threshold 1 (e.g. LT1/VT1, talk test) | bpm, whole | 60–230 | threshold zones |
+| Threshold 2 (e.g. LT2, 30-min time trial) | bpm, whole | 60–230, above threshold 1 | threshold zones |
+| Resting heart rate | bpm, whole | 30–100 | heart-rate reserve |
+| Maximum heart rate | bpm, whole | 120–230 | heart-rate reserve, % of maximum |
+| Source of the maximum | entered (lab, own value, observed peak) or Tanaka estimate | – | – |
+| Age (only for the Tanaka estimate) | years | 18–81 (the ages of the regression) | Tanaka |
+| Scheme or own percentages | % of the anchor, ascending, > 0 and ≤ 100 | – | reserve and % maximum |
+| Boundaries are | lower limits (default) or upper limits | – | all |
+| Source, protocol | text | – | shown with the zones |
+| Valid from | local date | – | which sessions use the set |
+
+The resting heart rate can be taken over from the morning measurement: the screen shows the median of the valid
+resting heart rates of the last 7 days with a measurement and offers it as the value. It is never filled in by
+itself.
+
+"Plausible" is fixed in numbers (product convention, not a study result): resting value 30–100 bpm, maximum
+120–230 bpm, and for the heart-rate reserve the maximum at least 40 bpm above the resting value.
+
+## Allowed anchors
+
+| Anchor | Zones | Rule |
+|---|---|---|
+| Two thresholds | 3: below threshold 1, between, from threshold 2 | Seiler & Kjerland 2006; Seiler 2010 |
+| One threshold | 2, shown as "only one threshold known" | – |
+| Heart-rate reserve (Karvonen) | boundary = rest + p · (max − rest) | only with a plausible resting value and an *entered* plausible maximum; an estimated maximum is refused |
+| Percent of maximum | boundary = p · max | entered maximum, or the Tanaka estimate marked as estimate with its date |
+| none | no zones | – |
+
+**Five zones** only through a named, published scheme the user picks (spec 3.9):
+
+| Scheme | Anchor | Inner boundaries | Source |
+|---|---|---|---|
+| ACSM, % heart-rate reserve | reserve | 30, 40, 60, 90 % | Garber et al. 2011, *Med Sci Sports Exerc* 43(7):1334, Table 4 |
+| ACSM, % maximum | % maximum | 57, 64, 77, 96 % | same |
+| Edwards, % maximum | % maximum | 60, 70, 80, 90 % | Edwards 1993 |
+
+A scheme names the four inner boundaries. Zone 1 also holds everything below its first boundary and zone 5
+everything above its last, so every value falls into exactly one zone (Edwards' lower edge of 50 % is therefore
+not a separate zone). The threshold-anchored five-zone split proposed in research report 01, 3 is a design
+proposal, not a published scheme, and is not offered. Friel's % LTHR zones are not offered because their
+percentages were not verified against the source.
+
+**Tanaka estimate.** HRmax = 208 − 0.7 · age (Tanaka, Monahan & Seals 2001, *J Am Coll Cardiol* 37:153;
+meta-analysis of 351 studies, 18 712 people, cross-validated in 514). Rounded to whole bpm. It is a group
+regression with a standard error of about 10 bpm (secondary sources), so one person's maximum can lie 20 bpm away
+and zones built on it can be off by a whole zone. It is always shown as "geschätzt" with its date.
+
+## Which set a session uses
+
+The set of the session's sport with the latest valid-from date on or before the session's local date. The session
+view names the set (date and source) it used, so a recomputed figure says which setting it rests on (spec 3.8).
+Without a set for the sport there are no zones, and the view says so.
+
+## Time in zones
+
+- Only **active** time counts (between start or resume and pause or stop). Paused time is not counted.
+- A valid value (heart rate above 0 with contact) holds until the next valid value if that follows within 5 s in
+  the same active interval. That time belongs to the zone of the earlier value.
+- A spacing above 5 s is a gap; a value of 0 or without contact is not valid. The last value of each active
+  interval holds no time. All of this is **time without heart rate**, counted separately.
+- So every active millisecond is either in exactly one zone or without heart rate, and the zone times add up to
+  "Zeit mit gültiger Herzfrequenz" of the session summary (same rule).
+- A value equal to a boundary falls in the upper zone when boundaries are lower limits ("ab 140"), in the lower
+  zone when they are upper limits ("bis 140").
+
+**Coverage.** Zone times are always shown together with the time without heart rate; there is no minimum
+coverage, because the figure is a plain count. Excluded: paused sections, gaps over 5 s, invalid values.
+
+## Worked example (with a gap)
+
+Zone set: running, threshold 1 = 140 bpm, threshold 2 = 165 bpm, boundaries are lower limits.
+Zones: Z1 below 140, Z2 140–164, Z3 from 165.
+
+Active time: 0–60 s and 90–120 s (paused 60–90 s), 90 s in total. Heart rate in bpm at second:
+
+| s | 0 | 5 | 10 | 15 | 20 | 25 | 40 | 45 | 50 | 55 | 70 | 90 | 95 | 100 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| bpm | 130 | 138 | 140 | 150 | 165 | 170 | 160 | 139 | 0 | 145 | 120 | 166 | 164 | 164 |
+
+| Pair | Spacing | Counted | Zone of earlier value |
+|---|---|---|---|
+| 0 → 5 | 5 s | 5 s | Z1 (130) |
+| 5 → 10 | 5 s | 5 s | Z1 (138) |
+| 10 → 15 | 5 s | 5 s | Z2 (140, lower limit) |
+| 15 → 20 | 5 s | 5 s | Z2 (150) |
+| 20 → 25 | 5 s | 5 s | Z3 (165) |
+| 25 → 40 | 15 s | gap | – |
+| 40 → 45 | 5 s | 5 s | Z2 (160) |
+| 45 → 55 | 10 s (the 0 at 50 s is not valid) | gap | – |
+| 55 | last value of the interval | 0 s | – |
+| 70 | paused | ignored | – |
+| 90 → 95 | 5 s | 5 s | Z3 (166) |
+| 95 → 100 | 5 s | 5 s | Z2 (164) |
+| 100 | last value of the interval | 0 s | – |
+
+Result: **Z1 10 s, Z2 20 s, Z3 10 s, without heart rate 50 s**; 10 + 20 + 10 + 50 = 90 s active time.
+
+With boundaries as upper limits, 140 moves to Z1 and 165 to Z2: Z1 15 s, Z2 20 s, Z3 5 s, without heart rate
+50 s (`ZonesTest.workedExample_upperInclusive`).
+
+Reserve example (`ZonesTest.heartRateReserveAcsm`): rest 50, maximum 190 (entered), ACSM reserve scheme:
+boundaries 50 + 0.30 · 140 = 92, 106, 134 and 176 bpm.
+
+Percent-of-maximum example (`ZonesTest.percentOfEstimatedMaxIsMarkedEstimated`): age 40, Tanaka 208 − 28 = 180
+bpm (estimate), ACSM % maximum: 102.6, 115.2, 138.6 and 172.8 bpm, marked "geschätzt".
+
+## Limits
+
+- Thresholds vary widely as a share of the maximum (LT1 from about 65 % to over 85 % HRmax; Mann, Lamberts &
+  Lambert 2013), so percentage zones can sit far from a person's thresholds.
+- Heart rate lags behind effort by a minute or more, so short intervals show up in lower zones than the effort.
+- The maximum differs by sport (cycling often 5–10 bpm lower than running), which is why zone sets are per sport.
