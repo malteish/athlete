@@ -11,6 +11,7 @@ import malteish.athlete.data.SessionDao
 import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.SessionEventEntity
 import malteish.athlete.data.SessionSummaryEntity
+import malteish.athlete.data.toCorrection
 
 /** Everything the detail screen and the GPX export need, computed from the stored rows. */
 class SessionDetails(
@@ -75,6 +76,8 @@ class SessionSummaries @Inject constructor(
     /** Stores the derived figures used by the session list; called when a session is finished. */
     suspend fun store(id: String) {
         val d = details(id) ?: return
+        // A distance entered or corrected afterwards (spec 3.3) takes precedence over the GPS distance.
+        val corrections = CorrectionLayer(dao.corrections(id).mapNotNull { it.toCorrection() })
         dao.upsertSummary(
             SessionSummaryEntity(
                 sessionId = id,
@@ -82,7 +85,7 @@ class SessionSummaries @Inject constructor(
                 computedUtcMs = System.currentTimeMillis(),
                 elapsedMs = d.elapsedMs,
                 activeMs = d.activeMs,
-                distanceM = d.track?.distanceM,
+                distanceM = corrections.distanceM(d.track?.distanceM),
                 avgHr = d.hrStats.averageBpm,
                 maxHr = d.hrStats.maxBpm,
                 hrValidMs = d.hrStats.validMs,

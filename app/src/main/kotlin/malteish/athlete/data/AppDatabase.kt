@@ -16,6 +16,8 @@ import androidx.sqlite.execSQL
         RawStreamEntity::class,
         SessionSummaryEntity::class,
         SensorDeviceEntity::class,
+        SessionCorrectionEntity::class,
+        SettingEntity::class,
     ],
     version = AppDatabase.VERSION,
     exportSchema = true,
@@ -24,9 +26,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun installRecordDao(): InstallRecordDao
     abstract fun sessionDao(): SessionDao
     abstract fun sensorDeviceDao(): SensorDeviceDao
+    abstract fun settingDao(): SettingDao
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -43,7 +46,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3)
+        /**
+         * Version 4 (rest of stage 1): manual sessions, interval programs, the correction layer and settings.
+         * Existing sessions become "recorded, without program".
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MIGRATION_3_4_SQL.forEach(connection::execSQL)
+            }
+        }
+
+        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }
 
@@ -57,4 +70,13 @@ internal val MIGRATION_2_3_SQL = listOf(
     "CREATE TABLE `raw_stream` (`session_id` TEXT NOT NULL, `channel` TEXT NOT NULL, `file_name` TEXT NOT NULL, `codec` TEXT NOT NULL, `settings` TEXT NOT NULL, `frame_count` INTEGER NOT NULL, `sample_count` INTEGER NOT NULL, `byte_count` INTEGER NOT NULL, PRIMARY KEY(`session_id`, `channel`))",
     "CREATE TABLE `session_summary` (`session_id` TEXT NOT NULL, `algorithm_version` INTEGER NOT NULL, `computed_utc_ms` INTEGER NOT NULL, `elapsed_ms` INTEGER NOT NULL, `active_ms` INTEGER NOT NULL, `distance_m` REAL, `avg_hr` REAL, `max_hr` INTEGER, `hr_valid_ms` INTEGER NOT NULL, PRIMARY KEY(`session_id`))",
     "CREATE TABLE `sensor_device` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `remembered_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+)
+
+/** Must produce exactly the tables of `schemas/…/4.json`; MigrationTest checks that. */
+internal val MIGRATION_3_4_SQL = listOf(
+    "ALTER TABLE `session` ADD COLUMN `manual` INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE `session` ADD COLUMN `program` TEXT",
+    "CREATE TABLE `session_correction` (`id` TEXT NOT NULL, `session_id` TEXT NOT NULL, `field` TEXT NOT NULL, `value` TEXT, `created_utc_ms` INTEGER NOT NULL, `revoked_utc_ms` INTEGER, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_session_correction_session_id` ON `session_correction` (`session_id`)",
+    "CREATE TABLE `setting` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))",
 )

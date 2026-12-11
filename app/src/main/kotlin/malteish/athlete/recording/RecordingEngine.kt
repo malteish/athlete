@@ -35,7 +35,7 @@ import malteish.athlete.data.SessionEventEntity
 import malteish.athlete.sensor.HeartRateSensor
 import malteish.athlete.sensor.SensorStream
 
-data class StartRequest(val sport: Sport, val outdoor: Boolean)
+data class StartRequest(val sport: Sport, val outdoor: Boolean, val program: IntervalProgram? = null)
 
 enum class GpsState { NOT_USED, NO_PERMISSION, DISABLED, WAITING, OK, STALE }
 
@@ -59,6 +59,10 @@ data class LiveState(
     val lastFixUtcMs: Long? = null,
     /** A value has waited longer than 5 s to be saved (spec 5.2: "Aufzeichnung unterbrochen"). */
     val persistLate: Boolean = false,
+    /** Interval program of the session; the live screen derives step and remaining time from active time. */
+    val program: IntervalProgram? = null,
+    /** Index of the step last announced (equals the step count once the program is done); changes wake the notification. */
+    val stepIndex: Int? = null,
     val lastPersistedUtcMs: Long? = null,
     val startError: String? = null,
 ) {
@@ -78,6 +82,7 @@ class RecordingEngine @Inject constructor(
     private val gps: GpsLocationSource,
     private val rawStore: RawStreamStore,
     private val summaries: SessionSummaries,
+    private val announcer: Announcer,
 ) {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> Log.e(TAG, "recorder", e) })
@@ -108,6 +113,7 @@ class RecordingEngine @Inject constructor(
         val events: MutableList<TimedEvent>,
         var seq: Long,
         val track: TrackBuilder,
+        val program: IntervalProgram?,
     ) {
         val journal = WriteAheadJournal<Item>()
         val flusher = JournalFlusher(journal, { SystemClock.elapsedRealtimeNanos() }, ::onHealth) { persist(id, it) }
@@ -130,7 +136,7 @@ class RecordingEngine @Inject constructor(
                 when (health) {
                     is FlushHealth.Late -> {
                         event(EventType.PERSIST_LATE, health.lastError?.let { it::class.simpleName + ": " + it.message })
-                        Haptics.alert(context)
+                        announcer.persistLate()
                     }
                     FlushHealth.Ok -> event(EventType.PERSIST_RECOVERED)
                 }
@@ -183,9 +189,10 @@ class RecordingEngine @Inject constructor(
                 lastPersistedUtcMs = null,
                 sensorId = device?.id,
                 sensorName = device?.name,
+                program = request.program?.encode(),
             ),
         )
-        val a = Active(id, request.sport, request.outdoor, SessionState.RECORDING, mutableListOf(), 0, TrackBuilder(request.sport))
+        val a = Active(id, request.sport, request.outdoor, SessionState.RECORDING, mutableListOf(), 0, TrackBuilder(request.sport), request.program)
         a.event(EventType.START, utcMs = now)
         a.event(EventType.CLOCK_ANCHOR, anchorDetail(), utcMs = now)
         begin(a, now)
@@ -204,7 +211,8 @@ class RecordingEngine @Inject constructor(
         val track = TrackBuilder.fromStored(sport, dao.locationFixes(id).map { it.toFix() }, activeIntervals(events))
         track.breakSegment()
         val seq = maxOf(s.lastSeq, rawStore.maxSeq(id))
-        val a = Active(id, sport, s.outdoor, next, events.toMutableList(), seq, track)
+        val program = s.program?.let { runCatching { IntervalProgram.decode(it) }.getOrNull() }
+        val a = Active(id, sport, s.outdoor, next, events.toMutableList(), seq, track, program)
         val now = clock.nowUtcMs()
         a.event(EventType.CONTINUE, utcMs = now)
         a.event(EventType.CLOCK_ANCHOR, anchorDetail(), utcMs = now)
@@ -242,7 +250,7 @@ class RecordingEngine @Inject constructor(
                 if (streaming && !a.sensorStreaming) a.event(EventType.SENSOR_STREAMING, st.batteryPercent?.let { "battery=$it" })
                 if (!streaming && a.sensorStreaming) {
                     a.event(EventType.SENSOR_LOST, st.lastDisconnectReason)
-                    Haptics.once(context)
+                    announcer.sensorLost()
                     _live.update { it.copy(heartRate = null) }
                 }
                 a.sensorStreaming = streaming
@@ -282,9 +290,52 @@ class RecordingEngine @Inject constructor(
             startUtcMs = startUtcMs,
             distanceM = a.track.distanceM,
             gps = a.gpsState,
+            program = a.program,
         )
         publishTimes(a)
+        announcer.prepare()
+        if (a.program != null) a.jobs += scope.launch { runProgram(a, a.program) }
     }
+
+    /** Active time of the session now: closed intervals plus the open one while recording. */
+    private fun activeMsNow(a: Active): Long =
+        activeIntervals(a.events, openEndMs = if (a.state == SessionState.RECORDING) clock.nowUtcMs() else null).totalMs()
+
+    /**
+     * Drives the interval program on active time (spec 3.1). Runs in the recorder, which the foreground service
+     * and its wake lock keep alive with the display off. Step changes are events in the journal, so they are
+     * saved within 5 s like every other value; after a continued session the program picks up at the step where
+     * active time stopped, because the time in between was not active.
+     */
+    private suspend fun runProgram(a: Active, program: IntervalProgram) {
+        val tracker = CueTracker(program)
+        var started = false
+        while (scope.isActive && active === a) {
+            if (a.state == SessionState.RECORDING || started) {
+                val activeMs = activeMsNow(a)
+                val cues = if (!started) tracker.start(activeMs).also { started = true } else tracker.update(activeMs)
+                for (cue in cues) {
+                    when (cue) {
+                        is Cue.StepStarted -> a.event(EventType.STEP, stepDetail(cue.step, "start"))
+                        is Cue.Resumed -> cue.position.current?.let { a.event(EventType.STEP, stepDetail(it, "resumed")) }
+                        Cue.Finished -> a.event(EventType.PROGRAM_DONE)
+                        is Cue.EndingSoon -> Unit
+                    }
+                    announcer.onCue(cue)
+                }
+                if (cues.isNotEmpty()) _live.update { it.copy(stepIndex = tracker.announcedIndex) }
+                val next = tracker.msUntilNextCue(activeMs) ?: break
+                delay(if (a.state == SessionState.RECORDING) next.coerceIn(20, PROGRAM_TICK_MS) else PROGRAM_TICK_MS)
+            } else {
+                // A continued session that is not recording yet; wait for it.
+                delay(PROGRAM_TICK_MS)
+            }
+        }
+    }
+
+    private fun stepDetail(step: TimedStep, how: String) =
+        "index=${step.index};movement=${step.movement.code};durationS=${step.durationMs / 1000}" +
+            (if (step.rounds > 0) ";round=${step.round}/${step.rounds}" else "") + ";$how"
 
     private fun publishTimes(a: Active) {
         val now = clock.nowUtcMs()
@@ -418,6 +469,7 @@ class RecordingEngine @Inject constructor(
         }
         active = null
         _live.value = LiveState()
+        announcer.release()
         a.id
     }
 
@@ -451,6 +503,7 @@ class RecordingEngine @Inject constructor(
     private companion object {
         const val GPS_STALE_MS = 5_000L
         const val HEARTBEAT_MS = 4_000L
+        const val PROGRAM_TICK_MS = 500L
         const val TAG = "RecordingEngine"
     }
 }
@@ -461,7 +514,7 @@ object Haptics {
 
     fun alert(context: Context) = vibrate(context, longArrayOf(0, 300, 150, 300, 150, 300))
 
-    private fun vibrate(context: Context, pattern: LongArray) {
+    fun vibrate(context: Context, pattern: LongArray) {
         runCatching {
             context.getSystemService(VibratorManager::class.java)?.defaultVibrator
                 ?.vibrate(VibrationEffect.createWaveform(pattern, -1))

@@ -128,6 +128,7 @@ fun SessionSummaryLine(row: SessionListRow, modifier: Modifier = Modifier) {
             row.avgHr?.let { add("Ø ${it.toInt()} bpm") }
         }
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium.tabular())
+        if (row.manual) Muted(stringResource(R.string.state_manual))
         when (row.state) {
             SessionState.INTERRUPTED.name -> Muted(stringResource(R.string.state_interrupted))
             SessionState.RECORDING.name, SessionState.PAUSED.name -> Muted(stringResource(R.string.state_live))
