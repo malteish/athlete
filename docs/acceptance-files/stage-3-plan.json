@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "mode": "snapshot",
+  "planId": "acceptance-3",
+  "baseRevision": null,
+  "plan": {
+    "name": "Acceptance plan (synthetic)",
+    "timeZone": "Europe/Berlin",
+    "notes": "Invented test data for the stage 3 device test. Not a training recommendation.",
+    "phases": [
+      {
+        "key": "base",
+        "name": "Base",
+        "objective": "Test phase with one entry and one exit criterion.",
+        "minWeeks": 1,
+        "maxWeeks": 4,
+        "exitCriteria": [
+          {"key": "two-weeks", "text": "Two weeks logged"}
+        ]
+      }
+    ],
+    "weeks": [
+      {"key": "w01", "startDate": "2027-01-04", "type": "load", "phase": "base", "targets": {"sessions": 3}},
+      {"key": "w02", "startDate": "2027-01-11", "type": "recovery", "phase": "base", "targets": {"sessions": 2}}
+    ],
+    "sessions": [
+      {
+        "key": "strength-a",
+        "title": "Strength A",
+        "kind": "strength",
+        "localDate": "2027-01-04",
+        "window": {"earliest": "2027-01-04", "latest": "2027-01-06"},
+        "priority": "normal",
+        "abilities": ["athlete:max-strength", "athlete:grip"],
+        "sets": [
+          {"key": "a-squat", "exercise": "athlete:squat", "sets": 3, "reps": 5, "load": {"value": 40, "unit": "kg"}},
+          {"key": "a-bench", "exercise": "athlete:bench-press", "sets": 3, "reps": 8, "load": {"value": 30, "unit": "kg"}},
+          {"key": "a-hang", "exercise": "athlete:dead-hang", "sets": 2, "durationSeconds": 20}
+        ]
+      },
+      {
+        "key": "walk-run-a",
+        "title": "Walk-run intervals",
+        "kind": "endurance",
+        "sport": "run",
+        "localDate": "2027-01-05",
+        "window": {"earliest": "2027-01-04", "latest": "2027-01-08"},
+        "priority": "key",
+        "abilities": ["athlete:aerobic-base"],
+        "steps": [
+          {"key": "wra-warm-up", "type": "interval", "movement": "walk", "durationSeconds": 60},
+          {
+            "key": "wra-main",
+            "type": "repeat",
+            "count": 2,
+            "steps": [
+              {"key": "wra-run", "type": "interval", "movement": "run", "durationSeconds": 30},
+              {"key": "wra-walk", "type": "interval", "movement": "walk", "durationSeconds": 30}
+            ]
+          }
+        ]
+      },
+      {
+        "key": "strength-b",
+        "title": "Strength B",
+        "kind": "strength",
+        "localDate": "2027-01-07",
+        "priority": "normal",
+        "abilities": ["athlete:carrying"],
+        "sets": [
+          {"key": "b-carry", "exercise": "athlete:farmers-carry", "sets": 2, "distanceMeters": 20, "load": {"value": 16, "unit": "kg"}}
+        ]
+      },
+      {
+        "key": "walk-long",
+        "title": "Long walk",
+        "kind": "endurance",
+        "sport": "walk",
+        "localDate": "2027-01-12",
+        "priority": "optional",
+        "abilities": ["athlete:aerobic-base"],
+        "steps": [
+          {"key": "wl-main", "type": "interval", "movement": "walk", "durationSeconds": 1200}
+        ]
+      },
+      {
+        "key": "test-day",
+        "title": "Test event",
+        "kind": "event",
+        "sport": "hike",
+        "localDate": "2027-01-16",
+        "fixedDate": true,
+        "priority": "key",
+        "notes": "Fixed date: cannot be moved."
+      }
+    ]
+  }
+}

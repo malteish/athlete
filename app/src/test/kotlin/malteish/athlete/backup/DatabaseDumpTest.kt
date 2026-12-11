@@ -51,7 +51,16 @@ class DatabaseDumpTest {
 
     private val wid = "0194f7a0-0000-7000-8000-000000000003"
 
-    private fun fill(c: SQLiteConnection, withV4: Boolean, withMorning: Boolean = withV4, withStrength: Boolean = withMorning) {
+    /** A small stored plan state (canonical JSON, as core:plan writes it). */
+    private val PLAN_STATE = """{"plan/plan":{"name":"Winter block A","timeZone":"Europe/Berlin"}}"""
+
+    private fun fill(
+        c: SQLiteConnection,
+        withV4: Boolean,
+        withMorning: Boolean = withV4,
+        withStrength: Boolean = withMorning,
+        withPlans: Boolean = withStrength,
+    ) {
         c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
         val v4cols = if (withV4) ", manual, program" else ""
         val v4vals = if (withV4) ", 0, 'walk 300; 8x(run 60; walk 90)'" else ""
@@ -100,6 +109,22 @@ class DatabaseDumpTest {
             c.execSQL("INSERT INTO strength_correction VALUES ('c2', '$wid', 's3', 'reps', '7', 1765103100000, 1765103200000)")
             c.execSQL("INSERT INTO strength_template VALUES ('upper-a', 'Upper A', NULL, 1765000000000, 0)")
             c.execSQL("INSERT INTO strength_template_item VALUES ('upper-a', 0, 'athlete:bench-press', 1, 3, 42500, 8, NULL, NULL, NULL)")
+        }
+        if (withPlans) {
+            // Synthetic plan (version 7): an import, a local move, a revert; keys; a remembered document; a pinned target
+            // linked to the strength workout, one revoked link; a goal with a milestone and an entry.
+            c.execSQL("INSERT INTO plan_revision VALUES ('winter-a', 'r1-2c8eac3593c7', 1, NULL, '$PLAN_STATE', 'IMPORT', 'doc-1', 1765000000000)")
+            c.execSQL("INSERT INTO plan_revision VALUES ('winter-a', 'r2-111111111111', 2, 'r1-2c8eac3593c7', '$PLAN_STATE', 'LOCAL', NULL, 1765000100000)")
+            c.execSQL("INSERT INTO plan_revision VALUES ('winter-a', 'r3-2c8eac3593c7', 3, 'r2-111111111111', '$PLAN_STATE', 'REVERT', NULL, 1765000200000)")
+            c.execSQL("INSERT INTO plan_key VALUES ('winter-a', 'plan', 'plan', '0194f7a0-0000-7000-8000-000000000010')")
+            c.execSQL("INSERT INTO plan_key VALUES ('winter-a', 'session', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011')")
+            c.execSQL("INSERT INTO plan_document VALUES ('winter-a', 'doc-1')")
+            c.execSQL("INSERT INTO plan_link VALUES ('l1', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100000000, 1765100001000)")
+            c.execSQL("INSERT INTO plan_link VALUES ('l2', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100001000, NULL)")
+            c.execSQL("INSERT INTO plan_ability VALUES ('local:grip', 'Griff „stark“', 1765000000000)")
+            c.execSQL("INSERT INTO goal VALUES ('trail-2027', 'Trail event', 'event', 'finish', 'event', 'at_least', NULL, '2027-01-04', '2027-09-30', NULL, NULL, '2027-09-18', '50 km, 2000 m up', NULL, 0, 1765000000000)")
+            c.execSQL("INSERT INTO goal_milestone VALUES ('m1', 'trail-2027', 'Run 20 minutes', '2027-03-01', 20.0, 1765200000000)")
+            c.execSQL("INSERT INTO goal_entry VALUES ('e1', 'trail-2027', '2027-01-10', 12.5, 'windy', 1765200000000)")
         }
     }
 
@@ -256,6 +281,77 @@ class DatabaseDumpTest {
         assertNull(DatabaseDump.referenceProblem(target))
         source.close()
         target.close()
+    }
+
+    @Test
+    fun version6BackupIsMigratedToThePlanTables() = runTest {
+        val source = open("v6.db")
+        createFromSchema(source, 6)
+        fill(source, withV4 = true, withPlans = false)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "x6")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        assertEquals(6, summary.manifest.database.schemaVersion)
+        assertEquals(false, summary.manifest.database.tables.any { it.name.startsWith("plan_") || it.name.startsWith("goal") })
+
+        val target = open("staged6.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted)
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 6 }.forEach { it.migrate(target) }
+        target.prepare("SELECT COUNT(*) FROM plan_revision").use {
+            it.step()
+            assertEquals(0, it.getLong(0))
+        }
+        target.prepare("SELECT note FROM strength_workout").use {
+            it.step()
+            assertEquals("Felt fine \"ok\"", it.getText(0))
+        }
+        assertNull(DatabaseDump.referenceProblem(target))
+        // After the migration the restored database takes plan rows.
+        target.execSQL("INSERT INTO plan_revision VALUES ('p', 'r1-000000000000', 1, NULL, '{}', 'LOCAL', NULL, 1)")
+        target.execSQL("INSERT INTO plan_link VALUES ('l', '$wid', 'strength', 'p', 'k', 'i', '{}', 1, NULL)")
+        assertNull(DatabaseDump.referenceProblem(target))
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun planRowsSurviveTheRoundTripUnchanged() = runTest {
+        val source = open("plans.db")
+        createFromSchema(source, AppDatabase.VERSION)
+        fill(source, withV4 = true)
+        val bytes = backup(source, "long enough passphrase".toCharArray())
+        val extracted = File(tmp, "xp")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), "long enough passphrase".toCharArray(), extractTo = extracted)
+        val target = open("plans-target.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted)
+        val tables = listOf("plan_revision", "plan_key", "plan_document", "plan_link", "plan_ability", "goal", "goal_milestone", "goal_entry")
+        val before = contents(source).filterKeys { it in tables }
+        assertEquals(tables.sorted(), before.keys.sorted())
+        assertEquals(before, contents(target).filterKeys { it in tables })
+        // The stored state is byte for byte what was written, so its checksum still matches the revision ID.
+        target.prepare("SELECT state FROM plan_revision WHERE id = 'r1-2c8eac3593c7'").use {
+            it.step()
+            assertEquals(PLAN_STATE, it.getText(0))
+        }
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun orphanPlanAndGoalRowsAreFound() = runTest {
+        val c = open("orphan-plan.db")
+        createFromSchema(c, AppDatabase.VERSION)
+        fill(c, withV4 = true)
+        assertNull(DatabaseDump.referenceProblem(c))
+        c.execSQL("INSERT INTO plan_key VALUES ('missing', 'session', 'x', 'y')")
+        assertNotNull(DatabaseDump.referenceProblem(c), "keys need their plan")
+        c.execSQL("DELETE FROM plan_key WHERE plan_id = 'missing'")
+        c.execSQL("INSERT INTO plan_revision VALUES ('winter-a', 'r9-000000000000', 9, 'r8-gone', '{}', 'LOCAL', NULL, 1)")
+        assertNotNull(DatabaseDump.referenceProblem(c), "a revision needs its parent")
+        c.execSQL("DELETE FROM plan_revision WHERE id = 'r9-000000000000'")
+        c.execSQL("INSERT INTO goal_entry VALUES ('ex', 'missing', '2027-01-01', 1.0, NULL, 1)")
+        assertNotNull(DatabaseDump.referenceProblem(c), "an entry needs its goal")
+        c.close()
     }
 
     @Test

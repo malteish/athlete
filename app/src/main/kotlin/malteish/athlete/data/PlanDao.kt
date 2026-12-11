@@ -1,0 +1,206 @@
+package malteish.athlete.data
+
+import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.Query
+import androidx.room3.Transaction
+import androidx.room3.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/** Rows of all plan and goal tables. */
+data class PlanRows(
+    val revisions: List<PlanRevisionEntity> = emptyList(),
+    val keys: List<PlanKeyEntity> = emptyList(),
+    val documents: List<PlanDocumentEntity> = emptyList(),
+    val links: List<PlanLinkEntity> = emptyList(),
+    val abilities: List<PlanAbilityEntity> = emptyList(),
+    val goals: List<GoalEntity> = emptyList(),
+    val milestones: List<GoalMilestoneEntity> = emptyList(),
+    val entries: List<GoalEntryEntity> = emptyList(),
+)
+
+/** An endurance session with its derived figures, for plan-vs-actual, volumes and the calendar. */
+data class EnduranceRow(
+    val id: String,
+    val sport: String,
+    val outdoor: Boolean,
+    val state: String,
+    val startUtcMs: Long,
+    val endUtcMs: Long?,
+    val timeZone: String,
+    val localDate: String,
+    val manual: Boolean,
+    val program: String?,
+    val activeMs: Long?,
+    val elapsedMs: Long?,
+    val distanceM: Double?,
+    val avgHr: Double?,
+    val maxHr: Int?,
+)
+
+@Dao
+interface PlanDao {
+    @Query(
+        """
+        SELECT s.id AS id, s.sport AS sport, s.outdoor AS outdoor, s.state AS state, s.start_utc_ms AS startUtcMs,
+               s.end_utc_ms AS endUtcMs, s.time_zone AS timeZone, s.local_date AS localDate, s.manual AS manual,
+               s.program AS program, m.active_ms AS activeMs, m.elapsed_ms AS elapsedMs, m.distance_m AS distanceM,
+               m.avg_hr AS avgHr, m.max_hr AS maxHr
+        FROM session s LEFT JOIN session_summary m ON m.session_id = s.id
+        ORDER BY s.start_utc_ms
+        """,
+    )
+    fun observeEndurance(): Flow<List<EnduranceRow>>
+
+    /** All session corrections in storage order. */
+    @Query("SELECT *, rowid AS seq FROM session_correction ORDER BY rowid")
+    fun observeSessionCorrections(): Flow<List<StoredCorrection>>
+
+    /** First location fix of a session, for the evaluation export's optional start point. */
+    @Query("SELECT * FROM location_fix WHERE session_id = :id ORDER BY seq LIMIT 1")
+    suspend fun firstFix(id: String): LocationFixEntity?
+
+    @Query("SELECT * FROM plan_revision ORDER BY plan_id, number")
+    fun observeRevisions(): Flow<List<PlanRevisionEntity>>
+
+    @Query("SELECT * FROM plan_key")
+    fun observeKeys(): Flow<List<PlanKeyEntity>>
+
+    @Query("SELECT * FROM plan_document")
+    fun observeDocuments(): Flow<List<PlanDocumentEntity>>
+
+    /** In storage order, which decides the link in force; the wall clock cannot change it. */
+    @Query("SELECT * FROM plan_link ORDER BY rowid")
+    fun observeLinks(): Flow<List<PlanLinkEntity>>
+
+    @Query("SELECT * FROM plan_ability ORDER BY name")
+    fun observeAbilities(): Flow<List<PlanAbilityEntity>>
+
+    @Query("SELECT * FROM goal ORDER BY created_utc_ms")
+    fun observeGoals(): Flow<List<GoalEntity>>
+
+    @Query("SELECT * FROM goal_milestone ORDER BY date, id")
+    fun observeMilestones(): Flow<List<GoalMilestoneEntity>>
+
+    @Query("SELECT * FROM goal_entry ORDER BY local_date, created_utc_ms")
+    fun observeEntries(): Flow<List<GoalEntryEntity>>
+
+    /** IDs of every endurance session and strength workout; a link to an activity that is gone does not count. */
+    @Query("SELECT id FROM session UNION ALL SELECT id FROM strength_workout")
+    fun observeActivityIds(): Flow<List<String>>
+
+    @Query("SELECT id FROM session UNION ALL SELECT id FROM strength_workout")
+    suspend fun activityIds(): List<String>
+
+    @Query("SELECT * FROM plan_revision ORDER BY plan_id, number")
+    suspend fun revisions(): List<PlanRevisionEntity>
+
+    @Query("SELECT * FROM plan_key")
+    suspend fun keys(): List<PlanKeyEntity>
+
+    @Query("SELECT * FROM plan_document")
+    suspend fun documents(): List<PlanDocumentEntity>
+
+    @Query("SELECT * FROM plan_link ORDER BY rowid")
+    suspend fun links(): List<PlanLinkEntity>
+
+    @Query("SELECT * FROM plan_ability ORDER BY name")
+    suspend fun abilities(): List<PlanAbilityEntity>
+
+    @Query("SELECT * FROM goal ORDER BY created_utc_ms")
+    suspend fun goals(): List<GoalEntity>
+
+    @Query("SELECT * FROM goal_milestone ORDER BY date, id")
+    suspend fun milestones(): List<GoalMilestoneEntity>
+
+    @Query("SELECT * FROM goal_entry ORDER BY local_date, created_utc_ms")
+    suspend fun entries(): List<GoalEntryEntity>
+
+    @Transaction
+    suspend fun all(): PlanRows = PlanRows(revisions(), keys(), documents(), links(), abilities(), goals(), milestones(), entries())
+
+    @Insert
+    suspend fun insertRevisions(rows: List<PlanRevisionEntity>)
+
+    @Insert
+    suspend fun insertKeys(rows: List<PlanKeyEntity>)
+
+    @Upsert
+    suspend fun upsertDocuments(rows: List<PlanDocumentEntity>)
+
+    @Query("DELETE FROM plan_document WHERE plan_id = :planId AND document_identity = :identity")
+    suspend fun deleteDocument(planId: String, identity: String)
+
+    /** Writes what one plan transaction committed, all or nothing. */
+    @Transaction
+    suspend fun writeCommits(revisions: List<PlanRevisionEntity>, keys: List<PlanKeyEntity>, forget: List<PlanDocumentEntity>, remember: List<PlanDocumentEntity>) {
+        insertRevisions(revisions)
+        insertKeys(keys)
+        forget.forEach { deleteDocument(it.planId, it.documentIdentity) }
+        upsertDocuments(remember)
+    }
+
+    @Query("DELETE FROM plan_revision WHERE plan_id = :planId")
+    suspend fun deleteRevisions(planId: String)
+
+    @Query("DELETE FROM plan_key WHERE plan_id = :planId")
+    suspend fun deleteKeys(planId: String)
+
+    @Query("DELETE FROM plan_document WHERE plan_id = :planId")
+    suspend fun deleteDocuments(planId: String)
+
+    /** Final deletion of a plan. Links keep their pinned targets, so done workouts keep what they were done against. */
+    @Transaction
+    suspend fun deletePlan(planId: String) {
+        deleteRevisions(planId)
+        deleteKeys(planId)
+        deleteDocuments(planId)
+    }
+
+    @Insert
+    suspend fun insertLink(link: PlanLinkEntity)
+
+    @Query("UPDATE plan_link SET revoked_utc_ms = :utcMs WHERE activity_id = :activityId AND revoked_utc_ms IS NULL")
+    suspend fun revokeLinks(activityId: String, utcMs: Long)
+
+    /** Replaces the link in force of an activity with [link] in one step. */
+    @Transaction
+    suspend fun relink(link: PlanLinkEntity) {
+        revokeLinks(link.activityId, link.createdUtcMs)
+        insertLink(link)
+    }
+
+    @Upsert
+    suspend fun upsertAbility(row: PlanAbilityEntity)
+
+    @Upsert
+    suspend fun upsertGoal(row: GoalEntity)
+
+    @Query("DELETE FROM goal WHERE `key` = :key")
+    suspend fun deleteGoalRow(key: String)
+
+    @Query("DELETE FROM goal_milestone WHERE goal_key = :key")
+    suspend fun deleteMilestonesOf(key: String)
+
+    @Query("DELETE FROM goal_entry WHERE goal_key = :key")
+    suspend fun deleteEntriesOf(key: String)
+
+    @Transaction
+    suspend fun deleteGoal(key: String) {
+        deleteMilestonesOf(key)
+        deleteEntriesOf(key)
+        deleteGoalRow(key)
+    }
+
+    @Upsert
+    suspend fun upsertMilestone(row: GoalMilestoneEntity)
+
+    @Query("DELETE FROM goal_milestone WHERE id = :id")
+    suspend fun deleteMilestone(id: String)
+
+    @Insert
+    suspend fun insertEntry(row: GoalEntryEntity)
+
+    @Query("DELETE FROM goal_entry WHERE id = :id")
+    suspend fun deleteEntry(id: String)
+}

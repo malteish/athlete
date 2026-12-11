@@ -31,6 +31,7 @@ import malteish.athlete.data.SessionListRow
 import malteish.athlete.recording.SessionState
 import malteish.athlete.recording.Sport
 import malteish.athlete.ui.morning.MorningTodayCard
+import malteish.athlete.ui.plan.PlanTodayCard
 
 /** Current time on the engine clock, updated every second. */
 @Composable
@@ -43,7 +44,7 @@ fun ticker(app: AppViewModel): State<Long> = produceState(app.nowUtcMs()) {
 
 /**
  * Today (spec 6): first the running session or the one error needing action (an interrupted session),
- * then the last session. Plan, weekly volumes and goals come with later stages.
+ * then the last session and the week: next planned session, plan vs actual, volumes and a goal.
  */
 @Composable
 fun TodayScreen(app: AppViewModel, navigator: Navigator) {
@@ -96,7 +97,7 @@ fun TodayScreen(app: AppViewModel, navigator: Navigator) {
                 SessionSummaryLine(last, Modifier.clickable { navigator.push(Route.Detail(last.id)) })
             }
         }
-        SectionCard(stringResource(R.string.today_week)) { NotYet(stringResource(R.string.today_week_not_yet)) }
+        PlanTodayCard(navigator)
     }
 }
 

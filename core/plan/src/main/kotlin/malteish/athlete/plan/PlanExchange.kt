@@ -169,6 +169,43 @@ class PlanExchange(
     }
 
     /**
+     * Creates an empty plan in the app (spec 3.4: plans are created in the app as well as imported). Returns
+     * [ApplyResult.Invalid] if [planId] is not a valid key, exists already, or [name] or [timeZone] are not valid.
+     */
+    fun create(planId: String, name: String, timeZone: String): ApplyResult {
+        if (repository.head(planId) != null) {
+            return ApplyResult.Invalid(listOf(PlanError("/planId", ErrorCode.DUPLICATE_ID, "There is already a plan '$planId'.", JsonPrimitive(planId), expected = "a new plan ID")))
+        }
+        if (name.isBlank() || name.length > 200) {
+            return ApplyResult.Invalid(listOf(PlanError("/plan/name", ErrorCode.INVALID_VALUE, "The name must have 1 to 200 characters.", JsonPrimitive(name), expected = "string, at most 200 characters")))
+        }
+        if (runCatching { java.time.ZoneId.of(timeZone) }.isFailure || '/' !in timeZone) {
+            return ApplyResult.Invalid(listOf(PlanError("/plan/timeZone", ErrorCode.INVALID_VALUE, "'$timeZone' is not an IANA time zone.", JsonPrimitive(timeZone), expected = "IANA zone, e.g. Europe/Berlin")))
+        }
+        return createFrom(planId, PlanState(mapOf(EntityId.PLAN to mapOf("name" to JsonPrimitive(name.trim()), "timeZone" to JsonPrimitive(timeZone)))))
+    }
+
+    /** Copies plan [sourcePlanId] with all its objects and keys into a new plan [planId] called [name]. */
+    fun copy(sourcePlanId: String, planId: String, name: String): ApplyResult {
+        val source = repository.head(sourcePlanId)
+            ?: return ApplyResult.Invalid(listOf(PlanError("", ErrorCode.UNKNOWN_ENTITY, "There is no plan '$sourcePlanId'.", JsonPrimitive(sourcePlanId))))
+        if (repository.head(planId) != null) {
+            return ApplyResult.Invalid(listOf(PlanError("/planId", ErrorCode.DUPLICATE_ID, "There is already a plan '$planId'.", JsonPrimitive(planId), expected = "a new plan ID")))
+        }
+        val plan = source.state[EntityId.PLAN].orEmpty() + ("name" to JsonPrimitive(name))
+        return createFrom(planId, PlanState(source.state.entities + (EntityId.PLAN to plan)))
+    }
+
+    private fun createFrom(planId: String, state: PlanState): ApplyResult {
+        if (!KEY_PATTERN.matches(planId)) {
+            return ApplyResult.Invalid(listOf(PlanError("/planId", ErrorCode.INVALID_VALUE, "'$planId' is not a valid plan ID.", JsonPrimitive(planId), expected = KEY_EXPECTED)))
+        }
+        val errors = validateState(state, catalog()) { _, field -> if (field == null) "/plan" else "/plan/$field" }
+        if (errors.isNotEmpty()) return ApplyResult.Invalid(errors)
+        return commit(planId, null, state.normalized(), RevisionSource.LOCAL, null)
+    }
+
+    /**
      * Takes back the newest revision by storing the state before it as a new revision.
      * A reverted import may be imported again.
      */

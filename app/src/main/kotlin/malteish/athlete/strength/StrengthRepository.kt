@@ -76,12 +76,12 @@ class StrengthRepository @Inject constructor(
     // ------------------------------------------------------------ workouts
 
     /** Starts a workout, optionally from [template]; returns the active workout instead if there already is one. */
-    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault()): String {
+    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault(), keepTemplateId: Boolean = true): String {
         dao.activeWorkout()?.let { return it.id }
         val start = now()
         val w = Workout(
             id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
-            localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
+            localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id?.takeIf { keepTemplateId },
             entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
         )
         // Checked again inside the transaction, so a double tap cannot start two workouts.
