@@ -146,7 +146,7 @@ internal fun HrvSection(d: SessionDetails, hrv: HrvResult, viewport: ChartViewpo
         stringResource(R.string.origin_calculated),
         stringResource(
             R.string.explain_rr_corrections,
-            cp.medianHalfWindow, (cp.relativeThreshold * 100).roundToInt(), cp.minRrMs.roundToInt(), cp.maxRrMs.roundToInt(),
+            (cp.minBeatChange * 100).roundToInt(), cp.medianWindow, cp.minRrMs.roundToInt(), cp.maxRrMs.roundToInt(),
             (cp.gapToleranceMs / 1000).toInt(), cp.minSegmentBeats, RrCorrectionParams.VERSION,
         ),
     )

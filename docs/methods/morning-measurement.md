@@ -22,6 +22,10 @@ all four versions.
 the RR correction is at version 2 (short stretches count as artefacts; a value below the floor can be an extra
 beat). Stored results are recomputed from the raw notifications at the next app start.
 
+**RR correction version 3** (decided 2026-12-11; this method stays at version 2): breathing, including a deep
+breath and slow breathing, is no longer treated as artefact (see the RR correction sheet, "Why version 3").
+Stored results are recomputed in the same way.
+
 ## Protocol
 
 A protocol fixes the conditions of a measurement:
@@ -37,7 +41,9 @@ A protocol fixes the conditions of a measurement:
 Protocols are versioned. The newest version is the default for the next measurement; saving a changed protocol
 creates the next version, and an unchanged one keeps the current version. Every measurement stores its protocol
 version, its clock time, date and time zone, and an optional free-text note (for example "woken by alarm"). A
-protocol change is marked in the course and restarts the baseline.
+protocol change is marked in the course and restarts the baseline. The protocol is changed from the measure
+screen, from a result's protocol card and from the course screen ("Protokoll ändern"); the editor says that saving
+a change creates a new version and restarts the normal range.
 
 The note is not part of the protocol, so editing it changes nothing in the method.
 
@@ -169,9 +175,12 @@ Start at 0 s, protocol default (60 s settling, 120 s window, so the window is [6
 2. Window: 112 beats alternating 1000 ms and 1125 ms (raw 1024 and 1152), received from 60 s to 178 s, except
    that beats 50 and 51 (1000 + 1125 ms) arrive as one interval of 2125 ms: the strap missed a beat.
 
-**Correction.** Neighbours of the 2125 ms interval: five of 1000 ms and five of 1125 ms, median 1062.5 ms.
-k = round(2125 / 1062.5) = 2, and 2125 / 2 = 1062.5 ms lies within 20 % of the median: a missed beat, split into
-1062.5 + 1062.5 ms. 111 intervals received in the window, 1 corrected, none in too short stretches: 0.90 % ≤ 5 %.
+**Correction** (RR correction version 3). The ordinary differences are ±125 ms, below the floor of the
+beat-to-beat threshold (20 % of the local median, 200 or 225 ms). The median of the 11 intervals centred on the
+2125 ms interval (five of 1000, five of 1125 and itself) is 1125 ms. It jumps up by 1000 ms (from 1125) and the
+next difference comes back down by 1125 ms (to 1000): an artefact. k = round(2125 / 1125) = 2, and
+2125 / 2 = 1062.5 ms lies 62.5 ms from the median, within the tolerance (at least 10 % of it, 112.5 ms): a missed
+beat, split into 1062.5 + 1062.5 ms. The next interval is measured from 1062.5 ms: 62.5 ms, normal. 111 intervals received in the window, 1 corrected, none in too short stretches: 0.90 % ≤ 5 %.
 
 **Time.** One stretch of 112 corrected intervals, Σ = 56 × 2125 = 119 000 ms: usable 119 s, longest 119 s ≥ 60 s.
 Complete window and a minute in one piece: the resting heart rate is valid; with 0.90 % ≤ 5 % the HRV figures are
