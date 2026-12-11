@@ -2,9 +2,10 @@ package malteish.athlete.recording
 
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.ZoneId
@@ -520,7 +521,7 @@ class RecordingEngine @Inject constructor(
                 val deadline = t + malteish.athlete.training.RecoveryParams.AFTER_MS
                 delay((deadline - clock.nowUtcMs()).coerceAtLeast(0))
                 if (active === a && a.state == SessionState.PAUSED && _live.value.recoveryStartUtcMs == t) {
-                    Haptics.once(context)
+                    Haptics.once(context, VibrationAttributes.USAGE_NOTIFICATION)
                     withContext(Dispatchers.IO) { a.flusher.flushAll() }
                 }
             }
@@ -594,14 +595,15 @@ class RecordingEngine @Inject constructor(
 
 /** Vibration for events the user must notice with the display off (spec 5.1, 5.2). */
 object Haptics {
-    fun once(context: Context) = vibrate(context, longArrayOf(0, 400))
+    fun once(context: Context, usage: Int = VibrationAttributes.USAGE_UNKNOWN) =
+        vibrate(context, longArrayOf(0, 400), usage)
 
     fun alert(context: Context) = vibrate(context, longArrayOf(0, 300, 150, 300, 150, 300))
 
-    fun vibrate(context: Context, pattern: LongArray) {
+    fun vibrate(context: Context, pattern: LongArray, usage: Int = VibrationAttributes.USAGE_UNKNOWN) {
         runCatching {
             context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-                ?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                ?.vibrate(VibrationEffect.createWaveform(pattern, -1), VibrationAttributes.createForUsage(usage))
         }
     }
 }
