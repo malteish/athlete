@@ -32,6 +32,7 @@ import malteish.athlete.strength.DatedSet
 import malteish.athlete.strength.ExerciseDay
 import malteish.athlete.strength.LoadConvention
 import malteish.athlete.strength.allowedFields
+import malteish.athlete.strength.hasStoredSets
 import malteish.athlete.strength.personalBests
 import malteish.athlete.strength.progress
 import malteish.athlete.strength.setsOf
@@ -149,7 +150,7 @@ fun ExerciseDetailScreen(ref: String, vm: StrengthViewModel, navigator: Navigato
         }
     }
     if (editing) {
-        ExerciseEditDialog(exercise, catalogue, createdUtcMs = vm::createdNow, onDismiss = { editing = false }, onSave = { vm.saveExercise(it); editing = false })
+        ExerciseEditDialog(exercise, catalogue, hasSets = hasStoredSets(ref, d.workouts), createdUtcMs = vm::createdNow, onDismiss = { editing = false }, onSave = { vm.saveExercise(it); editing = false })
     }
 }
 

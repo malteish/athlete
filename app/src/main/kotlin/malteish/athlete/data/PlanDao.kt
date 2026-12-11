@@ -195,6 +195,15 @@ interface PlanDao {
     @Upsert
     suspend fun upsertMilestone(row: GoalMilestoneEntity)
 
+    @Query("SELECT done_utc_ms FROM goal_milestone WHERE id = :id")
+    suspend fun milestoneDoneUtcMs(id: String): Long?
+
+    /** Stores [row] ticked or not by [done]; a milestone that stays ticked keeps the time it was first ticked. */
+    @Transaction
+    suspend fun saveMilestone(row: GoalMilestoneEntity, done: Boolean, nowUtcMs: Long) {
+        upsertMilestone(row.copy(doneUtcMs = malteish.athlete.plan.milestoneDoneUtcMs(done, milestoneDoneUtcMs(row.id), nowUtcMs)))
+    }
+
     @Query("DELETE FROM goal_milestone WHERE id = :id")
     suspend fun deleteMilestone(id: String)
 

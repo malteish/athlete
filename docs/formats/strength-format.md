@@ -271,7 +271,8 @@ part, a set with assistance (negative load) and a timed exercise.
 *Export sets as CSV* writes one row per set, for reading in a spreadsheet; it is not read back. UTF-8,
 comma-separated, header row, decimal point, CRLF line ends, fields with commas, quotes or line breaks quoted as in
 RFC 4180, an empty field is "no value". Values are those in force after corrections; withdrawn sets are included
-with `withdrawn` = 1.
+with `withdrawn` = 1. A text field that starts with `=`, `+`, `-`, `@`, tab or carriage return and is not a number
+gets a leading `'`, so a spreadsheet does not run it as a formula; numbers such as `-1.5` are written unchanged.
 
 | Column | Meaning |
 |---|---|

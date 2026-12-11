@@ -56,10 +56,16 @@ object TableCsv {
 
     private fun cell(raw: String?): String {
         if (raw == null) return ""
-        // Text that a spreadsheet would run as a formula gets a leading apostrophe; numbers such as -1.5 stay as they are.
-        val value = if (raw.isNotEmpty() && raw[0] in FORMULA_START && raw.toBigDecimalOrNull() == null) "'$raw" else raw
+        val value = guardFormula(raw)
         return if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' || it == '#' }) "\"" + value.replace("\"", "\"\"") + "\"" else value
     }
+
+    /**
+     * Text that a spreadsheet would run as a formula gets a leading apostrophe; numbers such as -1.5 stay as they are.
+     * Shared with the strength CSV export.
+     */
+    fun guardFormula(raw: String): String =
+        if (raw.isNotEmpty() && raw[0] in FORMULA_START && raw.toBigDecimalOrNull() == null) "'$raw" else raw
 
     /** A number as written in tables: decimal point, no exponent, no trailing zeros, at most [decimals] places. */
     fun number(value: Double?, decimals: Int = 2): String? {

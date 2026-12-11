@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
+import malteish.athlete.data.PlanLinkEntity
 import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
 import malteish.athlete.data.StrengthDao
@@ -76,16 +77,30 @@ class StrengthRepository @Inject constructor(
     // ------------------------------------------------------------ workouts
 
     /** Starts a workout, optionally from [template]; returns the active workout instead if there already is one. */
-    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault(), keepTemplateId: Boolean = true): String {
+    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault()): String {
         dao.activeWorkout()?.let { return it.id }
         val start = now()
         val w = Workout(
             id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
-            localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id?.takeIf { keepTemplateId },
+            localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
             entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
         )
         // Checked again inside the transaction, so a double tap cannot start two workouts.
         return dao.startWorkout(StrengthData(workouts = listOf(w)).toRows())
+    }
+
+    /**
+     * Starts a workout from a planned session and writes its plan link ([link] builds it for the new id) in the same
+     * transaction. Returns null when a workout is active already.
+     */
+    suspend fun startFromPlan(template: Template, link: (String) -> PlanLinkEntity, zone: ZoneId = ZoneId.systemDefault()): String? {
+        val start = now()
+        val w = Workout(
+            id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
+            localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = null,
+            entries = entriesFrom(template, ::id),
+        )
+        return dao.startLinkedWorkout(StrengthData(workouts = listOf(w)).toRows(), link(w.id))
     }
 
     /** A past workout entered afterwards (spec 3.3); its sets are added on its page. */

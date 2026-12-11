@@ -125,6 +125,21 @@ interface StrengthDao {
         return rows.workouts.single().id
     }
 
+    @Insert
+    suspend fun insertPlanLink(link: PlanLinkEntity)
+
+    /**
+     * Starts [rows] (one active workout) linked to a planned session by [link], both in one transaction. Returns null
+     * and writes nothing when a workout is active already, so a double tap cannot link the same workout twice.
+     */
+    @Transaction
+    suspend fun startLinkedWorkout(rows: StrengthRows, link: PlanLinkEntity): String? {
+        if (activeWorkout() != null) return null
+        insertAll(rows)
+        insertPlanLink(link)
+        return rows.workouts.single().id
+    }
+
     @Query("UPDATE strength_correction SET revoked_utc_ms = :nowUtcMs WHERE id = :id AND revoked_utc_ms IS NULL")
     suspend fun revokeCorrection(id: String, nowUtcMs: Long)
 

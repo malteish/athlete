@@ -135,7 +135,7 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
                 SectionCard(e.exerciseRef) { Muted(stringResource(R.string.strength_unknown_exercise)) }
                 return@itemsIndexed
             }
-            val last = remember(d, e.exerciseRef) { lastTime(e.exerciseRef, d.workouts, workout.id) }
+            val last = remember(d, e.exerciseRef) { lastTime(e.exerciseRef, d.workouts, workout.id, workout.startUtcMs) }
             val templateItem = prefillTemplate?.items?.getOrNull(index)?.takeIf { it.exerciseRef == e.entry.exerciseRef }
             val counted = e.sets.filter { it.counts }
             val draft = drafts[e.entry.id] ?: SetDraft.of(prefill(counted.size, last, templateItem, e.sets), loc)

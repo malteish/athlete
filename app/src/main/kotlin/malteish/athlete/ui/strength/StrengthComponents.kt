@@ -342,7 +342,8 @@ fun ExercisePicker(
 
 /**
  * Creates or edits one of the user's own exercises (spec 3.2: "eigene Übungen und Varianten"). The profile of an
- * existing exercise cannot change, because its logged sets were measured that way.
+ * existing exercise cannot change, because its logged sets were measured that way. For the same reason the load
+ * convention (total or per side) is fixed once [hasSets] is true.
  */
 @Composable
 fun ExerciseEditDialog(
@@ -350,6 +351,7 @@ fun ExerciseEditDialog(
     catalogue: Catalogue,
     initialName: String = "",
     fixedProfile: MeasurementProfile? = null,
+    hasSets: Boolean = false,
     createdUtcMs: () -> Long,
     onDismiss: () -> Unit,
     onSave: (Exercise) -> Unit,
@@ -378,7 +380,10 @@ fun ExerciseEditDialog(
                         MeasurementProfile.entries.forEach { p -> FilterChip(profile == p, { profile = p }, { Text(profileName(p)) }) }
                     }
                 }
-                if (loadUnit(profile) == "kg") {
+                if (loadUnit(profile) == "kg" && existing != null && hasSets) {
+                    Text(stringResource(if (perSide) R.string.strength_convention_per_side else R.string.strength_convention_total))
+                    Muted(stringResource(R.string.strength_convention_fixed))
+                } else if (loadUnit(profile) == "kg") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(!perSide, { perSide = false }, { Text(stringResource(R.string.strength_convention_total)) })
                         FilterChip(perSide, { perSide = true }, { Text(stringResource(R.string.strength_convention_per_side)) })

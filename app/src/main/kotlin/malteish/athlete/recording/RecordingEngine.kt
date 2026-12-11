@@ -29,7 +29,6 @@ import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.HrSampleEntity
-import malteish.athlete.data.PlanDao
 import malteish.athlete.data.PlanLinkEntity
 import malteish.athlete.plan.targetVersionFromJson
 import malteish.athlete.data.LocationFixEntity
@@ -90,7 +89,6 @@ class RecordingEngine @Inject constructor(
     private val summaries: SessionSummaries,
     private val announcer: Announcer,
     private val morning: MorningGate,
-    private val planDao: PlanDao,
 ) {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> Log.e(TAG, "recorder", e) })
@@ -191,7 +189,15 @@ class RecordingEngine @Inject constructor(
         val zone = ZoneId.systemDefault()
         val id = Uuid7.generate(now)
         val device = sensor.status.value.device
-        dao.insertSession(
+        // Started from the plan: the pinned target is attached right away (spec 3.4), in the same transaction as the
+        // session. A target that cannot be read never stops a recording; the session then starts without a link.
+        val link = request.planTarget?.let { json ->
+            runCatching {
+                val t = targetVersionFromJson(json)
+                PlanLinkEntity(Uuid7.generate(now), id, "endurance", t.planId, t.sessionKey, t.sessionInternalId, json, now, null)
+            }.onFailure { Log.e(TAG, "plan link", it) }.getOrNull()
+        }
+        dao.insertSessionWithLink(
             SessionEntity(
                 id = id,
                 sport = request.sport.name,
@@ -207,14 +213,8 @@ class RecordingEngine @Inject constructor(
                 sensorName = device?.name,
                 program = request.program?.encode(),
             ),
+            link,
         )
-        // Started from the plan: the pinned target is attached right away (spec 3.4). A broken target never stops a recording.
-        request.planTarget?.let { json ->
-            runCatching {
-                val t = targetVersionFromJson(json)
-                planDao.insertLink(PlanLinkEntity(Uuid7.generate(now), id, "endurance", t.planId, t.sessionKey, t.sessionInternalId, json, now, null))
-            }.onFailure { Log.e(TAG, "plan link", it) }
-        }
         val a = Active(id, request.sport, request.outdoor, SessionState.RECORDING, mutableListOf(), 0, TrackBuilder(request.sport), request.program)
         a.event(EventType.START, utcMs = now)
         a.event(EventType.CLOCK_ANCHOR, anchorDetail(), utcMs = now)

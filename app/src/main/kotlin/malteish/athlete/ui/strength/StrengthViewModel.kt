@@ -87,8 +87,18 @@ class StrengthViewModel @Inject constructor(
     fun removeEmptyEntry(entryId: String) = launch { repository.removeEmptyEntry(entryId) }
 
     /** Confirms a set; [onSaved] gets its id once it is stored, so the screen can offer to take it back. */
+    /** Exercises whose set is being saved; a second tap on Confirm meanwhile is ignored (main thread only). */
+    private val confirming = mutableSetOf<String>()
+
     fun confirm(workoutId: String, entryId: String, values: SetValues, rir: Double?, flags: SetFlags, addedLater: Boolean, onSaved: (String) -> Unit) {
-        viewModelScope.launch { onSaved(repository.confirmSet(workoutId, entryId, values, rir, flags, addedLater)) }
+        if (!confirming.add(entryId)) return
+        viewModelScope.launch {
+            try {
+                onSaved(repository.confirmSet(workoutId, entryId, values, rir, flags, addedLater))
+            } finally {
+                confirming.remove(entryId)
+            }
+        }
     }
 
     fun withdraw(workoutId: String, setId: String) = launch { repository.withdraw(workoutId, setId) }
@@ -162,6 +172,6 @@ class StrengthViewModel @Inject constructor(
     }
 
     companion object {
-        const val MAX_IMPORT_BYTES = 50_000_000
+        const val MAX_IMPORT_BYTES = 10_000_000
     }
 }

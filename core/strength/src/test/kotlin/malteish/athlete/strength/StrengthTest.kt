@@ -104,6 +104,27 @@ class StrengthTest {
     }
 
     @Test
+    fun storedSetsIncludeWithdrawnOnes() {
+        val all = listOf(workout1, workout2)
+        assertTrue(hasStoredSets("local:weighted-pull-up", all))
+        assertFalse(hasStoredSets("athlete:deadlift", all))
+        val onlyWithdrawn = workout1.copy(
+            entries = listOf(workout1.entries[3]),
+            corrections = listOf(StrengthCorrection("c9", "s10", StrengthField.WITHDRAWN, "true", T0 + 1_400_000)),
+        )
+        assertTrue(hasStoredSets("athlete:plank", listOf(onlyWithdrawn)))
+    }
+
+    @Test
+    fun lastTimeOfAPastWorkoutComesOnlyFromEarlierOnes() {
+        // A workout entered for a day before workout 1: workout 1 is newer and must not pre-fill it.
+        val past = workout1.copy(id = "past", startUtcMs = T0 - 86_400_000L, entries = emptyList(), corrections = emptyList())
+        val all = listOf(workout1, workout2, past)
+        assertNull(lastTime("athlete:bench-press", all, past.id, past.startUtcMs))
+        assertEquals(workout1.id, lastTime("athlete:bench-press", all, workout2.id, workout2.startUtcMs)?.workoutId)
+    }
+
+    @Test
     fun personalBestsPerRepCount() {
         val sets = setsOf("athlete:bench-press", listOf(workout1, workout2))
         val pb = personalBests(sets)
@@ -236,6 +257,17 @@ class StrengthTest {
         assertTrue(row.contains(",7,"), row)
         assertTrue(row.contains(",reps,"), row)
         assertTrue(lines.any { it.contains("\"Grip one finger wider.\"") || it.contains("Grip one finger wider.") })
+    }
+
+    @Test
+    fun csvNotesCannotStartAFormula() {
+        val entry = workout1.entries[0].copy(note = "=HYPERLINK(\"x\")")
+        val data = Fixtures.data.copy(workouts = listOf(workout1.copy(entries = listOf(entry) + workout1.entries.drop(1)), workout2))
+        val lines = exportStrengthCsv(data, catalogue).trimEnd().split("\r\n")
+        val row = lines.first { it.contains("athlete:bench-press") && it.contains("HYPERLINK") }
+        assertTrue(row.endsWith(",\"'=HYPERLINK(\"\"x\"\")\""), row)
+        // Negative loads stay numbers.
+        assertTrue(lines.any { it.contains(",-10,") }, lines.joinToString("\n"))
     }
 
     @Test
