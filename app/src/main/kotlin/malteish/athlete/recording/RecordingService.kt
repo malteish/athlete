@@ -59,6 +59,7 @@ class RecordingService : Service() {
                     sport = Sport.valueOf(intent.getStringExtra(EXTRA_SPORT) ?: Sport.RUNNING.name),
                     outdoor = intent.getBooleanExtra(EXTRA_OUTDOOR, false),
                     program = intent.getStringExtra(EXTRA_PROGRAM)?.let { runCatching { IntervalProgram.decode(it) }.getOrNull() },
+                    planTarget = intent.getStringExtra(EXTRA_PLAN_TARGET),
                 )
                 if (enterForeground(request.outdoor)) {
                     scope.launch {
@@ -276,6 +277,7 @@ class RecordingService : Service() {
         private const val EXTRA_SPORT = "sport"
         private const val EXTRA_OUTDOOR = "outdoor"
         private const val EXTRA_PROGRAM = "program"
+        private const val EXTRA_PLAN_TARGET = "plan_target"
         private const val EXTRA_SESSION_ID = "session_id"
         private const val CHANNEL_RECORDING = "recording"
         private const val CHANNEL_ALERTS = "alerts"
@@ -289,7 +291,8 @@ class RecordingService : Service() {
                 Intent(context, RecordingService::class.java).setAction(ACTION_START)
                     .putExtra(EXTRA_SPORT, request.sport.name)
                     .putExtra(EXTRA_OUTDOOR, request.outdoor)
-                    .putExtra(EXTRA_PROGRAM, request.program?.encode()),
+                    .putExtra(EXTRA_PROGRAM, request.program?.encode())
+                    .putExtra(EXTRA_PLAN_TARGET, request.planTarget),
             )
         }
 

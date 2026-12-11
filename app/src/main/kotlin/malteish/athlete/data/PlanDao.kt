@@ -19,8 +19,47 @@ data class PlanRows(
     val entries: List<GoalEntryEntity> = emptyList(),
 )
 
+/** An endurance session with its derived figures, for plan-vs-actual, volumes and the calendar. */
+data class EnduranceRow(
+    val id: String,
+    val sport: String,
+    val outdoor: Boolean,
+    val state: String,
+    val startUtcMs: Long,
+    val endUtcMs: Long?,
+    val timeZone: String,
+    val localDate: String,
+    val manual: Boolean,
+    val program: String?,
+    val activeMs: Long?,
+    val elapsedMs: Long?,
+    val distanceM: Double?,
+    val avgHr: Double?,
+    val maxHr: Int?,
+)
+
 @Dao
 interface PlanDao {
+    @Query(
+        """
+        SELECT s.id AS id, s.sport AS sport, s.outdoor AS outdoor, s.state AS state, s.start_utc_ms AS startUtcMs,
+               s.end_utc_ms AS endUtcMs, s.time_zone AS timeZone, s.local_date AS localDate, s.manual AS manual,
+               s.program AS program, m.active_ms AS activeMs, m.elapsed_ms AS elapsedMs, m.distance_m AS distanceM,
+               m.avg_hr AS avgHr, m.max_hr AS maxHr
+        FROM session s LEFT JOIN session_summary m ON m.session_id = s.id
+        ORDER BY s.start_utc_ms
+        """,
+    )
+    fun observeEndurance(): Flow<List<EnduranceRow>>
+
+    /** All session corrections in storage order. */
+    @Query("SELECT *, rowid AS seq FROM session_correction ORDER BY rowid")
+    fun observeSessionCorrections(): Flow<List<StoredCorrection>>
+
+    /** First location fix of a session, for the evaluation export's optional start point. */
+    @Query("SELECT * FROM location_fix WHERE session_id = :id ORDER BY seq LIMIT 1")
+    suspend fun firstFix(id: String): LocationFixEntity?
+
     @Query("SELECT * FROM plan_revision ORDER BY plan_id, number")
     fun observeRevisions(): Flow<List<PlanRevisionEntity>>
 
@@ -45,6 +84,13 @@ interface PlanDao {
 
     @Query("SELECT * FROM goal_entry ORDER BY local_date, created_utc_ms")
     fun observeEntries(): Flow<List<GoalEntryEntity>>
+
+    /** IDs of every endurance session and strength workout; a link to an activity that is gone does not count. */
+    @Query("SELECT id FROM session UNION ALL SELECT id FROM strength_workout")
+    fun observeActivityIds(): Flow<List<String>>
+
+    @Query("SELECT id FROM session UNION ALL SELECT id FROM strength_workout")
+    suspend fun activityIds(): List<String>
 
     @Query("SELECT * FROM plan_revision ORDER BY plan_id, number")
     suspend fun revisions(): List<PlanRevisionEntity>
