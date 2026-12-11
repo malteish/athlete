@@ -41,12 +41,17 @@ data class Correction(
     val value: String?,
     val createdUtcMs: Long,
     val revokedUtcMs: Long?,
+    /**
+     * Storage order: rises with every stored row and does not depend on the wall clock, so setting the clock back
+     * cannot make an older correction win. In the database this is the row's SQLite rowid.
+     */
+    val seq: Long,
 )
 
 /** The correction layer of one session. */
 class CorrectionLayer(rows: List<Correction>) {
-    /** Oldest first; ties by id, which is a UUIDv7 and so ordered by creation. */
-    val history: List<Correction> = rows.sortedWith(compareBy<Correction>({ it.createdUtcMs }, { it.id }))
+    /** Oldest first, in storage order ([Correction.seq]), not by wall-clock time. */
+    val history: List<Correction> = rows.sortedBy { it.seq }
 
     /** The correction in force for [field], or null when the recorded value applies. */
     fun active(field: CorrectionField): Correction? = history.lastOrNull { it.field == field && it.revokedUtcMs == null }

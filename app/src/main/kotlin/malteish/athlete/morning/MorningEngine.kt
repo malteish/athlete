@@ -28,6 +28,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
+import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.MorningDao
 import malteish.athlete.data.MorningHrSampleEntity
 import malteish.athlete.data.MorningMeasurementEntity
@@ -149,6 +150,10 @@ class MorningEngine @Inject constructor(
         active?.let { return@withContext it.id }
         if (recording.live.value.sessionId != null) {
             reportStartError(context.getString(R.string.morning_session_running))
+            return@withContext null
+        }
+        if (RestoreSwitch.pending(context.filesDir)) {
+            reportStartError(context.getString(R.string.restore_pending_blocks_recording))
             return@withContext null
         }
         isRunning = true

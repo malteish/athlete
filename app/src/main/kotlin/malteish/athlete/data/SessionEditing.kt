@@ -45,8 +45,9 @@ data class ManualSession(
     }
 }
 
-fun SessionCorrectionEntity.toCorrection(): Correction? =
-    runCatching { Correction(id, CorrectionField.valueOf(field), value, createdUtcMs, revokedUtcMs) }.getOrNull()
+fun StoredCorrection.toCorrection(): Correction? = with(row) {
+    runCatching { Correction(id, CorrectionField.valueOf(field), value, createdUtcMs, revokedUtcMs, seq) }.getOrNull()
+}
 
 /**
  * Entering, correcting and undoing (spec 3.3). Recorded rows are never changed: values entered afterwards and

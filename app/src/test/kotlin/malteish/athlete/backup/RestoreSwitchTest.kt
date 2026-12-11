@@ -34,6 +34,18 @@ class RestoreSwitchTest {
     }
 
     @Test
+    fun pendingWhileStagedUntilSwitchedIn() {
+        current()
+        assertFalse(RestoreSwitch.pending(files))
+        staged(ready = false)
+        assertTrue(RestoreSwitch.pending(files), "staging in progress blocks recording")
+        File(files, "restore/staged/READY").writeText("1")
+        assertTrue(RestoreSwitch.pending(files))
+        assertTrue(RestoreSwitch.apply(files, db, cache))
+        assertFalse(RestoreSwitch.pending(files))
+    }
+
+    @Test
     fun readyRestoreReplacesDatabaseAndRawFiles() {
         current()
         staged(ready = true)

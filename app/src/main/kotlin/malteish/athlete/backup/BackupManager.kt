@@ -53,6 +53,9 @@ enum class BackupFailure {
     /** The written file could not be read back identically; it was deleted, the previous backup is kept. */
     VERIFY_FAILED,
     WRITE_FAILED,
+
+    /** Another backup was already running; this request did nothing. Returned only, never recorded as a failure. */
+    ALREADY_RUNNING,
 }
 
 data class BackupStatus(
@@ -119,8 +122,7 @@ class BackupManager @Inject constructor(
     val status: StateFlow<BackupStatus> = _status.asStateFlow()
 
     private val prefix = if (BuildConfig.APPLICATION_ID.endsWith(".nightly")) "athlete-nightly-backup-" else "athlete-backup-"
-    private val finalName = Regex("^" + Regex.escape(prefix) + """\d{8}-\d{6}\.zip(\.enc)?$""")
-    private val partialName = Regex("^" + Regex.escape(prefix) + """.*\.partial$""")
+    private val retention = BackupRetention(prefix, KEEP)
 
     private fun readStatus(): BackupStatus {
         val uri = prefs.getString(K_FOLDER, null)
@@ -204,10 +206,11 @@ class BackupManager @Inject constructor(
      * Writes a consistent backup to the chosen folder (spec 4, Sicherung 1–2): database snapshot via
      * `VACUUM INTO`, raw files, manifest; then the file is read back and checked. Only a checked file is renamed
      * to its final name and counted as the last success; then older backups beyond [KEEP] are removed.
-     * Returns null on success, else the reason.
+     * Returns null on success, else the reason; [BackupFailure.ALREADY_RUNNING] when another backup (or a restore
+     * being staged) holds the lock, so a request that did nothing is not reported as a success.
      */
     suspend fun backupNow(): BackupFailure? = withContext(Dispatchers.IO) {
-        if (!mutex.tryLock()) return@withContext null
+        if (!mutex.tryLock()) return@withContext BackupFailure.ALREADY_RUNNING
         try {
             _status.update { it.copy(running = true) }
             val failure = try {
@@ -289,7 +292,12 @@ class BackupManager @Inject constructor(
             val finalShownName = if (finalDoc == doc && !nameOf(doc).orEmpty().equals(name, true)) nameOf(doc) ?: "$name.partial" else name
             keep = true
             val size = runCatching { querySize(finalDoc) }.getOrNull() ?: -1
+            // A provider that cannot rename leaves the checked file under its .partial name; remember it as a backup.
+            val checkedPartials = prefs.getStringSet(K_CHECKED_PARTIALS, null).orEmpty().let {
+                if (finalShownName.endsWith(BackupRetention.PARTIAL)) it + finalShownName else it
+            }
             prefs.edit()
+                .putStringSet(K_CHECKED_PARTIALS, checkedPartials)
                 .putLong(K_OK_AT, System.currentTimeMillis())
                 .putString(K_OK_FILE, finalShownName)
                 .putLong(K_OK_BYTES, size)
@@ -318,6 +326,7 @@ class BackupManager @Inject constructor(
 
     /** Keeps the newest [KEEP] backups of this app channel and removes leftovers of interrupted runs. */
     private fun prune(parent: Uri, tree: Uri, keepName: String) {
+        val checkedPartials = prefs.getStringSet(K_CHECKED_PARTIALS, null).orEmpty()
         val resolver = context.contentResolver
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent))
         val docs = mutableListOf<Pair<String, String>>()
@@ -325,12 +334,16 @@ class BackupManager @Inject constructor(
             children,
             arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
             null, null, null,
-        )?.use { c -> while (c.moveToNext()) docs += c.getString(0) to c.getString(1) }
-        val finals = docs.filter { finalName.matches(it.second) }.sortedByDescending { it.second }
-        val stale = finals.drop(KEEP) + docs.filter { partialName.matches(it.second) && it.second != keepName }
-        for ((id, _) in stale) {
+        )?.use { c -> while (c.moveToNext()) docs += c.getString(0) to c.getString(1) } ?: return
+        val stale = retention.stale(docs.map { it.second }, checkedPartials, current = keepName).toSet()
+        val deleted = HashSet<String>()
+        for ((id, name) in docs.filter { it.second in stale }) {
             runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
+                .onSuccess { if (it) deleted += name }
         }
+        // Forget checked .partial names whose file is gone, so a later leftover of the same name is not kept.
+        val present = docs.map { it.second }.toSet() - deleted
+        prefs.edit().putStringSet(K_CHECKED_PARTIALS, checkedPartials.filterTo(HashSet()) { it in present }).apply()
     }
 
     private fun fail(f: BackupFailure, detail: String?): BackupFailure {
@@ -418,6 +431,9 @@ class BackupManager @Inject constructor(
         }
     }
 
+    /** Whether a checked restore waits for the restart, e.g. after the screen that staged it was recreated. */
+    fun restoreReady(): Boolean = File(File(File(context.filesDir, RESTORE_DIR), STAGED), READY).exists()
+
     /** Restarts the app so the staged data are switched in before the database opens. */
     fun restartApp() {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
@@ -445,6 +461,7 @@ class BackupManager @Inject constructor(
         private const val K_FAIL = "fail"
         private const val K_FAIL_AT = "fail_at"
         private const val K_FAIL_DETAIL = "fail_detail"
+        private const val K_CHECKED_PARTIALS = "checked_partials"
 
         fun isNoSpace(e: Throwable): Boolean {
             var t: Throwable? = e

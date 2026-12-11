@@ -27,6 +27,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
+import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.HrSampleEntity
 import malteish.athlete.data.LocationFixEntity
 import malteish.athlete.data.RawStreamEntity
@@ -175,6 +176,10 @@ class RecordingEngine @Inject constructor(
         if (active != null) return@withContext active?.id
         if (morning.running) {
             reportStartError(context.getString(R.string.morning_busy_training))
+            return@withContext null
+        }
+        if (RestoreSwitch.pending(context.filesDir)) {
+            reportStartError(context.getString(R.string.restore_pending_blocks_recording))
             return@withContext null
         }
         val now = clock.nowUtcMs()
