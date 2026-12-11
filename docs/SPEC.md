@@ -1,8 +1,8 @@
-# Athlete – Spezifikation v0.7 (Entwurf zur gemeinsamen Verfeinerung)
+# Athlete – Spezifikation v0.8 (Entwurf zur gemeinsamen Verfeinerung)
 
-Stand: 2026-12-09 · Status: Entwurf.
+Stand: 2026-12-11 · Status: Entwurf. v0.8 zieht die Morgenmessung aus Etappe 6 vor (3.11, 11).
 
-**Beschlossen:** Name „Athlete“, App-ID `malteish.athlete` (Nightly: `malteish.athlete.nightly`), Repository-Name `athlete`, MIT-Lizenz, natives Kotlin mit Compose, Kraft vor Planung, Karte über OsmAnd, Code und Entwicklerdoku auf Englisch, Vorrang für Training und Trainingspläne vor Erholungs- und HRV-Auswertung, dunkles Design als Standard, Anbindung des H10 über das Polar-SDK mit Speicherung der Rohdaten, Freitextnotizen statt strukturierter Beschwerde-Abfragen, RIR standardmäßig ausgeblendet, Import und Export von Kraftdaten ab Etappe 2, kein FIT.
+**Beschlossen:** Name „Athlete“, App-ID `malteish.athlete` (Nightly: `malteish.athlete.nightly`), Repository-Name `athlete`, MIT-Lizenz, natives Kotlin mit Compose, Kraft vor Planung, Karte über OsmAnd, Code und Entwicklerdoku auf Englisch, Vorrang für Training und Trainingspläne vor Erholungs- und HRV-Auswertung (Ausnahme: die Morgenmessung wird auf Wunsch vorgezogen und parallel zu Etappe 1 gebaut), dunkles Design als Standard, Anbindung des H10 über das Polar-SDK mit Speicherung der Rohdaten, Freitextnotizen statt strukturierter Beschwerde-Abfragen, RIR standardmäßig ausgeblendet, Import und Export von Kraftdaten ab Etappe 2, kein FIT.
 
 **Grundlagen:** sieben Rechercheberichte in [`docs/research/`](research/) und zwei unabhängige Reviewrunden in [`docs/review/`](review/). v0.4 arbeitet die 27 Befunde der ersten Runde ein, v0.5 die zwölf der Nachprüfung; die Zuordnung steht in [`01-antwort.md`](review/01-antwort.md) und [`02-antwort.md`](review/02-antwort.md).
 
@@ -226,16 +226,21 @@ Jede Methode wird einzeln freigegeben, sobald ihr **Methodenblatt** vorliegt: Ei
 - **[MVP]** Übungsanleitungen aus dem Katalog.
 - **[Ausbau]** Ausführliches Glossar; Info-Blatt und Glossar teilen sich eine versionierte Quelle. Deutsch und Englisch.
 
-### 3.11 Erholung (Zugabe)
+### 3.11 Erholung (Zugabe, Morgenmessung vorgezogen)
 
 Nachrangig, weil die Datenlage schwächer ist. Im MVP nur:
 
 - **[MVP]** Körpergewicht mit Verlauf.
 - **[MVP]** Tagesnotiz und Pause-Marker.
 
+**Vorgezogen** (Beschluss vom 2026-12-11, parallel zu Etappe 1; Methodenblatt [morning-measurement.md](methods/morning-measurement.md)):
+
+- **Morgenmessung** unter dokumentierter Haltung, Uhrzeit und Atmung. Das Protokoll (Haltung liegend/sitzend/stehend, Zeitpunkt, spontane oder geführte Atmung mit Rate, Einschwingzeit und Messfenster) ist versioniert; jede Änderung ergibt eine neue Fassung, wird im Verlauf markiert und startet die Basislinie neu. Voreinstellung: liegend, gleich nach dem Aufwachen, spontane Atmung, 60 s Einschwingen und 120 s Messung. Die Messung ist geführt (Countdown, Herzfrequenz, Korrekturanteil, RR-Verlauf live; Signal am Ende), läuft bei gesperrtem Bildschirm weiter und hinterlässt bei Abbruch nichts.
+- Gezeigt werden Roh-RR, korrigierte Intervalle, Zahl und Art der Korrekturen, zusammenhängende gültige Zeit, RMSSD, ln RMSSD und Ruhepuls (Mittel aus den korrigierten RR-Abständen des Messfensters). Ungültig ist eine Messung mit mehr als 5 % Korrekturen, ohne durchgehende Minute oder ohne vollständiges Messfenster; sie zeigt „nicht gültig“ mit Grund statt einer Zahl.
+- Zunächst als Einzelverlauf, mit Tabelle aller Messungen. Eine Basislinie wird erst freigegeben, wenn Wiederholbarkeit, Stabilisierung, Mindestzahl gültiger Tage, Mittelung von ln(RMSSD in ms), eine getrennte frühere Bezugsperiode und ein robustes Streumaß dokumentiert sind; nach einem Protokollwechsel beginnt sie neu. Das Methodenblatt legt diese Bedingungen fest (7-Tage-Mittel aus mindestens 4 Tagen gegen Median ± halbe robuste Streuung der 60 Tage davor, mindestens 21 Werte), deshalb zeigt die Ansicht ln RMSSD die Basislinie, sobald genug Werte vorliegen. Abweichungen nach oben wie unten werden neutral gezeigt. Die 5-%-Artefaktgrenze, das 60-Tage-Fenster und die übrigen Schwellen der Basislinie sind Produktkonventionen und so benannt.
+
 Als Zugabe, sofern gewünscht:
 
-- **Morgenmessung** unter dokumentierter Haltung, Uhrzeit und Atmung. Gezeigt werden Roh-RR, korrigierte Intervalle, Zahl und Art der Korrekturen, zusammenhängende gültige Zeit, RMSSD und Ruhepuls. Zunächst nur als Einzelverlauf. Eine Basislinie wird erst freigegeben, wenn Wiederholbarkeit, Stabilisierung, Mindestzahl gültiger Tage, Mittelung von ln(RMSSD in ms), eine getrennte frühere Bezugsperiode und ein robustes Streumaß dokumentiert sind; nach einem Protokollwechsel beginnt sie neu. Abweichungen nach oben wie unten werden neutral gezeigt. Die 5-%-Artefaktgrenze und das 60-Tage-Fenster sind Produktkonventionen und so benannt.
 - **Schlafprotokoll:** Bettzeit bis Aufstehen ergibt die Zeit im Bett, nicht die Schlafdauer.
 - **DFA-α1** als experimentelle Ansicht. Versioniert werden Fenster, Trendbereinigung, Artefaktbehandlung, Interpolation, Rampenprotokoll und die Regel für den Schnittpunkt. Kein Schätzwert bei schlechter Qualität oder uneindeutigem Schnittpunkt, keine automatische Bereichsänderung.
 - **[Nicht]** Erholungs-Ampel, Schlafphasen, „Stress“-Werte, Vorhersage von Verletzung oder Krankheit, Diagnose von Rhythmusstörungen.
@@ -414,11 +419,12 @@ Der MVP endet mit Etappe 3. Er gilt als erreicht, wenn folgender Weg durchläuft
 |---|---|---|
 | 0 | Projektgerüst, Pipeline, signiertes Release über Obtainium; Planvertrag und Datenformat an zwei synthetischen Wochen | Update erhält Daten; Stable und Nightly sauber getrennt; die drei Importfälle aus 3.5 liefern die dort genannten Ergebnisse; identischer Zweitimport ändert nichts |
 | 1 | Gurt über Polar-SDK mit Rohdaten (HF, RR, EKG, Beschleunigung), Aufzeichnungsdienst, Ausdauer indoor und outdoor, Zeitintervalle mit Ansage, manuelles Nachtragen, GPX an OsmAnd, Sicherung und Wiederherstellung | mehrstündige Einheit mit Trennung und Sperre; gemessener Speicher- und Akkubedarf je Stunde; Abbruchtest hält die 5-s-Zusage bei geringer Datenrate, unter Last und während des Verdichtens; voller Speicher und Neustart getrennt geprüft; Wiederherstellung auf frischer Installation |
+| 1c | Vorgezogen aus 6, parallel zu 1: Morgenmessung mit versioniertem Protokoll, Ergebnis, Verlauf und Basislinie nach Methodenblatt | Methodenblatt mit Zahlenbeispielen; Messung mit gesperrtem Bildschirm und Abbruch am Gerät; Migration und Sicherung erfassen die neuen Tabellen |
 | 2 | Kraftprotokoll mit Notizen, Übungskatalog, Vorlagen, Korrekturen, Import und Export von Kraftdaten | Einheit mit Supersatz, Dezimallast und Fehlbestätigung ohne Datenverlust; Rundlauf Export → Import ergibt denselben Bestand |
 | 3 | einfache Ziele mit Meilensteinen, Pläne mit Phasen und Wochen vollständig in der App bearbeitbar, Planimport und -export, Start aus Plan, Soll-Ist, Wochenumfänge, Auswertungs-Export | der Weg wie oben, inklusive Wiederherstellung von Soll-Fassungen und Planrevisionen |
 | 4 | Bereiche, Tests, Last, Benchmark-Verläufe, selbsterfüllende Phasenbedingungen, Ausweichziele, Pause-Verschiebung; jede Methode einzeln | Methodenblatt mit Zahlenbeispiel je Methode |
 | 5 | Weitere Formate nach konkretem Bedarf, andere Gurte, interner Speicher des H10, Zusammenführen von Sicherungen, OsmAnd-Kopplung | Zielprogramm liest die Datei |
-| 6 | Zugabe: Morgenmessung, Schlafprotokoll, DFA-α1 | – |
+| 6 | Zugabe: Schlafprotokoll, DFA-α1 | – |
 
 **Frühe Versuche** (Details und Bestehenskriterien in [`docs/review/01-astra-review.md`](review/01-astra-review.md)):
 

@@ -1,7 +1,7 @@
 # Method sheet: RR correction and time-domain HRV
 
-Method sheet in the sense of spec 3.9 for the HRV figures of a session (spec 3.8, 3.10) and, later, the
-morning measurement (spec 3.11). Reference implementation: `core/hrv` (`RrCorrection.kt`, `Hrv.kt`); the
+Method sheet in the sense of spec 3.9 for the HRV figures of a session (spec 3.8, 3.10) and the
+morning measurement (spec 3.11, [its own sheet](morning-measurement.md)). Reference implementation: `core/hrv` (`RrCorrection.kt`, `Hrv.kt`); the
 worked example below is the unit test `RrCorrectionTest.workedExampleWithMissedBeatAndGap`.
 
 | Part | Version | Constant |

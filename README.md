@@ -9,9 +9,11 @@ No account, no cloud; the app does not request network access.
 device. The app records endurance sessions indoors or outdoors (GPS) with an optional Polar H10 chest strap
 (heart rate, RR intervals, raw ECG and accelerometer), is designed to lose at most 5 seconds of received data
 when the process dies, shows history and session details with zoomable charts and session HRV, and exports GPX for
-OsmAnd. Strength training, plans and the remaining analysis are placeholders. Formats:
+OsmAnd. A guided morning measurement records resting heart rate and HRV under a versioned protocol and shows their
+long-term course. Strength training, plans and the remaining analysis are placeholders. Formats:
 [plan exchange](docs/formats/plan-format.md) (`core/plan`), [raw sensor data](docs/formats/raw-stream-format.md)
-(`core/recording`). Methods: [RR correction and HRV](docs/methods/rr-correction-and-hrv.md) (`core/hrv`).
+(`core/recording`). Methods: [RR correction and HRV](docs/methods/rr-correction-and-hrv.md),
+[morning measurement](docs/methods/morning-measurement.md) (`core/hrv`).
 
 ## Install and update with Obtainium
 

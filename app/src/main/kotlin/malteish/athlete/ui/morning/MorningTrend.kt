@@ -69,7 +69,7 @@ fun buildTrend(
     val changes = protocolChanges(days).map { it.startUtcMs }
     val base = if (metric == TrendMetric.LN_RMSSD) {
         val daily = firstValidPerDay(days)
-        if (daily.isEmpty()) emptyList() else baseline(daily, params, until = maxOf(today, daily.last().date))
+        if (daily.isEmpty()) emptyList() else baseline(daily, params, until = maxOf(today, daily.last().date), measurements = days)
     } else {
         emptyList()
     }

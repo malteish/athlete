@@ -63,7 +63,7 @@ enum class BaselinePosition { BELOW, WITHIN, ABOVE }
 /** The baseline as of one day. */
 data class BaselineDay(
     val date: LocalDate,
-    /** Protocol in effect: that of the latest day value on or before [date]. */
+    /** Protocol in effect: the newest protocol of any measurement (valid or not) on or before [date]. */
     val protocolVersion: Int,
     /** Mean of the day values of the recent days; null with fewer than [BaselineParams.minRecentValues]. */
     val recentMean: Double?,
@@ -87,18 +87,26 @@ data class BaselineDay(
  * reference period is the [BaselineParams.referenceDays] days before that, so the two never overlap. Its
  * centre is the median and its spread 1.4826 × median absolute deviation, both robust against single outliers.
  * The normal range is centre ± bandWidth × spread. Only values of the protocol in effect on day d count, so
- * after a protocol change the baseline starts again from nothing. Feed it ln RMSSD, not RMSSD.
+ * after a protocol change the baseline starts again from nothing. The protocol in effect is the newest protocol of
+ * any measurement on or before d, including [measurements] that are not valid (protocol versions only grow).
+ * Feed it ln RMSSD, not RMSSD.
  */
-fun baseline(values: List<DailyValue>, params: BaselineParams = BaselineParams(), until: LocalDate? = null): List<BaselineDay> {
+fun baseline(
+    values: List<DailyValue>,
+    params: BaselineParams = BaselineParams(),
+    until: LocalDate? = null,
+    measurements: List<DayMeasurement> = emptyList(),
+): List<BaselineDay> {
     if (values.isEmpty()) return emptyList()
     val sorted = values.sortedBy { it.date }
+    val protocolDays = (sorted.map { it.date to it.protocolVersion } + measurements.map { it.date to it.protocolVersion }).sortedBy { it.first }
     val last = until ?: sorted.last().date
     val result = mutableListOf<BaselineDay>()
     var d = sorted.first().date
-    var latest = 0 // index of the first value after d
+    var seen = 0 // protocolDays[0 until seen] are on or before d
+    var protocol = 0
     while (!d.isAfter(last)) {
-        while (latest < sorted.size && !sorted[latest].date.isAfter(d)) latest++
-        val protocol = sorted[latest - 1].protocolVersion
+        while (seen < protocolDays.size && !protocolDays[seen].first.isAfter(d)) protocol = maxOf(protocol, protocolDays[seen++].second)
         val recentStart = d.minusDays(params.recentDays - 1L)
         val referenceEnd = recentStart.minusDays(1)
         val referenceStart = recentStart.minusDays(params.referenceDays.toLong())

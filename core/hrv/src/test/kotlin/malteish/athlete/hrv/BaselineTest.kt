@@ -82,6 +82,17 @@ class BaselineTest {
     }
 
     @Test
+    fun anInvalidMeasurementUnderANewProtocolAlsoStartsAgain() {
+        val values = (0L..39L).map { v(it, 4.0, protocol = 1) }
+        val invalid = listOf(DayMeasurement(day(40), 0, 2, null))
+        val b = baseline(values, until = day(41), measurements = invalid)
+        assertEquals(1, b[39].protocolVersion)
+        assertEquals(2, b.last().protocolVersion)
+        assertEquals(0, b.last().recentCount)
+        assertNull(b.last().position)
+    }
+
+    @Test
     fun boundsCountAsWithin() {
         // Reference all 4.0: spread 0, range 4.0–4.0.
         val b = baseline((0L..20L).map { v(it, 4.0) } + (30L..36L).map { v(it, 4.0) }).last()
