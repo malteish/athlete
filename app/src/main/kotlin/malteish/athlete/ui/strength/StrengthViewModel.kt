@@ -116,6 +116,7 @@ class StrengthViewModel @Inject constructor(
         launch { repository.correctSet(workoutId, current, values, rir, flags) }
     fun changeExercise(workoutId: String, entryId: String, ref: String) = launch { repository.changeExercise(workoutId, entryId, ref) }
     fun revoke(correctionId: String) = launch { repository.revoke(correctionId) }
+    fun setRating(workoutId: String, rpe: Int?) = launch { repository.setRating(workoutId, rpe) }
     fun setEntryNote(entryId: String, note: String) = launch { repository.setEntryNote(entryId, note) }
     fun setWorkoutNote(workoutId: String, note: String) = launch { repository.setWorkoutNote(workoutId, note) }
     fun setBodyWeight(workoutId: String, grams: Long?) = launch { repository.setBodyWeight(workoutId, grams) }

@@ -330,4 +330,42 @@ class StrengthTest {
         assertIs<StrengthImport.Invalid>(result)
         assertEquals(listOf(CONFLICT), result.errors.map { it.code })
     }
+
+    @Test
+    fun workoutRatingIsACorrectionOnTheWorkoutAndSurvivesTheExchange() {
+        val w = workout1.copy(
+            corrections = workout1.corrections + listOf(
+                StrengthCorrection("r1", workout1.id, StrengthField.RPE, "6", T0 + 3_100_000),
+                StrengthCorrection("r2", workout1.id, StrengthField.RPE, "7", T0 + 90_000_000),
+            ),
+        )
+        // The newest unrevoked rating applies; its row time is the time of rating.
+        assertEquals(7, w.rpe())
+        assertEquals(T0 + 90_000_000, w.rating()!!.createdUtcMs)
+        assertEquals(6, w.copy(corrections = w.corrections.map { if (it.id == "r2") it.copy(revokedUtcMs = T0 + 90_100_000) else it }).rpe())
+        // Duration for subjective load: start to end, rests between sets included (50 min here).
+        assertEquals(3_000_000, w.loadDurationMs())
+        assertNull(w.copy(state = WorkoutState.ACTIVE).loadDurationMs())
+        assertNull(workout1.rpe())
+
+        val data = Fixtures.data.copy(workouts = Fixtures.data.workouts.map { if (it.id == w.id) w else it })
+        val text = exportStrength(data, catalogue, T0)
+        assertTrue("\"field\":\"rpe\"" in text.replace(" ", ""))
+        val back = importStrength(text, StrengthData(), T0)
+        assertIs<StrengthImport.Ready>(back, (back as? StrengthImport.Invalid)?.let { errorReport(it.errors) })
+        assertEquals(7, back.toAdd.workouts.single { it.id == w.id }.rpe())
+        assertEquals(text, exportStrength(back.toAdd, catalogue, T0))
+    }
+
+    @Test
+    fun ratingIsOnlyAllowedOnTheWorkoutAndOnlyAsAWholeNumber() {
+        val w = workout1.copy(corrections = listOf(StrengthCorrection("r1", workout1.id, StrengthField.RPE, "6.5", T0)))
+        val text = exportStrength(Fixtures.data.copy(workouts = listOf(w)), catalogue, T0)
+        val bad = assertIs<StrengthImport.Invalid>(importStrength(text, StrengthData(), T0))
+        assertTrue(bad.errors.any { it.code == ErrorCode.INVALID_VALUE && it.path.endsWith("/corrections/0/value") }, errorReport(bad.errors))
+        // A set correction cannot carry "rpe": the field is not among those allowed there.
+        val onSet = workout1.copy(corrections = listOf(StrengthCorrection("r2", "s2", StrengthField.RPE, "6", T0)))
+        val setResult = assertIs<StrengthImport.Invalid>(importStrength(exportStrength(Fixtures.data.copy(workouts = listOf(onSet)), catalogue, T0), StrengthData(), T0))
+        assertTrue(setResult.errors.any { it.path.endsWith("/corrections/0/field") }, errorReport(setResult.errors))
+    }
 }

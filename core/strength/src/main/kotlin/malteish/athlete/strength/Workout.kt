@@ -60,7 +60,7 @@ data class Workout(
 )
 
 /** Fields that can be corrected afterwards. Stored by [id]; do not rename. */
-enum class StrengthField(val id: String, val onEntry: Boolean = false) {
+enum class StrengthField(val id: String, val onEntry: Boolean = false, val onWorkout: Boolean = false) {
     /** Decimal in the profile's load unit, e.g. "62.5"; null removes the load. */
     LOAD("load"),
     REPS("reps"),
@@ -78,6 +78,13 @@ enum class StrengthField(val id: String, val onEntry: Boolean = false) {
 
     /** Another exercise reference for an entry, when the wrong exercise was picked. */
     EXERCISE("exercise", onEntry = true),
+
+    /**
+     * Rating of perceived exertion of the whole workout, 0–10 whole (spec 3.1, 3.9), on the workout itself
+     * ([StrengthCorrection.targetId] is the workout id); null removes it. The row's [StrengthCorrection.createdUtcMs]
+     * is the time of rating (spec 3.9: "Der Zeitpunkt der Erhebung wird gespeichert").
+     */
+    RPE("rpe", onWorkout = true),
     ;
 
     companion object {
@@ -163,6 +170,18 @@ class StrengthCorrections(rows: List<StrengthCorrection>) {
     }
 }
 
+/** The rating of the workout in force, if any: the newest unrevoked [StrengthField.RPE] row on the workout. */
+fun Workout.rating(): StrengthCorrection? = StrengthCorrections(corrections).active(id, StrengthField.RPE)?.takeIf { it.value != null }
+
+/** The rating in force as a number 0–10; null without one. */
+fun Workout.rpe(): Int? = rating()?.value?.toIntOrNull()?.takeIf { it in 0..10 }
+
+/**
+ * Duration for the subjective load (spec 3.9): from start to end, so rests between sets count. A strength workout
+ * has no explicit pause, so nothing is taken out. Null while the workout is still active or has no end.
+ */
+fun Workout.loadDurationMs(): Long? = if (state == WorkoutState.FINISHED) endUtcMs?.let { (it - startUtcMs).coerceAtLeast(0) } else null
+
 fun Workout.effectiveEntries(): List<EffectiveEntry> {
     val layer = StrengthCorrections(corrections)
     return entries.map(layer::effective)
@@ -177,7 +196,7 @@ fun storedValue(field: StrengthField, values: SetValues, rir: Double?, flags: Se
     StrengthField.RIR -> rir?.let(::formatRir)
     StrengthField.FLAGS -> flags.encode()
     StrengthField.WITHDRAWN -> withdrawn.toString()
-    StrengthField.EXERCISE -> null
+    StrengthField.EXERCISE, StrengthField.RPE -> null
 }
 
 /**

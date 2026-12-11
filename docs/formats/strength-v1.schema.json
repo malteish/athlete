@@ -85,7 +85,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {"$ref": "#/$defs/key"},
-        "field": {"enum": ["load", "reps", "durationSeconds", "distanceMeters", "rir", "flags", "withdrawn", "exercise"]},
+        "field": {"enum": ["load", "reps", "durationSeconds", "distanceMeters", "rir", "flags", "withdrawn", "exercise", "rpe"]},
         "value": {"type": ["string", "null"]},
         "created": {"$ref": "#/$defs/instant"},
         "revoked": {"$ref": "#/$defs/instant"}
@@ -125,6 +125,7 @@
         "note": {"$ref": "#/$defs/text"},
         "bodyWeight": {"$ref": "#/$defs/load"},
         "manual": {"type": "boolean"},
+        "corrections": {"type": "array", "items": {"$ref": "#/$defs/correction"}},
         "exercises": {
           "type": "array",
           "items": {

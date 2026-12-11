@@ -98,7 +98,7 @@
     <string name="not_given">nicht angegeben</string>
     <string name="load_never_added">Subjektive Last und TRIMP sind getrennt und werden nie addiert.</string>
     <string name="load_intro">Last sichtbar gemacht: je eine Reihe mit kurzem und langem exponentiellem Mittel. Die Differenz beschreibt; sie sagt weder Leistung noch Ermüdung oder Verletzung voraus.</string>
-    <string name="load_strength_missing">Nur Ausdauereinheiten: Krafteinheiten haben noch keine Bewertung.</string>
+    <string name="load_strength_missing">Die subjektive Last umfasst Ausdauer- und Krafteinheiten. TRIMP braucht Herzfrequenz und umfasst nur Ausdauereinheiten.</string>
     <string name="load_averages">Heute</string>
     <string name="load_short">Kurzes Mittel (%1$d Tage)</string>
     <string name="load_long">Langes Mittel (%1$d Tage)</string>
@@ -263,4 +263,6 @@
     <string name="goal_fallback_choose">Ausweichziel wählen</string>
     <string name="goal_fallback_no_candidates">Kein anderes Ziel ohne Zyklus.</string>
     <string name="goal_fallback_cycle">Nicht gespeichert: Das ergäbe einen Zyklus.</string>
+    <string name="explain_subjective_load_strength">Belastungsempfinden (0–10) mal Minuten vom Beginn bis zum Ende der Einheit, in willkürlichen Einheiten (Foster et al. 2001). Satzpausen zählen mit; eine Krafteinheit hat keine ausdrückliche Pause. Der Zeitpunkt der Bewertung wird gezeigt. Methodenblatt load, Fassung %1$d.</string>
+    <string name="strength_this_workout">Einheit</string>
 </resources>

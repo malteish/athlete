@@ -98,7 +98,7 @@
     <string name="not_given">not given</string>
     <string name="load_never_added">Subjective load and TRIMP are separate and never added.</string>
     <string name="load_intro">Load made visible: one series at a time with a short and a long exponential average. The difference is descriptive; it does not predict performance, fatigue or injury.</string>
-    <string name="load_strength_missing">Endurance sessions only: strength workouts have no rating yet.</string>
+    <string name="load_strength_missing">Subjective load covers endurance sessions and strength workouts. TRIMP needs heart rate and covers endurance sessions only.</string>
     <string name="load_averages">Today</string>
     <string name="load_short">Short average (%1$d days)</string>
     <string name="load_long">Long average (%1$d days)</string>
@@ -263,4 +263,6 @@
     <string name="goal_fallback_choose">Choose fallback</string>
     <string name="goal_fallback_no_candidates">No other goal without a cycle.</string>
     <string name="goal_fallback_cycle">Not saved: that would form a cycle.</string>
+    <string name="explain_subjective_load_strength">Rating of perceived exertion (0–10) times minutes from start to end of the workout, in arbitrary units (Foster et al. 2001). Rests between sets count; a strength workout has no explicit pause. The time of rating is shown. Method sheet load, version %1$d.</string>
+    <string name="strength_this_workout">Workout</string>
 </resources>

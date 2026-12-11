@@ -108,6 +108,7 @@ only when the exercise has no last time.
 | `note` | no | Note on the workout. |
 | `bodyWeight` | no | Body weight entered for this workout. |
 | `manual` | no | `true` if the workout was entered afterwards rather than trained live. |
+| `corrections` | no | Corrections of the workout itself: the effort rating `rpe` (below). |
 | `exercises` | no | Exercise entries in order (below). |
 
 An exercise entry has `id`, `exercise` (reference), optionally `superset`, `note` (the note on this exercise in
@@ -154,6 +155,7 @@ not decide which correction applies, so a device clock that was set back cannot 
 | `flags` | set | `warmup`, `drop`, `failure` comma-separated in this order, or `""`. |
 | `withdrawn` | set | `"true"`: the set does not count (a mis-confirmation or a set that did not happen); `"false"` puts it back. Pressing *Undo* right after confirming writes this. |
 | `exercise` | entry | Reference of another exercise with the same profile, when the wrong one was picked. |
+| `rpe` | workout | Rating of perceived exertion of the whole workout, a whole number `"0"` to `"10"`; `null` removes it. `created` is the time of rating (spec 3.9). |
 
 ## Example
 
@@ -310,3 +312,6 @@ document as sent), `code`, `message`, `value`, `expected`, `allowed`.
 
 `schemaVersion` is the major version. Within version 1 no field changes its meaning; new optional fields may be
 added and are listed here.
+
+- 1.1 (2026-12): optional `corrections` on a workout, with the field `rpe` (effort rating of the workout). Older
+  files are read unchanged; an older app rejects a file that uses it with `unknown_field`.

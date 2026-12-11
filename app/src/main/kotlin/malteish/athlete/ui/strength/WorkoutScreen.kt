@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,6 +52,12 @@ import malteish.athlete.strength.StrengthField
 import malteish.athlete.strength.Workout
 import malteish.athlete.strength.WorkoutState
 import malteish.athlete.strength.effectiveEntries
+import malteish.athlete.strength.loadDurationMs
+import malteish.athlete.strength.rating
+import malteish.athlete.strength.rpe
+import malteish.athlete.training.LoadParams
+import malteish.athlete.training.SubjectiveLoads
+import malteish.athlete.ui.RpeChooser
 import malteish.athlete.strength.lastTime
 import malteish.athlete.strength.parseMilli
 import malteish.athlete.strength.prefill
@@ -186,6 +193,7 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
                 BodyWeightField(workout) { vm.setBodyWeight(workout.id, it) }
             }
         }
+        if (!live) item { RatingCard(workout, zone, loc) { vm.setRating(workout.id, it) } }
         item {
             if (live) {
                 BigButton(stringResource(R.string.strength_finish), onClick = { askFinish = true })
@@ -422,7 +430,8 @@ private fun CorrectionHistory(history: List<StrengthCorrection>, workout: Workou
         history.asReversed().forEach { c ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    val target = setNumbers[c.targetId] ?: entryNames[c.targetId] ?: c.targetId
+                    val target = setNumbers[c.targetId] ?: entryNames[c.targetId]
+                        ?: if (c.targetId == workout.id) stringResource(R.string.strength_this_workout) else c.targetId
                     val value = when (c.field) {
                         StrengthField.EXERCISE -> c.value?.let { catalogue[it]?.name(lang) ?: it }
                         StrengthField.WITHDRAWN -> stringResource(if (c.value == "true") R.string.strength_withdrawn else R.string.strength_restored)
@@ -448,5 +457,29 @@ private fun fieldName(f: StrengthField): String = stringResource(
         StrengthField.FLAGS -> R.string.strength_field_flags
         StrengthField.WITHDRAWN -> R.string.strength_field_withdrawn
         StrengthField.EXERCISE -> R.string.strength_field_exercise
+        StrengthField.RPE -> R.string.edit_rpe
     },
 )
+
+/**
+ * Effort rating of the finished workout (spec 3.1, 3.9), entered after the workout or later, and the subjective load
+ * it gives: rating × minutes from start to end, rests between sets included. Saved as a correction on the workout,
+ * so the time of rating is kept and a change can be revoked.
+ */
+@Composable
+private fun RatingCard(workout: Workout, zone: ZoneId, locale: java.util.Locale, onSave: (Int?) -> Unit) {
+    val stored = workout.rpe()
+    var rpe by rememberSaveable(stored) { mutableStateOf(stored) }
+    SectionCard(stringResource(R.string.edit_rpe)) {
+        RpeChooser(rpe) { rpe = it }
+        Button(enabled = rpe != stored, onClick = { onSave(rpe) }) { Text(stringResource(R.string.action_save)) }
+        val load = workout.loadDurationMs()?.let { SubjectiveLoads.of(stored, it, workout.rating()?.createdUtcMs) }
+        MetricRow(
+            stringResource(R.string.load_subjective),
+            load?.let { stringResource(R.string.load_subjective_value, it.rpe, String.format(locale, "%.1f", it.minutes), String.format(locale, "%.0f", it.au)) }
+                ?: stringResource(R.string.load_no_rating),
+            load?.ratedUtcMs?.let { stringResource(R.string.load_rated_at, Format.dateTime(it, zone)) } ?: stringResource(R.string.origin_calculated),
+            stringResource(R.string.explain_subjective_load_strength, LoadParams.VERSION),
+        )
+    }
+}
