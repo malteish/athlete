@@ -323,7 +323,7 @@
     <string name="morning_timing_other">anderer fester Zeitpunkt</string>
     <string name="morning_timing_hint">Gleich nach dem Aufwachen und dem Toilettengang, vor Kaffee, Essen, Nachrichten oder Sport. Bei einer anderen Routine beschreib sie in der Notiz jeder Messung. Die Uhrzeit wird bei jeder Messung gespeichert.</string>
     <string name="morning_breathing">Atmung</string>
-    <string name="morning_breathing_spontaneous">spontan</string>
+    <string name="morning_breathing_spontaneous">frei (nicht gesteuert)</string>
     <string name="morning_breathing_paced">geführt</string>
     <string name="morning_breathing_paced_rate">geführt, %1$s Atemzüge pro Minute</string>
     <string name="morning_breathing_rate">Atemzüge pro Minute (3–30)</string>
