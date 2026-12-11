@@ -309,7 +309,7 @@ private fun checkRef(target: RefTarget, value: JsonElement, path: String, catalo
 }
 
 /** All candidates if there are few, otherwise the ones most similar to what was written. */
-internal fun suggest(written: String, known: List<String>, limit: Int = 25): List<String> {
+fun suggest(written: String, known: List<String>, limit: Int = 25): List<String> {
     if (known.size <= limit) return known
     val needle = written.substringAfter(':').lowercase()
     val parts = needle.split('-', '_', '.').filter { it.length > 2 }
