@@ -35,6 +35,9 @@ data class DataTable(
 object TableCsv {
     const val FORMAT = "athlete-table-csv/1"
 
+    /** First characters that make a spreadsheet read a cell as a formula. */
+    private const val FORMULA_START = "=+-@\t\r"
+
     /**
      * UTF-8 text, comma separated, decimal point, `\n` line ends. Metadata lines start with `#`; the first line that
      * does not is the header. A missing value is an empty cell.
@@ -51,8 +54,10 @@ object TableCsv {
         for (row in table.rows) append(row.joinToString(",") { cell(it) }).append('\n')
     }
 
-    private fun cell(value: String?): String {
-        if (value == null) return ""
+    private fun cell(raw: String?): String {
+        if (raw == null) return ""
+        // Text that a spreadsheet would run as a formula gets a leading apostrophe; numbers such as -1.5 stay as they are.
+        val value = if (raw.isNotEmpty() && raw[0] in FORMULA_START && raw.toBigDecimalOrNull() == null) "'$raw" else raw
         return if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' || it == '#' }) "\"" + value.replace("\"", "\"\"") + "\"" else value
     }
 

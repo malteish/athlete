@@ -40,6 +40,8 @@ data class ComparisonLine(
 data class SessionComparison(val lines: List<ComparisonLine>, val extraExercises: List<String>)
 
 object Compare {
+    private const val KG_PER_LB = 0.45359237
+
     /** Planned seconds per movement of [steps], repeat groups multiplied out. */
     fun plannedMovementSeconds(steps: List<Step>): Map<String, Long> {
         val result = linkedMapOf<String, Long>()
@@ -85,8 +87,10 @@ object Compare {
             add("reps", "reps", spec.reps, sets.map { it.reps })
             add("durationSeconds", "s", spec.durationSeconds, sets.map { it.durationSeconds })
             add("distanceMeters", "m", spec.distanceMeters, sets.map { it.distanceMeters })
-            val unit = spec.load?.unit ?: sets.firstNotNullOfOrNull { it.loadUnit }
-            if (unit != null) add("load", unit, spec.load?.value, sets.filter { it.loadUnit == null || it.loadUnit == unit }.map { it.load })
+            // Recorded loads are in kg; a plan may give pounds, which are converted so both sides share one unit.
+            val plannedLoad = spec.load?.let { if (it.unit == "lb") Load(it.value * KG_PER_LB, "kg") else it }
+            val unit = plannedLoad?.unit ?: sets.firstNotNullOfOrNull { it.loadUnit }
+            if (unit != null) add("load", unit, plannedLoad?.value, sets.filter { it.loadUnit == null || it.loadUnit == unit }.map { it.load })
         }
         val planned = target.sets.map { it.exercise }.toSet()
         val extra = done.keys.filter { it !in planned }

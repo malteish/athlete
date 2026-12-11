@@ -9,6 +9,8 @@ Every table view of stage 3 (weekly volumes, plan vs actual, goal progress) can 
 - UTF-8, comma as separator, decimal point, `\n` line ends.
 - First come metadata lines starting with `# `, as `# key: value`. The first line without `#` is the header.
 - A cell containing `,`, `"`, `#` or a line break is quoted with `"`; a `"` inside is doubled.
+- A text cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does
+  not run it as a formula. Numbers such as `-1.5` are written unchanged.
 - A **missing value is an empty cell**. It never means zero.
 
 Metadata keys, always in this order:

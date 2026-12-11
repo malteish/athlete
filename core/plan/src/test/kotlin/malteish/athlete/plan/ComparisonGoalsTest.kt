@@ -56,6 +56,17 @@ class ComparisonGoalsTest {
         assertEquals(listOf("wger:bench-press"), c.extraExercises)
     }
 
+    @Test
+    fun plannedPoundsAreComparedInKilograms() {
+        val base = installation.session("strength-a2")
+        val target = base.copy(sets = base.sets.map { if (it.exercise == "wger:squat") it.copy(load = Load(100.0, "lb")) else it })
+        val c = Compare.strength(target, ActualStrength(listOf(ActualSet("wger:squat", reps = 5, load = 45.0, loadUnit = "kg"))))
+        val load = c.lines.single { it.subject == "wger:squat" && it.quantity == "load" }
+        assertEquals("kg", load.unit)
+        assertEquals(45.359237, load.planned!!, 1e-9)
+        assertEquals(45.0, load.actual)
+    }
+
     private fun goal(type: GoalType, target: Double?, direction: Direction = Direction.AT_LEAST) = Goal(
         "g", "Goal", type, "sessions per week", "sessions", direction, target,
         LocalDate.parse("2027-01-04"), LocalDate.parse("2027-01-31"),
@@ -104,6 +115,20 @@ class ComparisonGoalsTest {
         assertEquals("0.1", TableCsv.number(0.1 + 0.2 - 0.2))
         assertEquals("3", TableCsv.number(3.0))
         assertEquals(null, TableCsv.number(Double.NaN))
+    }
+
+    @Test
+    fun csvCellsCannotStartAFormula() {
+        val table = DataTable(
+            "t", listOf(TableColumn("=title"), TableColumn("value")),
+            listOf(listOf("=HYPERLINK(\"x\")", "-1.5"), listOf("+1 extra", "@SUM(A1)"), listOf("-run", "-3")),
+            timeBase = "-", filter = "-", gaps = "-",
+        )
+        val lines = TableCsv.write(table).lines().dropWhile { it.startsWith("#") }
+        assertEquals("'=title,value", lines[0])
+        assertEquals("\"'=HYPERLINK(\"\"x\"\")\",-1.5", lines[1])
+        assertEquals("'+1 extra,'@SUM(A1)", lines[2])
+        assertEquals("'-run,-3", lines[3])
     }
 
     @Test
