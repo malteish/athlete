@@ -67,4 +67,4 @@ a 20 s hole in the fixes (GPS gap), 2 min without heart rate in the second half 
 
 Cardiac drift rises with heat, dehydration and duration, so a change in drift is not specific to fitness. The
 quotient depends on terrain and surface. The app displays it on each session. The across-session comparison
-described in spec 3.9 still needs a history view.
+described in spec 3.9 is the view [speed at similar heart rate](speed-at-similar-hr.md).

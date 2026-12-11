@@ -29,6 +29,7 @@ import malteish.athlete.ui.Tab
 fun PlanTodayCard(navigator: Navigator, vm: PlanViewModel = viewModel()) {
     val data by vm.data.collectAsStateWithLifecycle()
     val activities by vm.activities.collectAsStateWithLifecycle()
+    val paused by vm.pausedDays.collectAsStateWithLifecycle()
     val d = data
     val today = vm.today()
     val week = Volumes.weekStart(today)
@@ -53,9 +54,9 @@ fun PlanTodayCard(navigator: Navigator, vm: PlanViewModel = viewModel()) {
             }
         }
         d.plans.forEach { p ->
-            val b = d.tracker.weeklyBalance(p.planId, week)
-            if (b.planned > 0) Text(
-                p.plan.name + " · " + stringResource(R.string.plan_balance, b.completed, b.planned),
+            val b = d.tracker.weeklyBalance(p.planId, week, paused)
+            if (b.entries.isNotEmpty()) Text(
+                p.plan.name + " · " + balanceText(b),
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanDetail(p.planId)) }.padding(vertical = 4.dp),
             )
         }

@@ -85,6 +85,8 @@ data class EvalWeek(
     val planned: Int,
     /** Sessions still open: key, date, title. */
     val open: List<Triple<String, String, String>>,
+    /** Open sessions on days marked as a pause; not part of [planned]. */
+    val paused: List<Triple<String, String, String>> = emptyList(),
 )
 
 data class EvalVolume(val weekStart: LocalDate, val runSeconds: Long, val walkSeconds: Long, val aerobicSeconds: Long, val activities: Int)
@@ -131,7 +133,10 @@ object Evaluation {
                     "planId" to JsonPrimitive(w.planId), "weekStart" to JsonPrimitive(w.weekStart.toString()),
                     "completed" to JsonPrimitive(w.completed), "planned" to JsonPrimitive(w.planned),
                     "open" to JsonArray(w.open.map { (key, date, title) -> obj("sessionKey" to JsonPrimitive(key), "localDate" to JsonPrimitive(date), "title" to JsonPrimitive(title)) }),
-                )
+                ).let { o ->
+                    if (w.paused.isEmpty()) o
+                    else JsonObject(o + ("paused" to JsonArray(w.paused.map { (key, date, title) -> obj("sessionKey" to JsonPrimitive(key), "localDate" to JsonPrimitive(date), "title" to JsonPrimitive(title)) })))
+                }
             })
         }
         root["activities"] = JsonArray(activities.filter { options.contains(it.localDate) }.sortedBy { it.startUtcMs }.map { activity(it, options) })

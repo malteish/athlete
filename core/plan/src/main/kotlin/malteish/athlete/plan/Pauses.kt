@@ -45,9 +45,10 @@ object PauseShift {
      * For every open session of [state] (not in [completedKeys]) whose date is one of [paused]: the first later day
      * that is not paused and lies inside the session's window. Sessions with a fixed date or of kind event stay; so do
      * sessions without a window, because only a window says how far a session may move (spec 3.4). Days are compared
-     * as local dates in the plan's time zone. Sorted by date and key.
+     * as local dates in the plan's time zone. With [notBefore] (the app passes today) a session is never moved to a
+     * day before it, so a past paused session moves to today or later if its window allows. Sorted by date and key.
      */
-    fun propose(state: PlanState, completedKeys: Set<String>, paused: Set<LocalDate>): List<ShiftLine> {
+    fun propose(state: PlanState, completedKeys: Set<String>, paused: Set<LocalDate>, notBefore: LocalDate? = null): List<ShiftLine> {
         if (paused.isEmpty()) return emptyList()
         return state.entities.keys.filter { it.kind == EntityKind.SESSION && it.key !in completedKeys }.mapNotNull { id ->
             val s = state.toSession(id)
@@ -56,7 +57,8 @@ object PauseShift {
             if (s.fixedDate || s.kind == SessionKind.EVENT) return@mapNotNull ShiftLine(s.key, s.title, date, null, StayReason.FIXED)
             val window = s.window ?: return@mapNotNull ShiftLine(s.key, s.title, date, null, StayReason.NO_WINDOW)
             val latest = runCatching { LocalDate.parse(window.latest) }.getOrNull() ?: return@mapNotNull ShiftLine(s.key, s.title, date, null, StayReason.NO_WINDOW)
-            val to = generateSequence(date.plusDays(1)) { it.plusDays(1) }.take(MAX_DAYS).takeWhile { !it.isAfter(latest) }.firstOrNull { it !in paused }
+            val first = date.plusDays(1).let { if (notBefore != null && it.isBefore(notBefore)) notBefore else it }
+            val to = generateSequence(first) { it.plusDays(1) }.take(MAX_DAYS).takeWhile { !it.isAfter(latest) }.firstOrNull { it !in paused }
             if (to == null) ShiftLine(s.key, s.title, date, null, StayReason.NO_FREE_DAY_IN_WINDOW) else ShiftLine(s.key, s.title, date, to, null)
         }.sortedWith(compareBy({ it.from }, { it.sessionKey }))
     }

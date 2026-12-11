@@ -36,6 +36,9 @@ fun HistoryScreen(app: AppViewModel, navigator: Navigator, strength: StrengthVie
                 OutlinedButton(onClick = { navigator.push(Route.WeeklyVolumes) }) { Text(stringResource(R.string.volumes_title)) }
                 OutlinedButton(onClick = { navigator.push(Route.Load) }) { Text(stringResource(R.string.load_title)) }
                 OutlinedButton(onClick = { navigator.push(Route.Tests) }) { Text(stringResource(R.string.tests_title)) }
+                OutlinedButton(onClick = { navigator.push(Route.Benchmarks) }) { Text(stringResource(R.string.benchmarks_title)) }
+                OutlinedButton(onClick = { navigator.push(Route.SimilarHr) }) { Text(stringResource(R.string.similar_title)) }
+                OutlinedButton(onClick = { navigator.push(Route.Days) }) { Text(stringResource(R.string.days_title)) }
                 OutlinedButton(onClick = { navigator.push(Route.PlanVsActual) }) { Text(stringResource(R.string.plan_vs_actual)) }
                 OutlinedButton(onClick = { navigator.push(Route.PlanCalendar) }) { Text(stringResource(R.string.plan_calendar)) }
                 OutlinedButton(onClick = { navigator.push(Route.EvaluationExport) }) { Text(stringResource(R.string.eval_title)) }

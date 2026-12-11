@@ -22,13 +22,18 @@ import malteish.athlete.plan.Activity
 import malteish.athlete.plan.KIND_ENDURANCE
 import malteish.athlete.recording.SessionDetails
 import malteish.athlete.recording.SessionSummaries
+import malteish.athlete.recording.Sport
 import malteish.athlete.strength.StrengthRepository
 import malteish.athlete.training.DerivedCache
+import malteish.athlete.training.HrBand
 import malteish.athlete.training.HrZones
 import malteish.athlete.training.LoadSettings
 import malteish.athlete.training.MaxSource
 import malteish.athlete.training.RestingHrOffer
 import malteish.athlete.training.RestingHrOffers
+import malteish.athlete.training.SimilarHr
+import malteish.athlete.training.SimilarHrKey
+import malteish.athlete.training.SimilarHrResult
 import malteish.athlete.training.StoredTest
 import malteish.athlete.training.TestKind
 import malteish.athlete.training.TrainingRepository
@@ -127,8 +132,25 @@ class TrainingViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Speed at similar heart rate (docs/methods/speed-at-similar-hr.md) for every finished outdoor session of [sport]
+     * with sensor data, oldest first; cached per session, band and method version like TRIMP.
+     */
+    suspend fun computeSimilarHr(acts: List<Activity>, sport: Sport, band: HrBand): List<Pair<Activity, SimilarHrResult>> = withContext(Dispatchers.IO) {
+        acts.filter { it.kind == KIND_ENDURANCE && it.sport == sport && it.outdoor == true && it.finished && !it.manual }
+            .sortedBy { it.startUtcMs }
+            .mapNotNull { a ->
+                val r = similarHrCache.getOrCompute(SimilarHrKey(a.id, a.activeMs, a.elapsedMs, band)) {
+                    val d = summaries.light(a.id, withTrack = true) ?: return@getOrCompute null
+                    SimilarHr.session(d.hr, d.active, d.track?.segments.orEmpty(), band)
+                } ?: return@mapNotNull null
+                a to r
+            }
+    }
+
     companion object {
         /** Lives as long as the process; see [DerivedCache]. */
         private val trimpCache = DerivedCache<TrimpKey, TrimpResult>()
+        private val similarHrCache = DerivedCache<SimilarHrKey, SimilarHrResult>()
     }
 }

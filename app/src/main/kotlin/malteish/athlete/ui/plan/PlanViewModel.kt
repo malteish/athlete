@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -76,8 +77,13 @@ class PlanViewModel @Inject constructor(
     private val store: PlanStore,
     private val strength: StrengthRepository,
     private val planDao: PlanDao,
+    days: malteish.athlete.training.DayRepository,
 ) : ViewModel() {
     val data: StateFlow<PlanData?> = store.data.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Days marked as a pause (spec 3.4, 3.11), as ISO dates: open sessions on them count as paused. */
+    val pausedDays: StateFlow<Set<String>> = days.observePausedDays().map { set -> set.map { it.toString() }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     /** Every logged workout with corrections applied. */
     val activities: StateFlow<List<Activity>?> = combine(planDao.observeEndurance(), planDao.observeSessionCorrections(), strength.data) { e, c, s ->
@@ -351,10 +357,11 @@ class PlanViewModel @Inject constructor(
         }
         val weekStarts = generateSequence(Volumes.weekStart(o.from)) { it.plusWeeks(1) }.takeWhile { !it.isAfter(o.to) }.toList()
         val weeks = d.plans.flatMap { p ->
-            weekStarts.map { w -> d.tracker.weeklyBalance(p.planId, w) }.filter { it.planned > 0 }.map { b ->
+            weekStarts.map { w -> d.tracker.weeklyBalance(p.planId, w, pausedDays.value) }.filter { it.entries.isNotEmpty() }.map { b ->
                 EvalWeek(
                     p.planId, LocalDate.parse(b.weekStart), b.completed, b.planned,
                     b.entries.filter { it.status == BalanceStatus.OPEN }.map { Triple(it.sessionKey, it.localDate, it.target.title) },
+                    b.entries.filter { it.status == BalanceStatus.PAUSED }.map { Triple(it.sessionKey, it.localDate, it.target.title) },
                 )
             }
         }

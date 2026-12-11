@@ -75,9 +75,9 @@ class PlanTracker(
     }
 
     /** The pause shift proposal for the current plan; see [PauseShift.propose]. */
-    fun pauseShift(planId: String, paused: Set<LocalDate>): List<ShiftLine> {
+    fun pauseShift(planId: String, paused: Set<LocalDate>, notBefore: LocalDate? = null): List<ShiftLine> {
         val state = repository.head(planId)?.state ?: return emptyList()
-        return PauseShift.propose(state, completedKeys(planId), paused)
+        return PauseShift.propose(state, completedKeys(planId), paused, notBefore)
     }
 
     /** Records that the workout started against [target] was completed. A session is completed at most once. */

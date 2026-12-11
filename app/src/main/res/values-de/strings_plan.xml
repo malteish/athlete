@@ -22,6 +22,8 @@
     <string name="plan_balance">%1$d von %2$d geplanten Einheiten erledigt</string>
     <string name="plan_week_empty">In diesem Zeitraum sind keine Einheiten geplant.</string>
     <string name="plan_status_done">erledigt</string>
+    <string name="plan_balance_paused">%1$d von %2$d geplanten Einheiten erledigt, %3$d pausiert</string>
+    <string name="plan_status_paused">pausiert</string>
     <string name="plan_status_open">offen</string>
     <string name="plan_done_archived">inzwischen aus dem Plan entfernt</string>
     <string name="plan_done_changed">Plan inzwischen geändert</string>

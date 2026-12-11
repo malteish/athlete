@@ -59,4 +59,15 @@ class PauseShiftTest {
         assertEquals(listOf("strength-b1" to StayReason.NO_WINDOW), lines.map { it.sessionKey to it.stay })
         assertEquals(emptyList(), app.tracker.pauseShift(PLAN_ID, emptySet()))
     }
+
+    @Test
+    fun aPastPausedSessionMovesToTodayOrLaterInsideItsWindow() {
+        val app = Installation()
+        app.importFixture()
+        val sick = setOf(d("2027-01-12"))
+        // Seen on Thursday 14th: run-b (12th, window to the 15th) moves to the 14th, not to the past 13th.
+        assertEquals(d("2027-01-14"), app.tracker.pauseShift(PLAN_ID, sick, notBefore = d("2027-01-14")).single { it.sessionKey == "run-b" }.to)
+        // Seen on Saturday 16th the window is over.
+        assertEquals(StayReason.NO_FREE_DAY_IN_WINDOW, app.tracker.pauseShift(PLAN_ID, sick, notBefore = d("2027-01-16")).single { it.sessionKey == "run-b" }.stay)
+    }
 }
