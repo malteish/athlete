@@ -548,6 +548,7 @@
     <string name="backup_fail_recording">Backups wait while a session or morning measurement is recording.</string>
     <string name="backup_fail_passphrase">The stored passphrase cannot be read. Please set the passphrase again.</string>
     <string name="backup_fail_verify">The written file did not read back correctly and was deleted. The previous backup is kept.</string>
+    <string name="backup_fail_already_running">A backup or restore was already running, so no new backup was started.</string>
     <string name="backup_fail_write">Writing the backup failed. The previous backup is kept.</string>
     <string name="today_backup_title">Backup needs attention</string>
     <string name="action_open_data">Open data and backup</string>
@@ -588,6 +589,7 @@
     <string name="profile_data_open">Backup, restore</string>
     <string name="morning_reason_artifacts">More than %1$d %% of the intervals had to be corrected or lay in stretches too short to judge (%2$s %%), so RMSSD and ln RMSSD are not shown. The resting heart rate depends little on this and is shown if the measurement is complete with an uninterrupted stretch of at least %3$d s.</string>
     <string name="morning_resting_hr_only">resting HR %1$s, HRV not valid: %2$s</string>
+    <string name="restore_pending_blocks_recording">A restore is prepared and waits for the app to restart. Restart the app first; a new recording would be replaced by the restored data.</string>
     <string name="morning_busy_training">A morning measurement is running; a session can start after it.</string>
     <string name="morning_hrv_not_valid_title">HRV not valid</string>
 </resources>

@@ -7,7 +7,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CorrectionsTest {
-    private fun c(id: String, field: CorrectionField, value: String?, at: Long, revoked: Long? = null) = Correction(id, field, value, at, revoked)
+    /** By default, rows are stored in wall-clock order, as they are when the clock is not changed. */
+    private fun c(id: String, field: CorrectionField, value: String?, at: Long, revoked: Long? = null, seq: Long = at) =
+        Correction(id, field, value, at, revoked, seq)
 
     @Test
     fun newestUnrevokedWins() {
@@ -37,9 +39,22 @@ class CorrectionsTest {
     }
 
     @Test
-    fun sameMillisecondOrderedById() {
-        val layer = CorrectionLayer(listOf(c("0002", CorrectionField.RPE, "7", 5), c("0001", CorrectionField.RPE, "3", 5)))
+    fun sameMillisecondOrderedByStorage() {
+        val layer = CorrectionLayer(listOf(c("0001", CorrectionField.RPE, "7", 5, seq = 2), c("0002", CorrectionField.RPE, "3", 5, seq = 1)))
         assertEquals(7, layer.rpe())
+    }
+
+    @Test
+    fun clockSetBackDoesNotLetOlderCorrectionWin() {
+        // Stored first at 10:00; the clock is then set back an hour and a newer correction is stored at 09:00.
+        val layer = CorrectionLayer(
+            listOf(
+                c("a", CorrectionField.DISTANCE_M, "5000", at = 36_000_000, seq = 1),
+                c("b", CorrectionField.DISTANCE_M, "5200", at = 32_400_000, seq = 2),
+            ),
+        )
+        assertEquals(5200.0, layer.distanceM(4800.0))
+        assertEquals(listOf("a", "b"), layer.history.map { it.id })
     }
 
     @Test

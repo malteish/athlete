@@ -27,6 +27,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
+import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.HrSampleEntity
 import malteish.athlete.data.LocationFixEntity
 import malteish.athlete.data.RawStreamEntity
@@ -177,6 +178,10 @@ class RecordingEngine @Inject constructor(
             reportStartError(context.getString(R.string.morning_busy_training))
             return@withContext null
         }
+        if (RestoreSwitch.pending(context.filesDir)) {
+            reportStartError(context.getString(R.string.restore_pending_blocks_recording))
+            return@withContext null
+        }
         val now = clock.nowUtcMs()
         val zone = ZoneId.systemDefault()
         val id = Uuid7.generate(now)
@@ -211,6 +216,11 @@ class RecordingEngine @Inject constructor(
         if (active != null) return@withContext false
         if (morning.running) {
             reportStartError(context.getString(R.string.morning_busy_training))
+            return@withContext false
+        }
+        // Continuing writes into the database the staged restore will replace, just like a new session.
+        if (RestoreSwitch.pending(context.filesDir)) {
+            reportStartError(context.getString(R.string.restore_pending_blocks_recording))
             return@withContext false
         }
         val s = dao.session(id) ?: return@withContext false

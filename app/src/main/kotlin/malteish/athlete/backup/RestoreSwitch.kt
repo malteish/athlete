@@ -14,6 +14,12 @@ import malteish.athlete.data.AppDatabase
 object RestoreSwitch {
     private const val TAG = "RestoreSwitch"
 
+    /**
+     * Whether a restore is being staged or waits for the restart. New recordings must not start meanwhile: the
+     * switch at the next start replaces the database and raw files, so they would be lost.
+     */
+    fun pending(filesDir: File): Boolean = File(File(filesDir, BackupManager.RESTORE_DIR), BackupManager.STAGED).exists()
+
     fun applyPending(context: Context) {
         apply(context.filesDir, context.getDatabasePath(AppDatabase.FILE_NAME), context.cacheDir)
     }

@@ -1,12 +1,22 @@
 package malteish.athlete.data
 
 import androidx.room3.Dao
+import androidx.room3.Embedded
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Transaction
 import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
+
+/**
+ * A correction row with its SQLite rowid, the order corrections were stored in. Rows are only ever appended, and
+ * a backup dumps and restores them in rowid order, so the order survives a restore without a column of its own.
+ */
+data class StoredCorrection(
+    @Embedded val row: SessionCorrectionEntity,
+    val seq: Long,
+)
 
 data class SessionListRow(
     val id: String,
@@ -133,11 +143,12 @@ interface SessionDao {
     @Insert
     suspend fun insertCorrections(rows: List<SessionCorrectionEntity>)
 
-    @Query("SELECT * FROM session_correction WHERE session_id = :id ORDER BY created_utc_ms, id")
-    suspend fun corrections(id: String): List<SessionCorrectionEntity>
+    /** In storage order (rowid), which the wall clock cannot change; see [StoredCorrection]. */
+    @Query("SELECT *, rowid AS seq FROM session_correction WHERE session_id = :id ORDER BY rowid")
+    suspend fun corrections(id: String): List<StoredCorrection>
 
-    @Query("SELECT * FROM session_correction WHERE session_id = :id ORDER BY created_utc_ms, id")
-    fun observeCorrections(id: String): Flow<List<SessionCorrectionEntity>>
+    @Query("SELECT *, rowid AS seq FROM session_correction WHERE session_id = :id ORDER BY rowid")
+    fun observeCorrections(id: String): Flow<List<StoredCorrection>>
 
     @Query("UPDATE session_correction SET revoked_utc_ms = :utcMs WHERE id = :correctionId AND revoked_utc_ms IS NULL")
     suspend fun revokeCorrection(correctionId: String, utcMs: Long): Int
