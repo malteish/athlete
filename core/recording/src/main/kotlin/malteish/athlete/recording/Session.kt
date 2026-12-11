@@ -82,6 +82,12 @@ enum class EventType {
 
     /** The interval program is complete; the session keeps recording. */
     PROGRAM_DONE,
+
+    /**
+     * End of load for the recovery heart rate (spec 3.9); detail holds posture and recovery mode. Written together
+     * with a PAUSE at the same time, so the 60 s after it are not active time.
+     */
+    RECOVERY_START,
 }
 
 data class TimedEvent(val type: EventType, val utcMs: Long)
