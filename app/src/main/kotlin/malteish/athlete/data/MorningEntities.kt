@@ -71,7 +71,9 @@ data class MorningHrSampleEntity(
 /**
  * Derived figures of a measurement (spec 7, "Abgeleitet"): recomputed from the samples whenever one of the
  * three method versions differs from the current one. [validity] is a [malteish.athlete.hrv.MorningValidity]
- * name; the figures are stored also when not valid, but shown only when valid.
+ * name and governs the HRV figures, [restingHrValid] the resting heart rate; the figures are stored also when not
+ * valid, but shown only when valid. Counts refer to intervals received in the window; [artifactPercent] is the
+ * share of [RrCorrection.artifactRawCount][malteish.athlete.hrv.RrCorrection.artifactRawCount].
  */
 @Entity(tableName = "morning_result")
 data class MorningResultEntity(
@@ -81,6 +83,8 @@ data class MorningResultEntity(
     @ColumnInfo(name = "morning_version") val morningVersion: Int,
     @ColumnInfo(name = "computed_utc_ms") val computedUtcMs: Long,
     val validity: String,
+    /** Whether the resting heart rate is shown; it has a looser rule than the HRV figures ([validity]). */
+    @ColumnInfo(name = "resting_hr_valid") val restingHrValid: Boolean,
     @ColumnInfo(name = "resting_hr_bpm") val restingHrBpm: Double?,
     @ColumnInfo(name = "rmssd_ms") val rmssdMs: Double?,
     @ColumnInfo(name = "ln_rmssd") val lnRmssd: Double?,

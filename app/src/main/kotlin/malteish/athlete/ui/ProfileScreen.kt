@@ -62,7 +62,14 @@ fun ProfileScreen(app: AppViewModel, navigator: Navigator) {
             MetricRow(stringResource(R.string.storage_raw), s?.let { Format.bytes(it.second, locale) } ?: "…")
             Muted(stringResource(R.string.storage_hint))
         }
-        SectionCard(stringResource(R.string.profile_data)) { NotYet(stringResource(R.string.profile_data_not_yet)) }
+        SectionCard(stringResource(R.string.profile_data), Modifier.clickable(role = Role.Button) { navigator.push(Route.Data) }) {
+            val backup by app.backupStatus.collectAsStateWithLifecycle()
+            Text(stringResource(R.string.profile_data_open), style = MaterialTheme.typography.bodyMedium)
+            Muted(
+                backup.lastSuccessUtcMs?.let { stringResource(R.string.backup_last_success) + ": " + Format.dateTime(it) }
+                    ?: stringResource(R.string.backup_never),
+            )
+        }
         SectionCard(null, Modifier.clickable(role = Role.Button) { navigator.push(Route.About) }) {
             Text(stringResource(R.string.title_about), style = MaterialTheme.typography.titleMedium)
             Muted(stringResource(R.string.about_hint))

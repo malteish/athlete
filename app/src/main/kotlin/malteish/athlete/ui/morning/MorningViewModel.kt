@@ -9,7 +9,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import malteish.athlete.data.MorningDao
@@ -20,6 +20,7 @@ import malteish.athlete.morning.MorningEngine
 import malteish.athlete.morning.MorningPrefs
 import malteish.athlete.morning.MorningRepository
 import malteish.athlete.morning.MorningService
+import malteish.athlete.morning.MorningSettings
 import malteish.athlete.morning.VersionedProtocol
 import malteish.athlete.recording.RecordingEngine
 import malteish.athlete.sensor.HeartRateSensor
@@ -49,16 +50,20 @@ class MorningViewModel @Inject constructor(
     val list: StateFlow<List<MorningListRow>?> = dao.observeList()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _vibrate = MutableStateFlow(prefs.vibrate)
-    val vibrate = _vibrate.asStateFlow()
-    private val _sound = MutableStateFlow(prefs.sound)
-    val sound = _sound.asStateFlow()
-    private val _keepScreenOn = MutableStateFlow(prefs.keepScreenOn)
-    val keepScreenOn = _keepScreenOn.asStateFlow()
+    private val _settings = MutableStateFlow(MorningSettings())
+    private var settingsTouched = false
+    val vibrate: StateFlow<Boolean> = _settings.map { it.vibrate }.stateIn(viewModelScope, SharingStarted.Eagerly, MorningSettings().vibrate)
+    val sound: StateFlow<Boolean> = _settings.map { it.sound }.stateIn(viewModelScope, SharingStarted.Eagerly, MorningSettings().sound)
+    val keepScreenOn: StateFlow<Boolean> =
+        _settings.map { it.keepScreenOn }.stateIn(viewModelScope, SharingStarted.Eagerly, MorningSettings().keepScreenOn)
 
     init {
         // Creates protocol version 1 (the default) on first use.
         viewModelScope.launch { repository.currentProtocol() }
+        viewModelScope.launch {
+            val stored = prefs.load()
+            if (!settingsTouched) _settings.value = stored
+        }
     }
 
     fun nowUtcMs(): Long = engine.clock.nowUtcMs()
@@ -89,18 +94,16 @@ class MorningViewModel @Inject constructor(
         }
     }
 
-    fun setVibrate(on: Boolean) {
-        prefs.vibrate = on
-        _vibrate.value = on
-    }
+    fun setVibrate(on: Boolean) = change { it.copy(vibrate = on) }
 
-    fun setSound(on: Boolean) {
-        prefs.sound = on
-        _sound.value = on
-    }
+    fun setSound(on: Boolean) = change { it.copy(sound = on) }
 
-    fun setKeepScreenOn(on: Boolean) {
-        prefs.keepScreenOn = on
-        _keepScreenOn.value = on
+    fun setKeepScreenOn(on: Boolean) = change { it.copy(keepScreenOn = on) }
+
+    private fun change(update: (MorningSettings) -> MorningSettings) {
+        settingsTouched = true
+        val next = update(_settings.value)
+        _settings.value = next
+        viewModelScope.launch { runCatching { prefs.save(next) } }
     }
 }

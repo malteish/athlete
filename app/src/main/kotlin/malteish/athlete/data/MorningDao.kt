@@ -18,6 +18,7 @@ data class MorningListRow(
     val timeZone: String,
     val localDate: String,
     val validity: String?,
+    val restingHrValid: Boolean?,
     val restingHrBpm: Double?,
     val rmssdMs: Double?,
     val lnRmssd: Double?,
@@ -57,7 +58,7 @@ interface MorningDao {
         """
         SELECT m.id AS id, m.protocol_version AS protocolVersion, p.posture AS posture, m.state AS state,
                m.start_utc_ms AS startUtcMs, m.time_zone AS timeZone, m.local_date AS localDate,
-               r.validity AS validity, r.resting_hr_bpm AS restingHrBpm, r.rmssd_ms AS rmssdMs, r.ln_rmssd AS lnRmssd,
+               r.validity AS validity, r.resting_hr_valid AS restingHrValid, r.resting_hr_bpm AS restingHrBpm, r.rmssd_ms AS rmssdMs, r.ln_rmssd AS lnRmssd,
                r.artifact_percent AS artifactPercent
         FROM morning_measurement m
         LEFT JOIN morning_protocol p ON p.version = m.protocol_version

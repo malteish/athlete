@@ -27,12 +27,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import malteish.athlete.backup.BackupManager
 import malteish.athlete.data.AppDatabase
 import malteish.athlete.data.InstallRecordDao
 import malteish.athlete.data.SessionDao
 import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.SessionListRow
+import malteish.athlete.data.SettingDao
+import malteish.athlete.data.SettingEntity
+import malteish.athlete.recording.Announcer
 import malteish.athlete.recording.GpsLocationSource
+import malteish.athlete.morning.MorningEngine
 import malteish.athlete.recording.GpxWriter
 import malteish.athlete.recording.RawStreamStore
 import malteish.athlete.recording.RecordingEngine
@@ -54,8 +59,19 @@ class AppViewModel @Inject constructor(
     installRecordDao: InstallRecordDao,
     private val gps: GpsLocationSource,
     private val rawStore: RawStreamStore,
+    private val settings: SettingDao,
+    private val announcer: Announcer,
+    private val backups: BackupManager,
+    morning: MorningEngine,
 ) : ViewModel() {
     val live = engine.live
+
+    /** A running morning measurement; a session does not start alongside it. */
+    val morningLive = morning.live
+    val backupStatus = backups.status
+
+    fun refreshBackupStatus() = backups.refresh()
+    val voice = announcer.voice
     val sensorStatus = sensor.status
 
     val interrupted: StateFlow<List<SessionEntity>> = dao.observeSessionsInStates(listOf(SessionState.INTERRUPTED.name))
@@ -96,6 +112,16 @@ class AppViewModel @Inject constructor(
     }
 
     fun gpsEnabled() = gps.isEnabled()
+
+    fun checkVoice() = announcer.checkVoice()
+
+    suspend fun loadIntervalSetup(): IntervalSetup = withContext(Dispatchers.IO) {
+        IntervalSetup.decode(runCatching { settings.get(IntervalSetup.SETTING_KEY) }.getOrNull())
+    }
+
+    fun saveIntervalSetup(setup: IntervalSetup) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { settings.put(SettingEntity(IntervalSetup.SETTING_KEY, setup.encode())) } }
+    }
 
     /** Bytes used by the database files and by raw stream files. */
     suspend fun storage(): Pair<Long, Long> = withContext(Dispatchers.IO) {

@@ -62,13 +62,43 @@ class MigrationTest {
         createFromSchema(connection, version = 3)
         connection.execSQL(
             "INSERT INTO session (id, sport, outdoor, state, start_utc_ms, end_utc_ms, time_zone, local_date, last_seq, " +
-                "last_persisted_utc_ms, sensor_id, sensor_name) VALUES ('s', 'RUNNING', 1, 'FINISHED', 1, 2, 'Europe/Berlin', '2026-12-09', 0, NULL, NULL, NULL)",
+                "last_persisted_utc_ms, sensor_id, sensor_name) VALUES ('s', 'RUNNING', 1, 'FINISHED', 1, 2, 'Europe/Berlin', '2026-12-09', 7, 2, 'id', 'H10')",
         )
 
         AppDatabase.MIGRATION_3_4.migrate(connection)
 
         assertSchema(connection, version = 4)
+        // Existing sessions become recorded sessions without an interval program.
+        connection.prepare("SELECT last_seq, sensor_name, manual, program FROM session WHERE id = 's'").use { row ->
+            check(row.step())
+            assertEquals(7, row.getLong(0))
+            assertEquals("H10", row.getText(1))
+            assertEquals(0, row.getLong(2))
+            check(row.isNull(3))
+        }
+        connection.execSQL(
+            "INSERT INTO session_correction (id, session_id, field, value, created_utc_ms, revoked_utc_ms) VALUES ('c', 's', 'RPE', '6', 3, NULL)",
+        )
+        connection.execSQL("INSERT INTO setting (`key`, value) VALUES ('interval_setup', 'warm=5')")
+    }
+
+    @Test
+    fun migration4To5KeepsSessionsAndMatchesExportedSchema() = withConnection { connection ->
+        createFromSchema(connection, version = 4)
+        connection.execSQL(
+            "INSERT INTO session (id, sport, outdoor, state, start_utc_ms, end_utc_ms, time_zone, local_date, last_seq, " +
+                "last_persisted_utc_ms, sensor_id, sensor_name, manual, program) VALUES ('s', 'RUNNING', 1, 'FINISHED', 1, 2, 'Europe/Berlin', '2026-12-09', 7, 2, 'id', 'H10', 0, NULL)",
+        )
+        connection.execSQL("INSERT INTO setting (`key`, value) VALUES ('interval_setup', 'warm=5')")
+
+        AppDatabase.MIGRATION_4_5.migrate(connection)
+
+        assertSchema(connection, version = 5)
         connection.prepare("SELECT COUNT(*) FROM session").use { row ->
+            check(row.step())
+            assertEquals(1, row.getLong(0))
+        }
+        connection.prepare("SELECT COUNT(*) FROM setting").use { row ->
             check(row.step())
             assertEquals(1, row.getLong(0))
         }
@@ -84,9 +114,9 @@ class MigrationTest {
         )
         connection.execSQL("INSERT INTO morning_hr_sample (measurement_id, seq, utc_ms, elapsed_ns, bpm, rr_1024, contact) VALUES ('m', 1, 1000, 1, 60, x'0004', 1)")
         connection.execSQL(
-            "INSERT INTO morning_result (measurement_id, correction_version, hrv_version, morning_version, computed_utc_ms, validity, " +
+            "INSERT INTO morning_result (measurement_id, correction_version, hrv_version, morning_version, computed_utc_ms, validity, resting_hr_valid, " +
                 "received_count, analysed_count, corrected_count, missed_count, extra_count, long_count, short_count, removed_count, " +
-                "no_contact_count, short_segment_count, valid_ms, longest_ms) VALUES ('m', 1, 1, 1, 0, 'NO_RR', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
+                "no_contact_count, short_segment_count, valid_ms, longest_ms) VALUES ('m', 2, 1, 2, 0, 'NO_RR', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
         )
         connection.prepare("SELECT last_seq FROM morning_measurement WHERE id = 'm'").use { row ->
             check(row.step())

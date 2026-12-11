@@ -137,6 +137,7 @@ fun MorningResult.toEntity(id: String, computedUtcMs: Long): MorningResultEntity
         morningVersion = MorningParams.VERSION,
         computedUtcMs = computedUtcMs,
         validity = validity.name,
+        restingHrValid = restingHrValid,
         restingHrBpm = restingHrBpm,
         rmssdMs = rmssdMs,
         lnRmssd = lnRmssd,

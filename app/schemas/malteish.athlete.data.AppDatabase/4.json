@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 4,
-    "identityHash": "d4fa4c4a2c564f87f7216fd53b16f9c9",
+    "identityHash": "d2c95eea15e7ecbb436cbe7a00c1dcbd",
     "entities": [
       {
         "tableName": "install_record",
@@ -37,7 +37,7 @@
       },
       {
         "tableName": "session",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `sport` TEXT NOT NULL, `outdoor` INTEGER NOT NULL, `state` TEXT NOT NULL, `start_utc_ms` INTEGER NOT NULL, `end_utc_ms` INTEGER, `time_zone` TEXT NOT NULL, `local_date` TEXT NOT NULL, `last_seq` INTEGER NOT NULL DEFAULT 0, `last_persisted_utc_ms` INTEGER, `sensor_id` TEXT, `sensor_name` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `sport` TEXT NOT NULL, `outdoor` INTEGER NOT NULL, `state` TEXT NOT NULL, `start_utc_ms` INTEGER NOT NULL, `end_utc_ms` INTEGER, `time_zone` TEXT NOT NULL, `local_date` TEXT NOT NULL, `last_seq` INTEGER NOT NULL DEFAULT 0, `last_persisted_utc_ms` INTEGER, `sensor_id` TEXT, `sensor_name` TEXT, `manual` INTEGER NOT NULL DEFAULT 0, `program` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -106,6 +106,18 @@
           {
             "fieldPath": "sensorName",
             "columnName": "sensor_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "manual",
+            "columnName": "manual",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "program",
+            "columnName": "program",
             "affinity": "TEXT"
           }
         ],
@@ -479,67 +491,8 @@
         }
       },
       {
-        "tableName": "morning_protocol",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`version` INTEGER NOT NULL, `created_utc_ms` INTEGER NOT NULL, `posture` TEXT NOT NULL, `timing` TEXT NOT NULL, `breathing` TEXT NOT NULL, `paced_breaths_per_min` REAL, `stabilisation_s` INTEGER NOT NULL, `measurement_s` INTEGER NOT NULL, PRIMARY KEY(`version`))",
-        "fields": [
-          {
-            "fieldPath": "version",
-            "columnName": "version",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "createdUtcMs",
-            "columnName": "created_utc_ms",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "posture",
-            "columnName": "posture",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "timing",
-            "columnName": "timing",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "breathing",
-            "columnName": "breathing",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "pacedBreathsPerMin",
-            "columnName": "paced_breaths_per_min",
-            "affinity": "REAL"
-          },
-          {
-            "fieldPath": "stabilisationS",
-            "columnName": "stabilisation_s",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "measurementS",
-            "columnName": "measurement_s",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "version"
-          ]
-        }
-      },
-      {
-        "tableName": "morning_measurement",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `protocol_version` INTEGER NOT NULL, `state` TEXT NOT NULL, `start_utc_ms` INTEGER NOT NULL, `window_start_utc_ms` INTEGER NOT NULL, `window_end_utc_ms` INTEGER NOT NULL, `end_utc_ms` INTEGER, `time_zone` TEXT NOT NULL, `local_date` TEXT NOT NULL, `last_seq` INTEGER NOT NULL DEFAULT 0, `last_persisted_utc_ms` INTEGER, `sensor_id` TEXT, `sensor_name` TEXT, `note` TEXT, PRIMARY KEY(`id`))",
+        "tableName": "session_correction",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `session_id` TEXT NOT NULL, `field` TEXT NOT NULL, `value` TEXT, `created_utc_ms` INTEGER NOT NULL, `revoked_utc_ms` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -548,78 +501,32 @@
             "notNull": true
           },
           {
-            "fieldPath": "protocolVersion",
-            "columnName": "protocol_version",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "state",
-            "columnName": "state",
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "startUtcMs",
-            "columnName": "start_utc_ms",
+            "fieldPath": "field",
+            "columnName": "field",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdUtcMs",
+            "columnName": "created_utc_ms",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
-            "fieldPath": "windowStartUtcMs",
-            "columnName": "window_start_utc_ms",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "windowEndUtcMs",
-            "columnName": "window_end_utc_ms",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "endUtcMs",
-            "columnName": "end_utc_ms",
+            "fieldPath": "revokedUtcMs",
+            "columnName": "revoked_utc_ms",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "timeZone",
-            "columnName": "time_zone",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "localDate",
-            "columnName": "local_date",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "lastSeq",
-            "columnName": "last_seq",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "lastPersistedUtcMs",
-            "columnName": "last_persisted_utc_ms",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "sensorId",
-            "columnName": "sensor_id",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "sensorName",
-            "columnName": "sensor_name",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "note",
-            "columnName": "note",
-            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -630,223 +537,44 @@
         },
         "indices": [
           {
-            "name": "index_morning_measurement_start_utc_ms",
+            "name": "index_session_correction_session_id",
             "unique": false,
             "columnNames": [
-              "start_utc_ms"
+              "session_id"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_morning_measurement_start_utc_ms` ON `${TABLE_NAME}` (`start_utc_ms`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_session_correction_session_id` ON `${TABLE_NAME}` (`session_id`)"
           }
         ]
       },
       {
-        "tableName": "morning_hr_sample",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`measurement_id` TEXT NOT NULL, `seq` INTEGER NOT NULL, `utc_ms` INTEGER NOT NULL, `elapsed_ns` INTEGER NOT NULL, `bpm` INTEGER NOT NULL, `rr_1024` BLOB, `contact` INTEGER, PRIMARY KEY(`measurement_id`, `seq`))",
+        "tableName": "setting",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))",
         "fields": [
           {
-            "fieldPath": "measurementId",
-            "columnName": "measurement_id",
+            "fieldPath": "key",
+            "columnName": "key",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "seq",
-            "columnName": "seq",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "utcMs",
-            "columnName": "utc_ms",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "elapsedNs",
-            "columnName": "elapsed_ns",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "bpm",
-            "columnName": "bpm",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "rr1024",
-            "columnName": "rr_1024",
-            "affinity": "BLOB"
-          },
-          {
-            "fieldPath": "contact",
-            "columnName": "contact",
-            "affinity": "INTEGER"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "measurement_id",
-            "seq"
-          ]
-        }
-      },
-      {
-        "tableName": "morning_result",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`measurement_id` TEXT NOT NULL, `correction_version` INTEGER NOT NULL, `hrv_version` INTEGER NOT NULL, `morning_version` INTEGER NOT NULL, `computed_utc_ms` INTEGER NOT NULL, `validity` TEXT NOT NULL, `resting_hr_bpm` REAL, `rmssd_ms` REAL, `ln_rmssd` REAL, `sdnn_ms` REAL, `mean_nn_ms` REAL, `received_count` INTEGER NOT NULL, `analysed_count` INTEGER NOT NULL, `corrected_count` INTEGER NOT NULL, `missed_count` INTEGER NOT NULL, `extra_count` INTEGER NOT NULL, `long_count` INTEGER NOT NULL, `short_count` INTEGER NOT NULL, `removed_count` INTEGER NOT NULL, `no_contact_count` INTEGER NOT NULL, `short_segment_count` INTEGER NOT NULL, `artifact_percent` REAL, `valid_ms` REAL NOT NULL, `longest_ms` REAL NOT NULL, PRIMARY KEY(`measurement_id`))",
-        "fields": [
-          {
-            "fieldPath": "measurementId",
-            "columnName": "measurement_id",
+            "fieldPath": "value",
+            "columnName": "value",
             "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "correctionVersion",
-            "columnName": "correction_version",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "hrvVersion",
-            "columnName": "hrv_version",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "morningVersion",
-            "columnName": "morning_version",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "computedUtcMs",
-            "columnName": "computed_utc_ms",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "validity",
-            "columnName": "validity",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "restingHrBpm",
-            "columnName": "resting_hr_bpm",
-            "affinity": "REAL"
-          },
-          {
-            "fieldPath": "rmssdMs",
-            "columnName": "rmssd_ms",
-            "affinity": "REAL"
-          },
-          {
-            "fieldPath": "lnRmssd",
-            "columnName": "ln_rmssd",
-            "affinity": "REAL"
-          },
-          {
-            "fieldPath": "sdnnMs",
-            "columnName": "sdnn_ms",
-            "affinity": "REAL"
-          },
-          {
-            "fieldPath": "meanNnMs",
-            "columnName": "mean_nn_ms",
-            "affinity": "REAL"
-          },
-          {
-            "fieldPath": "receivedCount",
-            "columnName": "received_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "analysedCount",
-            "columnName": "analysed_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "correctedCount",
-            "columnName": "corrected_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "missedCount",
-            "columnName": "missed_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "extraCount",
-            "columnName": "extra_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "longCount",
-            "columnName": "long_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "shortCount",
-            "columnName": "short_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "removedCount",
-            "columnName": "removed_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "noContactCount",
-            "columnName": "no_contact_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "shortSegmentCount",
-            "columnName": "short_segment_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "artifactPercent",
-            "columnName": "artifact_percent",
-            "affinity": "REAL"
-          },
-          {
-            "fieldPath": "validMs",
-            "columnName": "valid_ms",
-            "affinity": "REAL",
-            "notNull": true
-          },
-          {
-            "fieldPath": "longestMs",
-            "columnName": "longest_ms",
-            "affinity": "REAL",
             "notNull": true
           }
         ],
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
-            "measurement_id"
+            "key"
           ]
         }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd4fa4c4a2c564f87f7216fd53b16f9c9')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd2c95eea15e7ecbb436cbe7a00c1dcbd')"
     ]
   }
 }

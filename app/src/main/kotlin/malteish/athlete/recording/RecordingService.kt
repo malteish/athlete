@@ -58,6 +58,7 @@ class RecordingService : Service() {
                 val request = StartRequest(
                     sport = Sport.valueOf(intent.getStringExtra(EXTRA_SPORT) ?: Sport.RUNNING.name),
                     outdoor = intent.getBooleanExtra(EXTRA_OUTDOOR, false),
+                    program = intent.getStringExtra(EXTRA_PROGRAM)?.let { runCatching { IntervalProgram.decode(it) }.getOrNull() },
                 )
                 if (enterForeground(request.outdoor)) {
                     scope.launch {
@@ -130,9 +131,10 @@ class RecordingService : Service() {
                 }
                 val state = live.state
                 val persistLate = live.persistLate
-                // Wake early on a state change so pause/resume shows at once.
+                val step = live.stepIndex
+                // Wake early on a state or step change so pause/resume and the new step show at once.
                 kotlinx.coroutines.withTimeoutOrNull(5_000) {
-                    engine.live.first { it.state != state || it.persistLate != persistLate || it.sessionId == null }
+                    engine.live.first { it.state != state || it.persistLate != persistLate || it.stepIndex != step || it.sessionId == null }
                 }
             }
         }
@@ -159,6 +161,16 @@ class RecordingService : Service() {
         )
         val parts = mutableListOf<String>()
         if (live.persistLate) parts += getString(R.string.notification_persist_late)
+        // With an interval program the notification counts down the current step, also on the lock screen.
+        val position = live.program?.positionAt(live.activeMs(now))
+        val step = position?.current
+        if (position != null) {
+            parts += if (step == null) {
+                getString(R.string.live_program_done)
+            } else {
+                getString(R.string.notification_step, getString(Announcer.movementLabel(step.movement)), step.index + 1, position.stepCount)
+            }
+        }
         val hrFresh = live.heartRate != null && live.heartRateUtcMs != null && now - live.heartRateUtcMs < 5_000 && live.contact != false
         parts += getString(R.string.notification_hr, if (hrFresh) live.heartRate.toString() else "––")
         if (live.outdoor) parts += Format.distanceKm(live.distanceM, Locale.getDefault()) + " km"
@@ -178,8 +190,17 @@ class RecordingService : Service() {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_WORKOUT)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setUsesChronometer(!paused && live.sessionId != null)
-            .setWhen(System.currentTimeMillis() - live.activeMs(now))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .apply {
+                if (step != null && position != null) {
+                    setUsesChronometer(!paused)
+                    setChronometerCountDown(true)
+                    setWhen(System.currentTimeMillis() + position.remainingMs)
+                } else {
+                    setUsesChronometer(!paused && live.sessionId != null)
+                    setWhen(System.currentTimeMillis() - live.activeMs(now))
+                }
+            }
             .setShowWhen(!paused && live.sessionId != null)
             .apply { if (live.sessionId != null) addAction(toggle) }
             .build()
@@ -254,6 +275,7 @@ class RecordingService : Service() {
         const val ACTION_RESUME = "malteish.athlete.action.RESUME"
         private const val EXTRA_SPORT = "sport"
         private const val EXTRA_OUTDOOR = "outdoor"
+        private const val EXTRA_PROGRAM = "program"
         private const val EXTRA_SESSION_ID = "session_id"
         private const val CHANNEL_RECORDING = "recording"
         private const val CHANNEL_ALERTS = "alerts"
@@ -266,7 +288,8 @@ class RecordingService : Service() {
             context.startForegroundService(
                 Intent(context, RecordingService::class.java).setAction(ACTION_START)
                     .putExtra(EXTRA_SPORT, request.sport.name)
-                    .putExtra(EXTRA_OUTDOOR, request.outdoor),
+                    .putExtra(EXTRA_OUTDOOR, request.outdoor)
+                    .putExtra(EXTRA_PROGRAM, request.program?.encode()),
             )
         }
 

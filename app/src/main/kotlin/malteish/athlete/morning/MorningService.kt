@@ -72,7 +72,11 @@ class MorningService : Service() {
                     stopSelf()
                 }
             }
-            ACTION_ABORT -> engine.abort()
+            ACTION_ABORT -> {
+                engine.abort()
+                // Started only for this action (e.g. a notification left from an earlier process): nothing to keep.
+                if (!running) stopSelf()
+            }
             // Restarted by the system after the process died: recovery marks the measurement as interrupted.
             null -> if (!running) stopSelf()
         }

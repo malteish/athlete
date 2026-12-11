@@ -27,9 +27,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import malteish.athlete.R
 import malteish.athlete.data.MorningDao
 import malteish.athlete.data.MorningHrSampleEntity
 import malteish.athlete.data.MorningMeasurementEntity
+import malteish.athlete.data.SettingDao
+import malteish.athlete.data.SettingEntity
 import malteish.athlete.hrv.LiveQuality
 import malteish.athlete.hrv.RrNotification
 import malteish.athlete.hrv.liveQuality
@@ -37,6 +40,8 @@ import malteish.athlete.recording.FlushHealth
 import malteish.athlete.recording.Haptics
 import malteish.athlete.recording.JournalFlusher
 import malteish.athlete.recording.MonotonicClock
+import malteish.athlete.recording.MorningGate
+import malteish.athlete.recording.RecordingEngine
 import malteish.athlete.recording.Uuid7
 import malteish.athlete.recording.WriteAheadJournal
 import malteish.athlete.recording.encodeRr
@@ -79,6 +84,8 @@ class MorningEngine @Inject constructor(
     private val repository: MorningRepository,
     private val sensor: HeartRateSensor,
     private val prefs: MorningPrefs,
+    private val recording: RecordingEngine,
+    private val gate: MorningGate,
 ) {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> Log.e(TAG, "morning", e) })
@@ -88,12 +95,22 @@ class MorningEngine @Inject constructor(
     val live: StateFlow<MorningLive> = _live.asStateFlow()
 
     private var active: Active? = null
+
+    /**
+     * True from the moment a measurement starts until it has ended. A training session does not start meanwhile
+     * (and a measurement does not start during a session): both would use the strap, and backup and restore wait.
+     */
+    private var isRunning: Boolean
+        get() = gate.running
+        set(value) {
+            gate.running = value
+        }
     private val recovery: Deferred<Unit> = scope.async(Dispatchers.IO) {
         runCatching { recover() }.onFailure { Log.e(TAG, "recovery", it) }
         runCatching { repository.recomputeOutdated() }.onFailure { Log.e(TAG, "recompute", it) }
     }
 
-    private inner class Active(val id: String) {
+    private inner class Active(val id: String, val settings: MorningSettings) {
         val journal = WriteAheadJournal<MorningHrSampleEntity>()
         val flusher = JournalFlusher(journal, { SystemClock.elapsedRealtimeNanos() }, ::onHealth) { persist(id, it) }
         val jobs = mutableListOf<Job>()
@@ -121,7 +138,22 @@ class MorningEngine @Inject constructor(
     suspend fun start(): String? = withContext(dispatcher) {
         runCatching { recovery.await() }
         active?.let { return@withContext it.id }
+        if (recording.live.value.sessionId != null) {
+            reportStartError(context.getString(R.string.morning_session_running))
+            return@withContext null
+        }
+        isRunning = true
+        try {
+            startNew()
+        } catch (e: Throwable) {
+            if (active == null) isRunning = false
+            throw e
+        }
+    }
+
+    private suspend fun startNew(): String {
         val protocol = repository.currentProtocol()
+        val settings = prefs.load()
         val now = clock.nowUtcMs()
         val zone = ZoneId.systemDefault()
         val id = Uuid7.generate(now)
@@ -148,7 +180,7 @@ class MorningEngine @Inject constructor(
                 ),
             )
         }
-        val a = Active(id)
+        val a = Active(id, settings)
         active = a
         sensor.setMeasuring(true)
         a.flusherJob = scope.launch(Dispatchers.IO) { a.flusher.run() }
@@ -162,7 +194,7 @@ class MorningEngine @Inject constructor(
             windowEndUtcMs = windowEnd,
         )
         a.jobs += scope.launch { runTimer(a, windowStart, windowEnd) }
-        id
+        return id
     }
 
     private suspend fun runTimer(a: Active, windowStart: Long, windowEnd: Long) {
@@ -176,7 +208,7 @@ class MorningEngine @Inject constructor(
             val phase = if (now < windowStart) MorningPhase.STABILISING else MorningPhase.MEASURING
             if (phase == MorningPhase.MEASURING && !signalledStart && windowStart > _live.value.startUtcMs) {
                 signalledStart = true
-                if (prefs.vibrate) Haptics.once(context)
+                if (a.settings.vibrate) Haptics.once(context)
             }
             val from = if (phase == MorningPhase.STABILISING) _live.value.startUtcMs else windowStart
             val quality = liveQuality(a.notifications.toList(), from)
@@ -204,8 +236,9 @@ class MorningEngine @Inject constructor(
             }.onFailure { Log.e(TAG, "finish", it) }
         }
         active = null
+        isRunning = false
         _live.value = MorningLive(finishedId = a.id)
-        signalEnd()
+        signalEnd(a.settings)
     }
 
     /** Aborts the running measurement; it leaves no result. */
@@ -217,6 +250,7 @@ class MorningEngine @Inject constructor(
             stopCollecting(a)
             withContext(Dispatchers.IO) { runCatching { dao.deleteMeasurement(a.id) } }
             active = null
+            isRunning = false
             _live.value = MorningLive()
         }
     }
@@ -242,9 +276,9 @@ class MorningEngine @Inject constructor(
         _live.update { it.copy(startError = null) }
     }
 
-    private fun signalEnd() {
-        if (prefs.vibrate) Haptics.alert(context)
-        if (prefs.sound) {
+    private fun signalEnd(settings: MorningSettings) {
+        if (settings.vibrate) Haptics.alert(context)
+        if (settings.sound) {
             runCatching {
                 val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
                 tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 600)
@@ -265,20 +299,35 @@ class MorningEngine @Inject constructor(
     }
 }
 
-/** Device settings of the measuring screen; not part of the method, so not versioned or backed up. */
+/** Options of the measuring screen. Not part of the method, so not versioned. */
+data class MorningSettings(val vibrate: Boolean = true, val sound: Boolean = false, val keepScreenOn: Boolean = true)
+
+/**
+ * Stores [MorningSettings] in the `setting` table, so they travel with a backup like the other settings (spec 4,
+ * "Einstellungen").
+ */
 @Singleton
-class MorningPrefs @Inject constructor(@ApplicationContext context: Context) {
-    private val prefs = context.getSharedPreferences("morning", Context.MODE_PRIVATE)
+class MorningPrefs @Inject constructor(private val settings: SettingDao) {
+    suspend fun load(): MorningSettings = withContext(Dispatchers.IO) {
+        val d = MorningSettings()
+        MorningSettings(
+            vibrate = get(K_VIBRATE) ?: d.vibrate,
+            sound = get(K_SOUND) ?: d.sound,
+            keepScreenOn = get(K_KEEP_SCREEN_ON) ?: d.keepScreenOn,
+        )
+    }
 
-    var vibrate: Boolean
-        get() = prefs.getBoolean("vibrate", true)
-        set(value) = prefs.edit().putBoolean("vibrate", value).apply()
+    suspend fun save(s: MorningSettings) = withContext(Dispatchers.IO) {
+        settings.put(SettingEntity(K_VIBRATE, s.vibrate.toString()))
+        settings.put(SettingEntity(K_SOUND, s.sound.toString()))
+        settings.put(SettingEntity(K_KEEP_SCREEN_ON, s.keepScreenOn.toString()))
+    }
 
-    var sound: Boolean
-        get() = prefs.getBoolean("sound", false)
-        set(value) = prefs.edit().putBoolean("sound", value).apply()
+    private suspend fun get(key: String): Boolean? = runCatching { settings.get(key)?.toBooleanStrictOrNull() }.getOrNull()
 
-    var keepScreenOn: Boolean
-        get() = prefs.getBoolean("keep_screen_on", true)
-        set(value) = prefs.edit().putBoolean("keep_screen_on", value).apply()
+    private companion object {
+        const val K_VIBRATE = "morning_vibrate"
+        const val K_SOUND = "morning_sound"
+        const val K_KEEP_SCREEN_ON = "morning_keep_screen_on"
+    }
 }
