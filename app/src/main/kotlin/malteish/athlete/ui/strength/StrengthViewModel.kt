@@ -86,10 +86,10 @@ class StrengthViewModel @Inject constructor(
     fun addExercise(workoutId: String, ref: String) = launch { repository.addExercise(workoutId, ref) }
     fun removeEmptyEntry(entryId: String) = launch { repository.removeEmptyEntry(entryId) }
 
-    /** Confirms a set; [onSaved] gets its id once it is stored, so the screen can offer to take it back. */
     /** Exercises whose set is being saved; a second tap on Confirm meanwhile is ignored (main thread only). */
     private val confirming = mutableSetOf<String>()
 
+    /** Confirms a set; [onSaved] gets its id once it is stored, so the screen can offer to take it back. */
     fun confirm(workoutId: String, entryId: String, values: SetValues, rir: Double?, flags: SetFlags, addedLater: Boolean, onSaved: (String) -> Unit) {
         if (!confirming.add(entryId)) return
         viewModelScope.launch {

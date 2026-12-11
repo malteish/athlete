@@ -197,24 +197,27 @@ class RecordingEngine @Inject constructor(
                 PlanLinkEntity(Uuid7.generate(now), id, "endurance", t.planId, t.sessionKey, t.sessionInternalId, json, now, null)
             }.onFailure { Log.e(TAG, "plan link", it) }.getOrNull()
         }
-        dao.insertSessionWithLink(
-            SessionEntity(
-                id = id,
-                sport = request.sport.name,
-                outdoor = request.outdoor,
-                state = SessionState.RECORDING.name,
-                startUtcMs = now,
-                endUtcMs = null,
-                timeZone = zone.id,
-                localDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString(),
-                lastSeq = 0,
-                lastPersistedUtcMs = null,
-                sensorId = device?.id,
-                sensorName = device?.name,
-                program = request.program?.encode(),
-            ),
-            link,
+        val session = SessionEntity(
+            id = id,
+            sport = request.sport.name,
+            outdoor = request.outdoor,
+            state = SessionState.RECORDING.name,
+            startUtcMs = now,
+            endUtcMs = null,
+            timeZone = zone.id,
+            localDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString(),
+            lastSeq = 0,
+            lastPersistedUtcMs = null,
+            sensorId = device?.id,
+            sensorName = device?.name,
+            program = request.program?.encode(),
         )
+        // The transaction writes both rows or neither; should the link row fail, the recording still starts unlinked.
+        runCatching { dao.insertSessionWithLink(session, link) }.getOrElse { e ->
+            if (link == null || e is kotlinx.coroutines.CancellationException) throw e
+            Log.e(TAG, "plan link", e)
+            dao.insertSessionWithLink(session, null)
+        }
         val a = Active(id, request.sport, request.outdoor, SessionState.RECORDING, mutableListOf(), 0, TrackBuilder(request.sport), request.program)
         a.event(EventType.START, utcMs = now)
         a.event(EventType.CLOCK_ANCHOR, anchorDetail(), utcMs = now)
