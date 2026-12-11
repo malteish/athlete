@@ -36,7 +36,7 @@ Nightly  23:A2:26:16:BD:A2:AF:80:6D:4D:E5:F0:0B:3D:20:3B:F2:5A:29:F8:1C:66:E1:16
 Requires JDK 21 and the Android SDK (`ANDROID_HOME`).
 
 ```
-./gradlew :core:plan:test :core:recording:test :app:testStableDebugUnitTest   # unit tests
+./gradlew :core:plan:test :core:recording:test :core:hrv:test :app:testStableDebugUnitTest   # unit tests
 ./gradlew :app:assembleStableDebug                                             # debug APK
 ```
 
