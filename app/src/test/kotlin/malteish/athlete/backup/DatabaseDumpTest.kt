@@ -49,7 +49,9 @@ class DatabaseDumpTest {
     private val sid = "0194f7a0-0000-7000-8000-000000000001"
     private val mid = "0194f7a0-0000-7000-8000-000000000002"
 
-    private fun fill(c: SQLiteConnection, withV4: Boolean, withMorning: Boolean = withV4) {
+    private val wid = "0194f7a0-0000-7000-8000-000000000003"
+
+    private fun fill(c: SQLiteConnection, withV4: Boolean, withMorning: Boolean = withV4, withStrength: Boolean = withMorning) {
         c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
         val v4cols = if (withV4) ", manual, program" else ""
         val v4vals = if (withV4) ", 0, 'walk 300; 8x(run 60; walk 90)'" else ""
@@ -84,6 +86,20 @@ class DatabaseDumpTest {
                     "115, 110, 7, 1, 2, 1, 1, 0, 0, 5, 10.4, 118000.0, 118000.0)",
             )
             c.execSQL("INSERT INTO setting VALUES ('morning_vibrate', 'false')")
+        }
+        if (withStrength) {
+            // Synthetic strength workout (version 6): superset, decimal load, a withdrawn mis-confirmation, a template.
+            c.execSQL("INSERT INTO strength_exercise VALUES ('local:weighted-pull-up', 'Weighted pull-up', 'bodyweight_reps', 'total', 'back', 'biceps', 'belt', 'athlete:pull-up', 'Full hang.', 1765000000000, 0)")
+            c.execSQL("INSERT INTO strength_workout VALUES ('$wid', 'finished', 1765100000000, 1765103000000, 'Europe/Berlin', '2026-12-07', 'upper-a', 'Felt fine \"ok\"', 78400, 0)")
+            c.execSQL("INSERT INTO strength_entry VALUES ('e1', '$wid', 0, 'athlete:bench-press', 1, 'Grip wider')")
+            c.execSQL("INSERT INTO strength_entry VALUES ('e2', '$wid', 1, 'athlete:barbell-row', 1, NULL)")
+            c.execSQL("INSERT INTO strength_set VALUES ('s1', '$wid', 'e1', 0, 42500, 8, NULL, NULL, 2.5, 0, 0, 0, 1765100300000, 0)")
+            c.execSQL("INSERT INTO strength_set VALUES ('s2', '$wid', 'e1', 1, 42500, 8, NULL, NULL, NULL, 0, 0, 0, 1765100310000, 0)")
+            c.execSQL("INSERT INTO strength_set VALUES ('s3', '$wid', 'e2', 0, 41250, 8, NULL, NULL, NULL, 0, 1, 1, 1765100400000, 0)")
+            c.execSQL("INSERT INTO strength_correction VALUES ('c1', '$wid', 's2', 'withdrawn', 'true', 1765100315000, NULL)")
+            c.execSQL("INSERT INTO strength_correction VALUES ('c2', '$wid', 's3', 'reps', '7', 1765103100000, 1765103200000)")
+            c.execSQL("INSERT INTO strength_template VALUES ('upper-a', 'Upper A', NULL, 1765000000000, 0)")
+            c.execSQL("INSERT INTO strength_template_item VALUES ('upper-a', 0, 'athlete:bench-press', 1, 3, 42500, 8, NULL, NULL, NULL)")
         }
     }
 
@@ -208,6 +224,52 @@ class DatabaseDumpTest {
         assertNull(DatabaseDump.referenceProblem(target))
         source.close()
         target.close()
+    }
+
+    @Test
+    fun version5BackupIsMigratedToTheStrengthTables() = runTest {
+        val source = open("v5.db")
+        createFromSchema(source, 5)
+        fill(source, withV4 = true, withMorning = true, withStrength = false)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "x5")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        assertEquals(5, summary.manifest.database.schemaVersion)
+        assertEquals(false, summary.manifest.database.tables.any { it.name.startsWith("strength_") })
+
+        val target = open("staged5.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted)
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 5 }.forEach { it.migrate(target) }
+        target.prepare("SELECT COUNT(*) FROM strength_workout").use {
+            it.step()
+            assertEquals(0, it.getLong(0))
+        }
+        target.prepare("SELECT note FROM morning_measurement").use {
+            it.step()
+            assertEquals("woken by alarm", it.getText(0))
+        }
+        assertNull(DatabaseDump.referenceProblem(target))
+        // After the migration the restored database takes strength rows.
+        target.execSQL("INSERT INTO strength_workout VALUES ('$wid', 'active', 1765100000000, NULL, 'Europe/Berlin', '2026-12-07', NULL, NULL, NULL, 0)")
+        target.execSQL("INSERT INTO strength_entry VALUES ('e1', '$wid', 0, 'athlete:squat', NULL, NULL)")
+        target.execSQL("INSERT INTO strength_set VALUES ('s1', '$wid', 'e1', 0, 62500, 5, NULL, NULL, NULL, 0, 0, 0, 1765100300000, 0)")
+        assertNull(DatabaseDump.referenceProblem(target))
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun orphanStrengthRowsAreFound() = runTest {
+        val c = open("orphan-strength.db")
+        createFromSchema(c, AppDatabase.VERSION)
+        fill(c, withV4 = true)
+        assertNull(DatabaseDump.referenceProblem(c))
+        c.execSQL("INSERT INTO strength_set VALUES ('sx', '$wid', 'missing', 0, 1000, 1, NULL, NULL, NULL, 0, 0, 0, 1, 0)")
+        assertNotNull(DatabaseDump.referenceProblem(c), "a set needs its exercise entry")
+        c.execSQL("DELETE FROM strength_set WHERE id = 'sx'")
+        c.execSQL("INSERT INTO strength_correction VALUES ('cx', 'missing', 's1', 'reps', '1', 1, NULL)")
+        assertNotNull(DatabaseDump.referenceProblem(c), "a correction needs its workout")
+        c.close()
     }
 
     @Test

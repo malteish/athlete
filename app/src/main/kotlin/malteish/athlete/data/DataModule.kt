@@ -35,4 +35,7 @@ object DataModule {
 
     @Provides
     fun morningDao(database: AppDatabase): MorningDao = database.morningDao()
+
+    @Provides
+    fun strengthDao(database: AppDatabase): StrengthDao = database.strengthDao()
 }

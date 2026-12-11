@@ -125,6 +125,36 @@ class MigrationTest {
     }
 
     @Test
+    fun migration5To6KeepsDataAndMatchesExportedSchema() = withConnection { connection ->
+        createFromSchema(connection, version = 5)
+        connection.execSQL(
+            "INSERT INTO session (id, sport, outdoor, state, start_utc_ms, end_utc_ms, time_zone, local_date, last_seq, " +
+                "last_persisted_utc_ms, sensor_id, sensor_name, manual, program) VALUES ('s', 'RUNNING', 1, 'FINISHED', 1, 2, 'Europe/Berlin', '2026-12-09', 7, 2, 'id', 'H10', 0, NULL)",
+        )
+        connection.execSQL("INSERT INTO morning_protocol VALUES (1, 1, 'LYING', 'AFTER_WAKING', 'SPONTANEOUS', NULL, 60, 120)")
+
+        AppDatabase.MIGRATION_5_6.migrate(connection)
+
+        assertSchema(connection, version = 6)
+        connection.prepare("SELECT (SELECT COUNT(*) FROM session) + (SELECT COUNT(*) FROM morning_protocol)").use { row ->
+            check(row.step())
+            assertEquals(2, row.getLong(0))
+        }
+        // The new tables take a workout with a superset, a decimal load and a withdrawn set.
+        connection.execSQL("INSERT INTO strength_workout (id, state, start_utc_ms, end_utc_ms, time_zone, local_date, template_id, note, body_weight_g) VALUES ('w', 'finished', 1, 2, 'Europe/Berlin', '2026-12-11', NULL, NULL, 78400)")
+        connection.execSQL("INSERT INTO strength_entry VALUES ('e', 'w', 0, 'athlete:bench-press', 1, 'note')")
+        connection.execSQL("INSERT INTO strength_set VALUES ('s1', 'w', 'e', 0, 42500, 8, NULL, NULL, 2.5, 0, 0, 0, 3, 0)")
+        connection.execSQL("INSERT INTO strength_correction VALUES ('c', 'w', 's1', 'withdrawn', 'true', 4, NULL)")
+        connection.execSQL("INSERT INTO strength_exercise (ref, name, profile, load_convention, primary_muscles, secondary_muscles, equipment, variant_of, instructions, created_utc_ms) VALUES ('local:x', 'X', 'reps', 'total', '', '', NULL, NULL, NULL, 1)")
+        connection.execSQL("INSERT INTO strength_template (id, name, note, created_utc_ms) VALUES ('t', 'T', NULL, 1)")
+        connection.execSQL("INSERT INTO strength_template_item VALUES ('t', 0, 'local:x', NULL, 3, NULL, 10, NULL, NULL, NULL)")
+        connection.prepare("SELECT manual FROM strength_workout WHERE id = 'w'").use { row ->
+            check(row.step())
+            assertEquals(0, row.getLong(0), "manual defaults to 0")
+        }
+    }
+
+    @Test
     fun fullChainFromVersion1() = withConnection { connection ->
         createFromSchema(connection, version = 1)
         AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }
