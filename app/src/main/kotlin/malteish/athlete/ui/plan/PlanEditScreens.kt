@@ -42,6 +42,7 @@ import malteish.athlete.plan.PlanEdits
 import malteish.athlete.plan.Priority
 import malteish.athlete.plan.Session
 import malteish.athlete.plan.SessionKind
+import malteish.athlete.plan.toSession
 import malteish.athlete.plan.SetSpec
 import malteish.athlete.plan.Week
 import malteish.athlete.plan.WeekType

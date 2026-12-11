@@ -42,6 +42,7 @@ import malteish.athlete.plan.PlanEdits
 import malteish.athlete.plan.Session
 import malteish.athlete.plan.SessionComparison
 import malteish.athlete.plan.SessionKind
+import malteish.athlete.plan.toSession
 import malteish.athlete.plan.toJson
 import malteish.athlete.plan.toProgram
 import malteish.athlete.plan.recordingSport

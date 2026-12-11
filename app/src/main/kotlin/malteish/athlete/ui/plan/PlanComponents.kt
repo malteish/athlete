@@ -93,10 +93,15 @@ fun movementName(code: String?): String =
 
 /** "4 × (90 s Laufen, 120 s Gehen)" and similar, in words. */
 @Composable
-fun stepsDescription(steps: List<Step>): String = steps.joinToString(", ") { s ->
+fun stepsDescription(steps: List<Step>): String {
+    val names = Movement.entries.associate { it.code to stringResource(Announcer.movementLabel(it)) }
+    return describeSteps(steps) { code -> names[code ?: "other"] ?: names.getValue("other") }
+}
+
+private fun describeSteps(steps: List<Step>, name: (String?) -> String): String = steps.joinToString(", ") { s ->
     when (s.type) {
-        StepType.INTERVAL -> "${durationText(s.durationSeconds ?: 0)} ${movementName(s.movement)}"
-        StepType.REPEAT -> "${s.count ?: 1} × (${stepsDescription(s.steps)})"
+        StepType.INTERVAL -> "${durationText(s.durationSeconds ?: 0)} ${name(s.movement)}"
+        StepType.REPEAT -> "${s.count ?: 1} × (${describeSteps(s.steps, name)})"
     }
 }
 
