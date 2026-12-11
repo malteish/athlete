@@ -62,8 +62,9 @@ class DatabaseDumpTest {
         withMorning: Boolean = withV4,
         withStrength: Boolean = withMorning,
         withPlans: Boolean = withStrength,
+        withInstallRecord: Boolean = true,
     ) {
-        c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
+        if (withInstallRecord) c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
         val v4cols = if (withV4) ", manual, program" else ""
         val v4vals = if (withV4) ", 0, 'walk 300; 8x(run 60; walk 90)'" else ""
         c.execSQL(
@@ -132,11 +133,12 @@ class DatabaseDumpTest {
 
     /** Every row of every table, as text, for comparison. */
     private fun contents(c: SQLiteConnection): Map<String, List<String>> = DatabaseDump.tables(c).associate { t ->
-        t.name to c.prepare("SELECT * FROM `${t.name}` ORDER BY rowid").use { st ->
+        val columns = t.columns.sortedBy { it.name }
+        t.name to c.prepare("SELECT ${columns.joinToString { "`${it.name}`" }} FROM `${t.name}` ORDER BY rowid").use { st ->
             buildList {
                 while (st.step()) {
                     add((0 until st.getColumnCount()).joinToString("|") { i ->
-                        if (st.isNull(i)) "NULL" else when (t.columns[i].type) {
+                        if (st.isNull(i)) "NULL" else when (columns[i].type) {
                             "BLOB" -> st.getBlob(i).joinToString(",")
                             "REAL" -> st.getDouble(i).toString()
                             else -> st.getText(i)
@@ -231,16 +233,19 @@ class DatabaseDumpTest {
         // a backup of it must match the current exported schema (tables, column names and types, paths).
         open("migrated.db").use { source ->
             createFromSchema(source, 1)
+            source.execSQL("INSERT INTO install_record VALUES (1, 1765000000000)")
             AppDatabase.MIGRATIONS.forEach { it.migrate(source) }
             source.execSQL("PRAGMA user_version = ${AppDatabase.VERSION}")
-            fill(source, withV4 = true)
+            fill(source, withV4 = true, withInstallRecord = false)
             val extracted = File(tmp, "xm")
             val summary = BackupArchiveReader.read(ByteArrayInputStream(backup(source, null)), null, extractTo = extracted)
             open("migrated-target.db").use { target ->
                 DatabaseDump.load(target, summary.manifest.database, extracted, schema(AppDatabase.VERSION))
-                val before = contents(source).mapValues { (_, rows) -> rows.toSet() }
-                val after = contents(target).mapValues { (_, rows) -> rows.toSet() }
-                assertEquals(before.keys, after.keys)
+                // Room updates its identity row after migration. Here the migration functions run directly.
+                val before = (contents(source) - "room_master_table").mapValues { (_, rows) -> rows.sorted() }
+                val after = (contents(target) - "room_master_table").mapValues { (_, rows) -> rows.sorted() }
+                assertEquals(before, after)
+                assertEquals(AppDatabase.VERSION, DatabaseDump.userVersion(target))
                 assertNull(DatabaseDump.referenceProblem(target))
             }
         }

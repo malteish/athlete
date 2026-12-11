@@ -104,23 +104,75 @@ class RestoreSwitchTest {
     }
 
     @Test
-    fun failedMovePreservesBothCopiesAndCanBeRetried() {
+    fun aRollbackThatCannotMoveTheOriginalDatabaseBackResumesOnTheNextStart() {
         current()
         staged(ready = true)
-        val blockedWal = File(files, "restore/previous/athlete.db-wal").apply { mkdirs() }
+        val savedDb = File(files, "restore/previous/athlete.db")
+        val stagedDb = File(files, "restore/staged/athlete.db")
 
-        assertFailsWith<IOException> { RestoreSwitch.apply(files, db, cache) }
+        assertFailsWith<IOException> {
+            RestoreSwitch.apply(files, db, cache) { source, target ->
+                source != stagedDb && source != savedDb && source.renameTo(target)
+            }
+        }
         assertTrue(RestoreSwitch.pending(files))
-        assertEquals("old db", File(files, "restore/previous/athlete.db").readText())
+        assertFalse(db.exists())
+        assertEquals("old db", savedDb.readText())
+        assertEquals("old wal", File(savedDb.path + "-wal").readText())
+        assertEquals("old raw", File(files, "restore/previous/raw/a/ecg.athraw").readText())
+        assertEquals("new db", stagedDb.readText())
+        assertFalse(RestoreSwitch.takeSwitchFailure(files))
+
+        assertFalse(RestoreSwitch.apply(files, db, cache))
+        assertEquals("old db", db.readText())
         assertEquals("old wal", File(db.path + "-wal").readText())
         assertEquals("old raw", File(files, "raw/a/ecg.athraw").readText())
-        assertEquals("new db", File(files, "restore/staged/athlete.db").readText())
+        assertTrue(RestoreSwitch.takeSwitchFailure(files))
+        assertFalse(RestoreSwitch.pending(files))
+    }
 
-        assertTrue(blockedWal.delete())
-        assertTrue(RestoreSwitch.apply(files, db, cache))
+    @Test
+    fun aResumedSwitchCanRollBackAfterSomeNewFilesAreAlreadyInstalled() {
+        current()
+        staged(ready = true)
+        val previous = File(files, "restore/previous").apply { mkdirs() }
+        assertTrue(db.renameTo(File(previous, "athlete.db")))
+        assertTrue(File(db.path + "-wal").renameTo(File(previous, "athlete.db-wal")))
+        assertTrue(File(files, "raw").renameTo(File(previous, "raw")))
+        val stagedDb = File(files, "restore/staged/athlete.db")
+        assertTrue(stagedDb.renameTo(db))
+        val stagedRaw = File(files, "restore/staged/archive/raw")
+
+        assertFalse(RestoreSwitch.apply(files, db, cache) { source, target ->
+            source != stagedRaw && source.renameTo(target)
+        })
+        assertEquals("old db", db.readText())
+        assertEquals("old wal", File(db.path + "-wal").readText())
+        assertEquals("old raw", File(files, "raw/a/ecg.athraw").readText())
+        assertTrue(RestoreSwitch.takeSwitchFailure(files))
+    }
+
+    @Test
+    fun aFailedRollbackResumesAfterMovingNewRawFilesBackToStaging() {
+        current()
+        staged(ready = false)
+        val stagedDir = File(files, "restore/staged")
+        // Force failure after all the new files are live, then interrupt the reverse moves at the incoming database.
+        File(stagedDir, "READY/blocker").apply { parentFile.mkdirs() }.writeText("1")
+        assertFailsWith<IOException> {
+            RestoreSwitch.apply(files, db, cache) { source, target ->
+                target != File(stagedDir, "athlete.db") && source.renameTo(target)
+            }
+        }
         assertEquals("new db", db.readText())
-        assertFalse(File(db.path + "-wal").exists())
-        assertEquals("new raw", File(files, "raw/b/ecg.athraw").readText())
+        assertEquals("new raw", File(stagedDir, "archive/raw/b/ecg.athraw").readText())
+        assertEquals("old wal", File(files, "restore/previous/athlete.db-wal").readText())
+
+        assertFalse(RestoreSwitch.apply(files, db, cache))
+        assertEquals("old db", db.readText())
+        assertEquals("old wal", File(db.path + "-wal").readText())
+        assertEquals("old raw", File(files, "raw/a/ecg.athraw").readText())
+        assertTrue(RestoreSwitch.takeSwitchFailure(files))
     }
 
     @Test

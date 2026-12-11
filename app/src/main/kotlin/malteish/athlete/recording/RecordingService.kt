@@ -16,6 +16,7 @@ import android.os.TransactionTooLargeException
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.Locale
 import javax.inject.Inject
@@ -28,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import malteish.athlete.AthleteApp
 import malteish.athlete.MainActivity
 import malteish.athlete.R
 import malteish.athlete.sensor.HeartRateSensor
@@ -40,9 +42,11 @@ import malteish.athlete.ui.Format
  */
 @AndroidEntryPoint
 class RecordingService : Service() {
-    @Inject lateinit var engine: RecordingEngine
+    @Inject lateinit var recordingEngine: Lazy<RecordingEngine>
 
-    @Inject lateinit var sensor: HeartRateSensor
+    @Inject lateinit var sensor: Lazy<HeartRateSensor>
+
+    private val engine get() = recordingEngine.get()
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e("RecordingService", "service", e) },
@@ -54,6 +58,10 @@ class RecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if ((application as AthleteApp).restoreBlocked) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_START -> {
                 val request = StartRequest(
@@ -102,7 +110,7 @@ class RecordingService : Service() {
     private fun enterForeground(outdoor: Boolean): Boolean {
         createChannels()
         var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-        if (sensor.status.value.device != null && granted(Manifest.permission.BLUETOOTH_CONNECT)) {
+        if (sensor.get().status.value.device != null && granted(Manifest.permission.BLUETOOTH_CONNECT)) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         }
         if (outdoor && granted(Manifest.permission.ACCESS_FINE_LOCATION)) {

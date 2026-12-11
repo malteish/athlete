@@ -7,8 +7,13 @@ import androidx.activity.compose.setContent
 import android.graphics.Color
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import malteish.athlete.sensor.HeartRateSensor
@@ -19,7 +24,9 @@ import malteish.athlete.ui.rememberNavigator
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-    @Inject lateinit var sensor: HeartRateSensor
+    @Inject lateinit var sensor: Lazy<HeartRateSensor>
+
+    private val athlete get() = application as AthleteApp
 
     /** Incremented when the recording notification asks to show the live screen. */
     private val openLive = mutableIntStateOf(0)
@@ -35,8 +42,21 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && intent?.action == ACTION_OPEN_MORNING) openMorning.intValue++
         setContent {
             AthleteTheme {
-                val app: AppViewModel = viewModel()
-                AppRoot(app, rememberNavigator(), openLive.intValue, openMorning.intValue)
+                if (athlete.restoreBlocked) {
+                    AlertDialog(
+                        onDismissRequest = { finish() },
+                        title = { Text(stringResource(R.string.restore_failed_title)) },
+                        text = { Text(stringResource(R.string.restore_recovery_blocked)) },
+                        confirmButton = {
+                            TextButton(onClick = { if (athlete.retryRestore()) recreate() }) {
+                                Text(stringResource(R.string.restore_recovery_retry))
+                            }
+                        },
+                    )
+                } else {
+                    val app: AppViewModel = viewModel()
+                    AppRoot(app, rememberNavigator(), openLive.intValue, openMorning.intValue)
+                }
             }
         }
     }
@@ -49,11 +69,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        sensor.setUiVisible(true)
+        if (!athlete.restoreBlocked) sensor.get().setUiVisible(true)
     }
 
     override fun onStop() {
-        sensor.setUiVisible(false)
+        if (!athlete.restoreBlocked) sensor.get().setUiVisible(false)
         super.onStop()
     }
 
