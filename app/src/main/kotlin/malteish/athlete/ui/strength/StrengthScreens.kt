@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -126,8 +127,14 @@ fun CatalogueScreen(vm: StrengthViewModel, navigator: Navigator) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { creating = true }) { Text(stringResource(R.string.strength_create_exercise)) }
-                Text(stringResource(R.string.strength_show_archived), Modifier.padding(start = 16.dp).weight(1f))
-                Switch(showArchived, { showArchived = it })
+                // Label and switch are one control, so a screen reader reads the label with the state.
+                Row(
+                    Modifier.weight(1f).heightIn(min = 48.dp).toggleable(showArchived, role = Role.Switch) { showArchived = it },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.strength_show_archived), Modifier.padding(start = 16.dp).weight(1f))
+                    Switch(showArchived, null)
+                }
             }
         }
         val list = (if (showArchived) catalogue.all.filter { it.archived } + catalogue.search(query, lang) else catalogue.search(query, lang)).distinctBy { it.ref }
@@ -247,9 +254,12 @@ fun TemplateEditScreen(id: String, vm: StrengthViewModel, navigator: Navigator) 
         val active = vm.active(d)
         BigButton(stringResource(R.string.strength_start_template, template.name), enabled = active == null, onClick = { vm.start(template) { navigator.push(Route.Workout(it)) } })
         if (active != null) Muted(stringResource(R.string.strength_already_active))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(template.archived, role = Role.Switch) { save(template.copy(archived = it)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(stringResource(R.string.strength_archived), Modifier.weight(1f))
-            Switch(template.archived, { save(template.copy(archived = it)) })
+            Switch(template.archived, null)
         }
         TextButton(onClick = { askDelete = true }) { Text(stringResource(R.string.strength_delete_template), color = MaterialTheme.colorScheme.error) }
     }
@@ -332,12 +342,15 @@ fun StrengthDataScreen(vm: StrengthViewModel) {
     val today = LocalDate.now().toString()
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard(stringResource(R.string.strength_settings)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(showRir, role = Role.Switch) { vm.setShowRir(it) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.strength_show_rir))
                     Muted(stringResource(R.string.strength_show_rir_info))
                 }
-                Switch(showRir, { vm.setShowRir(it) })
+                Switch(showRir, null)
             }
         }
         SectionCard(stringResource(R.string.strength_export)) {
