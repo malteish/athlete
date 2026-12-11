@@ -361,7 +361,7 @@
     <string name="morning_no_contact">Kein Hautkontakt</string>
     <string name="morning_quality">Bisher Artefakte: %1$d von %2$d Abständen (%3$s %%)</string>
     <string name="morning_quality_waiting">Signalqualität: noch zu wenige Schläge</string>
-    <string name="morning_check_strap">Viele Korrekturen: Prüfe, ob der Gurt gut sitzt und die Elektroden feucht sind.</string>
+    <string name="morning_check_strap">Viele Artefakte: Prüfe, ob der Gurt gut sitzt und die Elektroden feucht sind.</string>
     <string name="morning_live_chart_legend">RR-Abstände wie empfangen. Hinterlegt: Einschwingen.</string>
     <string name="morning_abort">Abbrechen</string>
     <string name="morning_abort_title">Messung abbrechen?</string>

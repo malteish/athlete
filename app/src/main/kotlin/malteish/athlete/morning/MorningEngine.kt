@@ -125,11 +125,20 @@ class MorningEngine @Inject constructor(
         }
     }
 
-    /** Marks measurements left recording by a dead process as interrupted and computes their (invalid) result. */
+    /**
+     * Ends measurements left recording by a dead process and computes their result. A batch saved at or after the
+     * end of the window holds everything received in it, so such a measurement is complete (the process died while
+     * finishing); any other is interrupted and never valid.
+     */
     private suspend fun recover() {
         for (m in dao.measurementsInState(MeasurementState.RECORDING.name)) {
             if (m.id == active?.id) continue
-            dao.setState(m.id, MeasurementState.INTERRUPTED.name, m.lastPersistedUtcMs ?: m.startUtcMs)
+            val persisted = m.lastPersistedUtcMs
+            if (persisted != null && persisted >= m.windowEndUtcMs) {
+                dao.setState(m.id, MeasurementState.COMPLETE.name, m.windowEndUtcMs)
+            } else {
+                dao.setState(m.id, MeasurementState.INTERRUPTED.name, persisted ?: m.startUtcMs)
+            }
             repository.computeAndStore(m.id)
         }
     }

@@ -59,7 +59,9 @@ The note is not part of the protocol, so editing it changes nothing in the metho
 lock keep the measurement running with the screen off. Received notifications go through the same write-ahead
 journal as sessions (spec 5.2), so at most 5 s of received data are lost if the process dies. A measurement left
 recording by a dead process is marked *interrupted* at the next start of the app; its data stay stored (spec 1.2),
-it is never valid, and it can be deleted.
+it is never valid, and it can be deleted. Exception: if a batch was saved at or after the end of the window, every
+notification received in the window is stored (the process died while finishing), and the measurement counts as
+complete.
 
 ## Storage
 
