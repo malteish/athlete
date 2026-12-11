@@ -5,12 +5,15 @@
 A local-first Android training companion for strength, endurance and training plans.
 No account, no cloud; the app does not request network access.
 
-**Status:** first slice of stage 1 of the [specification](docs/SPEC.md) (German), not yet tested on a
-device. The app records endurance sessions indoors or outdoors (GPS) with an optional Polar H10 chest strap
-(heart rate, RR intervals, raw ECG and accelerometer), is designed to lose at most 5 seconds of received data
-when the process dies, shows history and session details, and exports GPX for OsmAnd. Strength training, plans and
-analysis are placeholders. Formats: [plan exchange](docs/formats/plan-format.md) (`core/plan`),
-[raw sensor data](docs/formats/raw-stream-format.md) (`core/recording`).
+**Status:** stage 1 of the [specification](docs/SPEC.md) (German), not yet accepted on a device
+([device test protocol](docs/acceptance-stage-1.md)). The app records endurance sessions indoors or outdoors (GPS)
+with an optional Polar H10 chest strap (heart rate, RR intervals, raw ECG and accelerometer), runs timed walk-run
+intervals with spoken, tone and vibration cues, is designed to lose at most 5 seconds of received data when the
+process dies, lets you add past sessions by hand and correct exertion, notes and distance with a traceable history,
+exports GPX for OsmAnd, and makes checked, optionally encrypted full backups to a folder of your choice that can be
+restored on a fresh install. Strength training, plans and analysis are placeholders. Formats:
+[plan exchange](docs/formats/plan-format.md) (`core/plan`), [raw sensor data](docs/formats/raw-stream-format.md)
+(`core/recording`), [full backup](docs/formats/backup-format.md) (`core/backup`).
 
 ## Install and update with Obtainium
 
