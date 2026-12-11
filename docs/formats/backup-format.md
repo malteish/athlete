@@ -172,8 +172,17 @@ with source_path.open("rb") as source:
 
 1. Not while a session records (the run waits and is retried).
 2. `VACUUM INTO` a snapshot of the database in the app cache: a consistent state, independent of later writes.
-3. Write `db/*.jsonl` from the snapshot, then the raw files of the sessions in the snapshot, then the manifest,
-   as `….partial` into the chosen folder (storage access framework).
+   The recording check, database snapshot and raw file limits are taken under the same lock as recording starts
+   and continuations. Raw frames are flushed before their byte counts are committed. If a file differs from its
+   committed size or has no database row, check its frames and capture only the valid prefix. This keeps complete
+   frames left by an interrupted write and excludes any incomplete tail. A file damaged before the backup (shorter than
+   its committed byte count after a power loss, or with a half-written frame inside) is copied up to its last valid
+   frame, the part every reader sees; failing would block all later backups. A committed file that is missing or has
+   no valid header fails the backup, because a restore would refuse it.
+3. Write `db/*.jsonl` from the snapshot, then the raw files of the sessions in the snapshot, each only up to the
+   limit from step 2, then the manifest, as `….partial` into the chosen folder (storage access framework).
+   Starts and continuations can proceed during this step. A continuation can cut a torn tail and append new frames
+   beyond the captured prefix. If a file goes missing or the copy ends before the captured limit, the backup fails.
 4. Open the written file again and read it completely with all checks below; the manifest read back must equal
    the one written.
 5. Only then rename to the final name and record time, folder, file name and size as the last success.

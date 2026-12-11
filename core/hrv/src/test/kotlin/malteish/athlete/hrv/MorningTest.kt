@@ -119,6 +119,76 @@ class MorningTest {
     }
 
     @Test
+    fun aCleanSixtySecondWindowToleratesPacketPhaseAndJitter() {
+        // Sweep across one packet interval. Alternate receipt times early and late to add jitter.
+        var short = 0
+        for ((beatsPerPacket, rrMs) in listOf(1 to 1062.5, 2 to 1062.5, 3 to 1562.5)) {
+            val packetMs = beatsPerPacket * rrMs
+            for (phase in 0L until packetMs.toLong() step 53) {
+                val notifications = List(130) { i ->
+                    val jitter = if (i % 2 == 0) 275 else -275
+                    val receiptMs = phase + ((i + 1) * packetMs).toLong() + jitter
+                    RrNotification(receiptMs, IntArray(beatsPerPacket) { ms1024(rrMs) }, true)
+                }
+                val r = analyseMorning(notifications, 60_000, 120_000, completed = true)
+                if (r.correction.longestSegmentMs < 60_000) short++
+                assertEquals(MorningValidity.VALID, r.validity, "$beatsPerPacket beats per packet, phase $phase, stretch ${r.correction.longestSegmentMs}")
+                assertTrue(r.restingHrValid)
+            }
+        }
+        assertTrue(short > 0, "some timings give less than 60 s; they are the ones the old rule failed")
+    }
+
+    @Test
+    fun aSixtySecondWindowStillNeedsAlmostAllOfIt() {
+        // 54 s, 3 s without data (more than the 2 s gap tolerance), then beats: no stretch of 55 s.
+        val s = Stream(nowMs = 60_000).beats(List(54) { 1000.0 }).silence(3_000).beats(List(30) { 1000.0 })
+        val r = analyseMorning(s.notifications, 60_000, 120_000, completed = true)
+        assertEquals(54_000.0, r.correction.longestSegmentMs, 1e-9)
+        assertFalse(r.restingHrValid)
+        assertFalse(r.isValid)
+    }
+
+    @Test
+    fun requiredStretchKeepsTheMinuteForLongerWindows() {
+        val p = MorningParams()
+        assertEquals(55_000, p.requiredStretchMs(60_000))
+        assertEquals(60_000, p.requiredStretchMs(65_000))
+        assertEquals(60_000, p.requiredStretchMs(120_000))
+        assertEquals(60_000, p.requiredStretchMs(300_000))
+    }
+
+    @Test
+    fun acceptsTheExactStretchAtTheSixtySixtyFiveAndOneHundredTwentySecondBoundaries() {
+        for ((windowS, stretchS) in listOf(60 to 55, 65 to 60, 120 to 60)) {
+            val s = Stream(nowMs = 60_000).beats(List(stretchS) { 1000.0 })
+            val r = analyseMorning(s.notifications, 60_000, 60_000L + windowS * 1000, completed = true)
+            assertEquals(stretchS * 1000.0, r.correction.longestSegmentMs)
+            assertEquals(MorningValidity.VALID, r.validity)
+            assertTrue(r.restingHrValid)
+        }
+    }
+
+    @Test
+    fun applyingTheEdgeDoesNotLowerAnIndependentHrvMinimumInTheDefaultWindow() {
+        val s = Stream(nowMs = 60_000).beats(List(70) { 1000.0 })
+        val params = MorningParams(hrv = HrvParams(minValidMs = 80_000))
+        val r = analyseMorning(s.notifications, 60_000, 180_000, completed = true, params = params)
+        assertEquals(MorningValidity.TOO_SHORT, r.validity)
+        assertTrue(r.restingHrValid)
+    }
+
+    @Test
+    fun theDefaultWindowStillNeedsAFullMinute() {
+        // Unchanged by version 3: 59 s in one piece is not enough in a 120 s window.
+        val s = Stream(nowMs = 60_000).beats(List(59) { 1000.0 }).silence(3_000).beats(List(55) { 1000.0 })
+        val r = analyseMorning(s.notifications, 60_000, 180_000, completed = true)
+        assertEquals(59_000.0, r.correction.longestSegmentMs, 1e-9)
+        assertEquals(MorningValidity.TOO_SHORT, r.validity)
+        assertFalse(r.restingHrValid)
+    }
+
+    @Test
     fun protocolRules() {
         assertEquals(180, MorningProtocol.DEFAULT.totalS)
         assertEquals(Posture.LYING, MorningProtocol.DEFAULT.posture)

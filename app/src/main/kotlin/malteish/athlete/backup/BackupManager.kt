@@ -237,7 +237,7 @@ class BackupManager @Inject constructor(
     }
 
     private suspend fun runBackup(): BackupFailure? {
-        if (engine.live.value.sessionId != null || morning.running) return fail(BackupFailure.RECORDING, null)
+        if (recording()) return fail(BackupFailure.RECORDING, null)
         val treeString = prefs.getString(K_FOLDER, null) ?: return fail(BackupFailure.NO_FOLDER, null)
         val tree = Uri.parse(treeString)
         if (!hasAccess(tree)) return fail(BackupFailure.ACCESS_LOST, null)
@@ -247,13 +247,28 @@ class BackupManager @Inject constructor(
             null
         }
 
-        // 1. Consistent database snapshot in the cache.
         val work = File(context.cacheDir, "backup").apply { deleteRecursively(); mkdirs() }
+        try {
+            return writeBackup(work, tree, passphrase)
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    private suspend fun writeBackup(work: File, tree: Uri, passphrase: CharArray?): BackupFailure? {
+        // 1. Consistent database and raw stream snapshot.
         val snapshot = File(work, "snapshot.db")
         val dbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
         val dbBytes = listOf("", "-wal").sumOf { File(dbFile.path + it).takeIf(File::exists)?.length() ?: 0L }
         if (work.usableSpace < dbBytes * 2 + MARGIN_BYTES) return fail(BackupFailure.LOCAL_SPACE, null)
-        database.useWriterConnection { c -> c.usePrepared("VACUUM INTO ?") { st -> st.bindText(1, snapshot.path); st.step() } }
+        // Wait for starts and continuations, then capture immutable raw prefixes before letting either proceed.
+        val raw = RestoreSwitch.recordingStart.withLock {
+            if (recording()) return fail(BackupFailure.RECORDING, null)
+            database.useWriterConnection { c -> c.usePrepared("VACUUM INTO ?") { st -> st.bindText(1, snapshot.path); st.step() } }
+            BundledSQLiteDriver().open(snapshot.path).use { conn ->
+                RawSnapshot.capture(context.filesDir, DatabaseDump.sessionIds(conn), DatabaseDump.rawFileLengths(conn))
+            }
+        }
 
         val resolver = context.contentResolver
         val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -269,18 +284,7 @@ class BackupManager @Inject constructor(
                 val out = resolver.openOutputStream(doc, "wt") ?: throw FileNotFoundException("no output stream")
                 BackupArchiveWriter(out, passphrase).use { w ->
                     val db = DatabaseDump.dump(conn, w)
-                    val rawRoot = File(context.filesDir, "raw")
-                    for (id in DatabaseDump.sessionIds(conn).sorted()) {
-                        File(rawRoot, id).listFiles()?.filter { it.isFile && it.name.endsWith(".athraw") }?.sortedBy { it.name }?.forEach { f ->
-                            f.inputStream().use { w.add("raw/$id/${f.name}", it) }
-                        }
-                    }
-                    // A restore refuses a backup whose database names a raw file it lacks (e.g. a session deleted
-                    // while this run copied files), so such a file must not count as a good backup.
-                    val added = w.entries().mapTo(HashSet()) { it.path }
-                    DatabaseDump.rawFileReferences(conn).firstOrNull { it !in added }?.let {
-                        throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $it")
-                    }
+                    for (path in raw.paths) raw.open(context.filesDir, path).use { w.add(path, it) }
                     written = w.finish(manifestFor(db))
                 }
             }
@@ -308,9 +312,10 @@ class BackupManager @Inject constructor(
             return null
         } finally {
             if (!keep) runCatching { DocumentsContract.deleteDocument(resolver, doc) }
-            work.deleteRecursively()
         }
     }
+
+    private fun recording(): Boolean = engine.live.value.sessionId != null || morning.running
 
     private fun manifestFor(db: DatabaseInfo) = Manifest(
         createdUtcMs = System.currentTimeMillis(),

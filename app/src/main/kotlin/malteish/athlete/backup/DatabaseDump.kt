@@ -197,6 +197,12 @@ object DatabaseDump {
         return connection.prepare("SELECT file_name FROM raw_stream").use { st -> buildList { while (st.step()) add(st.getText(0)) } }
     }
 
+    /** Byte counts committed with the current database snapshot's raw stream rows. */
+    fun rawFileLengths(connection: SQLiteConnection): Map<String, Long> =
+        connection.prepare("SELECT file_name, byte_count FROM raw_stream").use { st ->
+            buildMap { while (st.step()) put(st.getText(0), st.getLong(1)) }
+        }
+
     /** Session ids, for deciding which raw directories belong into a backup. */
     fun sessionIds(connection: SQLiteConnection): Set<String> =
         connection.prepare("SELECT id FROM session").use { st -> buildSet { while (st.step()) add(st.getText(0)) } }

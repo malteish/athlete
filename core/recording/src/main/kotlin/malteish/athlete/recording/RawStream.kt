@@ -1,6 +1,9 @@
 package malteish.athlete.recording
 
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.EOFException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
@@ -99,31 +102,57 @@ object RawStreamCodec {
     )
 
     fun read(bytes: ByteArray): Contents {
-        require(bytes.size >= MAGIC.size + 4 && bytes.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) { "not an athraw/1 file" }
-        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        buf.position(MAGIC.size)
-        val headerLength = buf.int
-        require(headerLength >= 0 && headerLength <= buf.remaining()) { "truncated header" }
-        val headerText = String(bytes, buf.position(), headerLength, Charsets.UTF_8)
-        buf.position(buf.position() + headerLength)
-        val header = headerText.lineSequence().filter { it.isNotEmpty() }
-            .associate { it.substringBefore('=') to it.substringAfter('=') }
+        var header = emptyMap<String, String>()
         val frames = mutableListOf<RawFrame>()
         val seen = HashSet<Long>()
-        var valid = buf.position().toLong()
-        var torn = false
-        while (buf.remaining() > 0) {
-            if (buf.remaining() < 8) { torn = true; break }
-            val length = buf.int
-            val crc = buf.int
-            if (length < 0 || length > MAX_FRAME_BYTES || length > buf.remaining()) { torn = true; break }
-            val payload = ByteArray(length).also { buf.get(it) }
-            if (CRC32().apply { update(payload) }.value.toInt() != crc) { torn = true; break }
-            val frame = try { decodePayload(payload) } catch (e: IllegalArgumentException) { torn = true; break }
+        val valid = scan(bytes.inputStream(), bytes.size.toLong(), onHeader = {
+            header = it.toString(Charsets.UTF_8).lineSequence().filter { line -> line.isNotEmpty() }
+                .associate { line -> line.substringBefore('=') to line.substringAfter('=') }
+        }) { frame ->
             if (seen.add(frame.seq)) frames += frame
-            valid = buf.position().toLong()
         }
-        return Contents(header, frames, valid, torn)
+        return Contents(header, frames, valid, valid < bytes.size)
+    }
+
+    /** Complete header and frames in the first [byteCount] bytes, without retaining decoded frames. */
+    fun validPrefixLength(input: InputStream, byteCount: Long): Long = try {
+        scan(input, byteCount)
+    } catch (_: IllegalArgumentException) {
+        0L // An invalid or incomplete header cannot be copied as an athraw stream.
+    } catch (_: EOFException) {
+        0L
+    }
+
+    private fun scan(
+        input: InputStream,
+        byteCount: Long,
+        onHeader: ((ByteArray) -> Unit)? = null,
+        onFrame: (RawFrame) -> Unit = {},
+    ): Long {
+        val stream = DataInputStream(input)
+        val fixedHeaderBytes = MAGIC.size + Int.SIZE_BYTES
+        require(byteCount >= fixedHeaderBytes && stream.readNBytes(MAGIC.size).contentEquals(MAGIC)) { "not an athraw/1 file" }
+        val headerLength = Integer.reverseBytes(stream.readInt())
+        require(headerLength >= 0 && headerLength <= byteCount - fixedHeaderBytes) { "truncated header" }
+        if (onHeader == null) {
+            stream.skipNBytes(headerLength.toLong())
+        } else {
+            onHeader(stream.readNBytes(headerLength))
+        }
+
+        var valid = fixedHeaderBytes.toLong() + headerLength
+        val frameHeaderBytes = 2 * Int.SIZE_BYTES
+        while (byteCount - valid >= frameHeaderBytes) {
+            val length = Integer.reverseBytes(stream.readInt())
+            val crc = Integer.reverseBytes(stream.readInt())
+            if (length !in 0..MAX_FRAME_BYTES || length > byteCount - valid - frameHeaderBytes) break
+            val payload = stream.readNBytes(length)
+            if (payload.size != length || CRC32().apply { update(payload) }.value.toInt() != crc) break
+            val frame = try { decodePayload(payload) } catch (_: IllegalArgumentException) { break }
+            onFrame(frame)
+            valid += frameHeaderBytes + length
+        }
+        return valid
     }
 
     private fun decodePayload(payload: ByteArray): RawFrame {
