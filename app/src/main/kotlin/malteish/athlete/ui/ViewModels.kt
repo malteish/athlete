@@ -18,6 +18,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -110,22 +114,39 @@ class SessionDetailViewModel @Inject constructor(
     private val engine: RecordingEngine,
 ) : ViewModel() {
     private val _details = MutableStateFlow<SessionDetails?>(null)
-    val details: StateFlow<SessionDetails?> = _details.asStateFlow()
+    private val sessionId = MutableStateFlow<String?>(null)
+
+    /** Kept for the life of the ViewModel, so it remembers across screen visits whether its last load was final. */
+    private val refreshers = mutableMapOf<String, DetailRefresher>()
+
+    /**
+     * The figures of the session given to [load]. Collecting this (only while the screen is visible, via
+     * collectAsStateWithLifecycle) keeps them current: every [LIVE_REFRESH_MS] while the session is recording,
+     * and once more when it has ended. The last value is kept between refreshes, so nothing flickers.
+     */
+    val details: StateFlow<SessionDetails?> = channelFlow {
+        launch {
+            sessionId.filterNotNull().collectLatest { id ->
+                val refresher = refreshers.getOrPut(id) { DetailRefresher(LIVE_REFRESH_MS) { loadNow(id) } }
+                refresher.run(id, engine.live.map { it.sessionId })
+            }
+        }
+        _details.collect { send(it) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
     private val _missing = MutableStateFlow(false)
     val missing: StateFlow<Boolean> = _missing.asStateFlow()
-    private var loadedId: String? = null
 
-    fun load(id: String, force: Boolean = false) {
-        if (loadedId == id && !force) return
-        loadedId = id
-        viewModelScope.launch(Dispatchers.IO) {
-            val d = summaries.details(id, engine.clock.nowUtcMs())
-            _details.value = d
-            _missing.value = d == null
-            if (d != null && d.state == SessionState.FINISHED) {
-                val stored = dao.summary(id)
-                if (stored == null || stored.algorithmVersion < SessionSummaries.ALGORITHM_VERSION) summaries.store(id)
-            }
+    fun load(id: String) {
+        sessionId.value = id
+    }
+
+    private suspend fun loadNow(id: String) = withContext(Dispatchers.IO) {
+        val d = summaries.details(id, engine.clock.nowUtcMs())
+        _details.value = d
+        _missing.value = d == null
+        if (d != null && d.state == SessionState.FINISHED) {
+            val stored = dao.summary(id)
+            if (stored == null || stored.algorithmVersion < SessionSummaries.ALGORITHM_VERSION) summaries.store(id)
         }
     }
 
@@ -172,6 +193,13 @@ class SessionDetailViewModel @Inject constructor(
 
     companion object {
         const val EXPORT_DIR = "exports"
+
+        /**
+         * Reload interval while the session is recording. A reload reads the session's rows from the database
+         * (heart rate and GPS at about 1 Hz each) and recomputes the track; raw files are only measured, not read.
+         * 5 s keeps the screen close to live at a small cost, even for sessions of several hours.
+         */
+        const val LIVE_REFRESH_MS = 5_000L
     }
 }
 
