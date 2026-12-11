@@ -80,6 +80,8 @@ fun ComparisonTable(comparison: SessionComparison, d: PlanData) {
             Text(comparisonValue(l, l.actual), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
         }
     }
+    // Planned values of a set specification are per set; the done side is the mean of the counted sets.
+    if (comparison.lines.any { ':' in it.subject && it.quantity != "sets" }) Muted(stringResource(R.string.compare_per_set_mean))
     if (comparison.extraExercises.isNotEmpty()) Muted(stringResource(R.string.compare_extra))
 }
 

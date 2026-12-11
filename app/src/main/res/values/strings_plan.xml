@@ -77,6 +77,7 @@
     <string name="compare_actual">Done</string>
     <string name="compare_total">Total</string>
     <string name="compare_extra">Not in the plan</string>
+    <string name="compare_per_set_mean">Reps, time, distance and load are per set; “Done” is the average of the counted sets.</string>
     <string name="q_time">time</string>
     <string name="q_sets">sets</string>
     <string name="q_reps">reps</string>

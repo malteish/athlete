@@ -76,6 +76,7 @@
     <string name="compare_actual">Gemacht</string>
     <string name="compare_total">Gesamt</string>
     <string name="compare_extra">Nicht im Plan</string>
+    <string name="compare_per_set_mean">Wiederholungen, Dauer, Strecke und Last gelten je Satz; „Gemacht“ ist der Durchschnitt der gezählten Sätze.</string>
     <string name="q_time">Zeit</string>
     <string name="q_sets">Sätze</string>
     <string name="q_reps">Wiederholungen</string>

@@ -45,7 +45,7 @@ on any day.
 2. Confirm 3 squat sets, 3 bench sets (one with 7 reps) and 2 hangs. *Finish*.
 3. In the workout, tap the bench set with 7 reps and **correct** it to 6 reps. Expect it in *Corrections*.
 4. Back on the planned session: expect "done", the table *What / Planned / Done* per exercise (sets, reps, time),
-   with the correction applied (bench total reps 8+8+6), and "Compared with plan version r…".
+   with the correction applied (bench reps: planned 8 per set, done 7.3 = average of 8, 8 and 6, with the note that values are per set), and "Compared with plan version r…".
 5. On the workout page expect the *Plan* card "Counts for: Strength A".
 
 ## 4. Walk-run session from the plan (spec 3.1, 3.4)
