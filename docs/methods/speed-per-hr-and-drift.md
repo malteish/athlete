@@ -23,7 +23,8 @@ shown.
 
 1. The **longest active interval** of the session, without its first **10 min** (warm-up).
 2. At least **20 min** remain.
-3. The accepted fixes cover the section from edge to edge with no spacing above **15 s** (the track filter's gap).
+3. One accepted GPS segment covers the section, with the first and last fixes within **15 s** of the edges and
+   no spacing above **15 s** (the track filter's gap). A break between GPS segments invalidates the section.
 4. Mean speed at least **0.5 m/s**.
 5. The section is cut into whole **1-min blocks**; the speeds of the blocks have a coefficient of variation
    (SD / mean) of at most **10 %**. A walk-run session, intervals or stops fail here.
@@ -34,8 +35,8 @@ corrected: hills, wind and heat change the quotient. All numbers are product con
 
 ## Figures
 
-- Distance in a time range = sum of the straight lines between consecutive accepted fixes inside it; a pair that
-  straddles an edge counts in proportion to its time, so the two halves add up to the whole section.
+- Distance in a time range = sum of the straight lines between consecutive accepted fixes; a pair that straddles
+  an edge counts in proportion to its time, so the two halves add up to the whole section.
 - Heart rate of a range = time-weighted mean: a valid value holds until the next valid value within 5 s.
 - **Quotient** = speed in m/min ÷ heart rate in bpm = metres per heartbeat.
 - **Drift** = 100 × (quotient second half / quotient first half − 1). A negative value means less speed per

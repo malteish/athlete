@@ -103,18 +103,21 @@ data class CriticalSpeedResult(
 object FieldTests {
     /** Highest rolling peak over the active time; "observed peak", not a maximum heart rate. */
     fun peak(points: List<HrPoint>, active: List<Interval>): PeakResult? {
-        val valid = points.filter { it.valid && active.any { iv -> it.utcMs in iv } }.sortedBy { it.utcMs }
+        val valid = points.filter { it.valid }.sortedBy { it.utcMs }
         var best: PeakResult? = null
         var bestMean = -1.0
-        var from = 0
-        for ((i, p) in valid.withIndex()) {
-            while (valid[from].utcMs < p.utcMs - FieldTestParams.PEAK_WINDOW_MS) from++
-            val window = valid.subList(from, i + 1)
-            if (window.size < FieldTestParams.PEAK_MIN_VALUES) continue
-            val mean = window.sumOf { it.bpm }.toDouble() / window.size
-            if (mean > bestMean) {
-                bestMean = mean
-                best = PeakResult(mean.roundToInt(), p.utcMs)
+        for (interval in active) {
+            val inside = valid.filter { it.utcMs in interval }
+            var from = 0
+            for ((i, p) in inside.withIndex()) {
+                while (inside[from].utcMs < p.utcMs - FieldTestParams.PEAK_WINDOW_MS) from++
+                val window = inside.subList(from, i + 1)
+                if (window.size < FieldTestParams.PEAK_MIN_VALUES) continue
+                val mean = window.sumOf { it.bpm }.toDouble() / window.size
+                if (mean > bestMean) {
+                    bestMean = mean
+                    best = PeakResult(mean.roundToInt(), p.utcMs)
+                }
             }
         }
         return best
@@ -133,17 +136,19 @@ object FieldTests {
         if (total < startOffsetMs + FieldTestParams.TT_LENGTH_MS) return null to TestProblem.TOO_SHORT
         if (end > first.endMs) return null to TestProblem.PAUSED
         val from = start + FieldTestParams.TT_SKIP_MS
-        val mean = HrMeans.timeWeighted(points, from, end) ?: return null to TestProblem.TOO_LITTLE_HR
+        val mean = HrMeans.timeWeighted(points.filter { it.utcMs in first.startMs..first.endMs }, from, end)
+            ?: return null to TestProblem.TOO_LITTLE_HR
         if (mean.coverage < FieldTestParams.TT_MIN_COVERAGE) return null to TestProblem.TOO_LITTLE_HR
         return TimeTrialResult(mean.mean, mean.coverage, from, end) to null
     }
 
     /** Heart rate of the last comfortable stage before the first stage that is not comfortable. */
     fun talk(stages: List<TalkStage>): TalkResult? {
-        val firstNot = stages.indexOfFirst { it.answer != TalkAnswer.COMFORTABLE }.let { if (it < 0) stages.size else it }
-        if (firstNot == 0) return null
+        val firstNot = stages.indexOfFirst { it.answer != TalkAnswer.COMFORTABLE }
+        if (firstNot <= 0) return null
         val last = stages[firstNot - 1]
-        return TalkResult(last.bpm, stages.getOrNull(firstNot)?.bpm, firstNot)
+        val unsure = stages[firstNot].takeIf { it.answer == TalkAnswer.UNSURE }?.bpm
+        return TalkResult(last.bpm, unsure, firstNot)
     }
 
     /**
@@ -167,7 +172,9 @@ object FieldTests {
     /** Linear distance–time model d = CS · t + D′, least squares (Jones et al. 2019; Poole et al. 2016). */
     fun criticalSpeed(trials: List<Trial>): Pair<CriticalSpeedResult?, TestProblem?> {
         if (trials.size < FieldTestParams.CS_MIN_TRIALS) return null to TestProblem.TOO_FEW_TRIALS
-        if (trials.any { it.timeS < FieldTestParams.CS_MIN_S || it.timeS > FieldTestParams.CS_MAX_S || it.distanceM <= 0 }) return null to TestProblem.TRIAL_OUT_OF_RANGE
+        if (trials.any { it.timeS !in FieldTestParams.CS_MIN_S.toDouble()..FieldTestParams.CS_MAX_S.toDouble() ||
+                !it.distanceM.isFinite() || it.distanceM <= 0
+            }) return null to TestProblem.TRIAL_OUT_OF_RANGE
         val sorted = trials.sortedBy { it.timeS }
         if (sorted.zipWithNext().any { (a, b) -> b.timeS - a.timeS < FieldTestParams.CS_MIN_DURATION_STEP_S }) return null to TestProblem.DURATIONS_TOO_CLOSE
         val n = trials.size

@@ -17,6 +17,7 @@ import malteish.athlete.R
 import malteish.athlete.recording.CorrectionField
 import malteish.athlete.recording.EventType
 import malteish.athlete.recording.SessionDetails
+import malteish.athlete.recording.TimedEvent
 import malteish.athlete.training.Efficiency
 import malteish.athlete.training.EfficiencyParams
 import malteish.athlete.training.EfficiencyProblem
@@ -148,8 +149,7 @@ fun SessionTrainingCard(d: SessionDetails) {
 
     if (d.track != null) {
         SectionCard(stringResource(R.string.efficiency_title)) {
-            val fixes = remember(d) { d.track?.segments?.flatten() }
-            when (val r = remember(d) { Efficiency.analyse(d.hr, d.active, fixes) }) {
+            when (val r = remember(d) { Efficiency.analyse(d.hr, d.active, d.track.segments) }) {
                 is EfficiencyResult.Ok -> {
                     val explain = stringResource(
                         R.string.explain_efficiency, (EfficiencyParams.WARM_UP_MS / 60_000).toInt(), (EfficiencyParams.MIN_SECTION_MS / 60_000).toInt(),
@@ -181,12 +181,21 @@ fun SessionTrainingCard(d: SessionDetails) {
         }
     }
 
-    val marks = remember(d) { d.events.filter { it.type == EventType.RECOVERY_START.name }.mapNotNull { RecoveryMark.decode(it.utcMs, it.detail) } }
+    val marks = remember(d) {
+        d.events.filter { it.type == EventType.RECOVERY_START.name }.mapNotNull { e ->
+            RecoveryMark.decode(e.utcMs, e.detail)?.let { e.seq to it }
+        }
+    }
     if (marks.isNotEmpty()) {
         SectionCard(stringResource(R.string.recovery_title)) {
-            marks.forEach { m ->
+            marks.forEach { (seq, m) ->
                 val label = stringResource(R.string.recovery_at, Format.duration(m.endUtcMs - d.session.startUtcMs), postureText(m.posture), modeText(m.mode))
-                when (val r = remember(d, m) { RecoveryHr.compute(d.hr, m.endUtcMs) }) {
+                when (val r = remember(d, seq) {
+                    val events = d.events.filter { it.seq > seq }.mapNotNull { e ->
+                        runCatching { TimedEvent(EventType.valueOf(e.type), e.utcMs) }.getOrNull()
+                    }
+                    RecoveryHr.compute(d.hr, m.endUtcMs, events, d.endUtcMs)
+                }) {
                     is RecoveryResult.Ok -> MetricRow(
                         label, stringResource(R.string.recovery_value, f(locale, r.dropBpm, 0)),
                         stringResource(R.string.recovery_origin, f(locale, r.atEndBpm, 0), f(locale, r.after60Bpm, 0)),
@@ -194,7 +203,13 @@ fun SessionTrainingCard(d: SessionDetails) {
                     )
                     is RecoveryResult.NotAvailable -> MetricRow(
                         label, stringResource(R.string.not_given),
-                        stringResource(if (r.problem == RecoveryProblem.NO_VALUES_AT_END) R.string.recovery_no_end else R.string.recovery_no_after),
+                        stringResource(
+                            when (r.problem) {
+                                RecoveryProblem.ENDED_EARLY -> R.string.recovery_ended_early
+                                RecoveryProblem.NO_VALUES_AT_END -> R.string.recovery_no_end
+                                RecoveryProblem.NO_VALUES_AFTER_60_S -> R.string.recovery_no_after
+                            },
+                        ),
                         stringResource(R.string.explain_recovery),
                     )
                 }

@@ -493,9 +493,9 @@ class RecordingEngine @Inject constructor(
             a.state = next
             a.event(type)
             a.track.breakSegment()
-            runCatching { dao.setState(a.id, next.name, null) }
-            _live.update { it.copy(speedMps = null, recoveryStartUtcMs = if (next == SessionState.RECORDING) null else it.recoveryStartUtcMs) }
+            _live.update { it.copy(speedMps = null, recoveryStartUtcMs = null) }
             publishTimes(a)
+            runCatching { dao.setState(a.id, next.name, null) }
         }
     }
 
@@ -514,11 +514,18 @@ class RecordingEngine @Inject constructor(
             a.state = next
             a.event(EventType.PAUSE, utcMs = t)
             a.track.breakSegment()
-            runCatching { dao.setState(a.id, next.name, null) }
             _live.update { it.copy(speedMps = null, recoveryStartUtcMs = t) }
             publishTimes(a)
-            delay(malteish.athlete.training.RecoveryParams.AFTER_MS)
-            if (active === a && _live.value.recoveryStartUtcMs == t) Haptics.once(context)
+            launch {
+                val deadline = t + malteish.athlete.training.RecoveryParams.AFTER_MS
+                delay((deadline - clock.nowUtcMs()).coerceAtLeast(0))
+                if (active === a && a.state == SessionState.PAUSED && _live.value.recoveryStartUtcMs == t) {
+                    Haptics.once(context)
+                    withContext(Dispatchers.IO) { a.flusher.flushAll() }
+                }
+            }
+            launch(Dispatchers.IO) { a.flusher.flushAll() }
+            runCatching { dao.setState(a.id, next.name, null) }
         }
     }
 

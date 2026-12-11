@@ -34,7 +34,7 @@
     <string name="zone_max_tanaka">Schätzung (Tanaka)</string>
     <string name="zone_max">Maximalpuls (Schläge/min)</string>
     <string name="zone_age">Alter (Jahre)</string>
-    <string name="zone_tanaka_value">Schätzung 208 − 0,7 × Alter = %1$d Schläge/min. Eine Gruppenregression; eine einzelne Person kann etwa ±%2$d Schläge/min oder mehr abweichen.</string>
+    <string name="zone_tanaka_value">Schätzung 208 − 0,7 × Alter = %1$d Schläge/min. In der Laborstudie lagen die Standardabweichungen innerhalb der Altersgruppen bei %2$d bis %3$d Schlägen/min.</string>
     <string name="zone_tanaka_range">Die Schätzung gibt es nur für %1$d–%2$d Jahre (die Altersspanne der Studie).</string>
     <string name="zone_bounds">Ein Wert auf der Grenze gehört zum</string>
     <string name="zone_bounds_lower_short">oberen Bereich (ab)</string>
@@ -55,7 +55,7 @@
     <string name="zone_value_t2">Schwelle 2: %1$d</string>
     <string name="zone_value_rest">Ruhe: %1$d</string>
     <string name="zone_value_max">Maximum: %1$d</string>
-    <string name="zone_value_max_tanaka">Maximum: %1$d (geschätzt, Tanaka, Alter %2$d, ±%3$d)</string>
+    <string name="zone_value_max_tanaka">Maximum: %1$d (geschätzt, Tanaka, Alter %2$d)</string>
     <string name="zone_none">Keine Bereiche: %1$s</string>
     <string name="zone_only_one_threshold">Nur eine Schwelle ist bekannt.</string>
     <string name="zone_estimated">Beruht auf einem geschätzten Maximum.</string>
@@ -89,9 +89,9 @@
     <string name="load_no_rating">keine Bewertung</string>
     <string name="load_rated_at">berechnet · bewertet %1$s</string>
     <string name="explain_subjective_load">Belastungsempfinden (0–10) mal aktive Minuten, in willkürlichen Einheiten (Foster et al. 2001). Die aktive Zeit schließt Pausen zwischen Schritten ein und pausierte Abschnitte aus. Methodenblatt load, Fassung %1$d.</string>
-    <string name="load_trimp">TRIMP (Banister)</string>
+    <string name="load_trimp">Kumulativer TRIMP (Banister-Gewichtung)</string>
     <string name="trimp_origin">berechnet · Ruhe %1$d, Maximum %2$d, Herzfrequenz in %3$s %% der aktiven Zeit, Koeffizienten %4$s / %5$s</string>
-    <string name="explain_trimp">Σ Minuten × HRr × a × e^(b × HRr), HRr = (HF − Ruhe) / (Max − Ruhe), begrenzt auf 0…1; Lücken werden nicht aufgefüllt. Nur bei Herzfrequenz in mindestens %1$d %% der aktiven Zeit und plausiblen eingetragenen Ruhe- und Maximalwerten aus dem Bereichssatz (Morton, Fitz-Clarke &amp; Banister 1990). Methodenblatt load, Fassung %2$d.</string>
+    <string name="explain_trimp">Σ Minuten × HRr × a × e^(b × HRr), HRr = (HF − Ruhe) / (Max − Ruhe), begrenzt auf 0…1; Lücken werden nicht aufgefüllt. Nur bei Herzfrequenz in mindestens %1$d %% der aktiven Zeit und plausiblen eingetragenen Ruhe- und Maximalwerten aus dem Bereichssatz (García-Ramos et al. 2015). Methodenblatt load, Fassung %2$d.</string>
     <string name="trimp_problem_values">kein plausibler Ruhe- und Maximalwert im Bereichssatz</string>
     <string name="trimp_problem_estimated">das Maximum ist geschätzt</string>
     <string name="trimp_problem_coverage">zu wenig Herzfrequenz: %1$s %% der aktiven Zeit, nötig sind %2$d %%</string>
@@ -104,7 +104,7 @@
     <string name="load_short">Kurzes Mittel (%1$d Tage)</string>
     <string name="load_long">Langes Mittel (%1$d Tage)</string>
     <string name="load_coverage">Last bekannt an %1$s %% der letzten %2$d Tage</string>
-    <string name="explain_load_average">A(heute) = A(gestern) + (Last − A(gestern)) × (1 − e^(−1/N)), Startwert 0 am Tag vor dem ersten Eintrag. Tage ohne Eintrag und Tage mit unbewerteter Einheit gehen mit 0 ein und senken die Abdeckung; bestätigte Ruhetage gehen mit 0 ein und gelten als bekannt. Methodenblatt load, Fassung %1$d.</string>
+    <string name="explain_load_average">A(heute) = A(gestern) + (Last − A(gestern)) × (1 − e^(−1/N)), Startwert 0 am Tag vor dem ersten Eintrag. Jeder Tag geht mit seiner bekannten Last ein. Tage mit fehlenden Daten senken die Abdeckung. Ein bestätigter Ruhetag ohne Einheiten gilt als bekannte Null. Methodenblatt load, Fassung %1$d.</string>
     <string name="load_difference">Kurz minus lang</string>
     <string name="explain_load_difference">Eine beschreibende Größe. Kein Bereitschaftswert und keine Vorhersage.</string>
     <string name="load_days">Tage</string>
@@ -149,6 +149,7 @@
     <string name="recovery_origin">berechnet · %1$s am Ende, %2$s 60 s später</string>
     <string name="explain_recovery">Herzfrequenz am Belastungsende (Mittel der letzten 5 s) minus Herzfrequenz 60 s später (Mittel aus 55–60 s), je mindestens zwei Werte. Hängt stark von Belastung, Haltung und Erholung ab; nur Gleiches vergleichen. Methodenblatt recovery-hr.</string>
     <string name="recovery_no_end">keine Werte am Belastungsende</string>
+    <string name="recovery_ended_early">Die Erholungsmessung endete vor Ablauf der 60 s</string>
     <string name="recovery_no_after">keine Werte 60 s später: kein Messpaar</string>
     <string name="recovery_offer">Erholungspuls messen (60 s)</string>
     <string name="recovery_offer_hint">Der Tipp beendet die Belastung und pausiert die Einheit; die Herzfrequenz wird 60 s weiter aufgezeichnet.</string>
@@ -207,8 +208,8 @@
     <string name="talk_not_comfortable">nicht bequem</string>
     <string name="test_remove_last">Letzte entfernen</string>
     <string name="test_rockport">Rockport-Gehtest</string>
-    <string name="test_rockport_protocol">Eine vermessene Meile (1609 m) so schnell wie möglich gehen, ohne zu laufen. Zeit und Herzfrequenz im Moment des Ziels notieren.</string>
-    <string name="test_rockport_reference">Gleichungen von Kline et al. 1987, 343 Erwachsene, 30–69 Jahre: Schätzung nur in dieser Altersspanne. Fehler etwa 0,36 L/min (absolut) und etwa 5 ml/kg/min (relativ, Sekundärquelle). Trainierte werden eher unterschätzt. Ergebnis ist immer die Gehzeit.</string>
+    <string name="test_rockport_protocol">Eine vermessene Meile (1609,344 m) so schnell wie möglich gehen, ohne zu laufen. Zeit und Herzfrequenz am Ende der letzten Viertelmeile erfassen.</string>
+    <string name="test_rockport_reference">Kline et al. 1987, 343 Erwachsene von 30 bis 69 Jahren. Absolute Gleichung: Standardfehler 0,325 L/min bei der Entwicklung und 0,355 L/min bei der Kreuzvalidierung. Bei sehr fitten Personen kann die Schätzung zu niedrig ausfallen.</string>
     <string name="test_walk_time_input">Gehzeit (m:ss)</string>
     <string name="test_end_hr">Herzfrequenz im Ziel (Schläge/min)</string>
     <string name="test_age">Alter (Jahre)</string>
@@ -217,6 +218,7 @@
     <string name="test_sex_male">1 (Männer)</string>
     <string name="test_sex_female">0 (Frauen)</string>
     <string name="test_walk_time">Gehzeit %1$s</string>
+    <string name="test_rockport_inputs_missing">Für eine VO2max-Schätzung fehlen Eingaben</string>
     <string name="test_rockport_result">Schätzung %1$s ml/kg/min (relativ), %2$s L/min (absolut)</string>
     <string name="test_cooper">Cooper-Test</string>
     <string name="test_cooper_protocol">In 12 min so weit wie möglich laufen, am besten auf der Bahn.</string>
@@ -241,7 +243,7 @@
     <string name="test_problem_short">Die Einheit ist zu kurz für den Test.</string>
     <string name="test_problem_paused">Die 30 min enthalten eine Pause.</string>
     <string name="test_problem_coverage">Herzfrequenz in weniger als 90 Prozent der letzten 20 min.</string>
-    <string name="test_problem_talk">Keine bequeme Stufe vor der ersten anderen: kein Ergebnis.</string>
+    <string name="test_problem_talk">Für die Schwellenabschätzung muss auf eine bequeme Stufe eine unsichere oder unbequeme Stufe folgen.</string>
     <string name="test_problem_age">keine Schätzung: Alter außerhalb 30–69</string>
     <string name="test_problem_trials">Mindestens drei Versuche sind nötig.</string>
     <string name="test_problem_trial_range">Ein Versuch liegt außerhalb 2–20 min.</string>

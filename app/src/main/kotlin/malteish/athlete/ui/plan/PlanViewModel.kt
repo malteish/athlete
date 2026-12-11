@@ -270,9 +270,7 @@ class PlanViewModel @Inject constructor(
 
     fun saveGoal(goal: Goal, isNew: Boolean, onDone: (String) -> Unit) {
         viewModelScope.launch {
-            val key = if (isNew) store.newGoalKey(goal.title) else goal.key
-            store.saveGoal(goal.copy(key = key), if (isNew) null else store.goalCreated(key))
-            onDone(key)
+            onDone(store.saveGoal(goal, isNew))
         }
     }
 

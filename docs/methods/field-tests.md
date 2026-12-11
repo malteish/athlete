@@ -28,7 +28,8 @@ A result stores kind, method version, date, its inputs as entered, an optional s
 - **Protocol** (running, research report 01, 1.2): 15–20 min easy with strides; 3 min hard; 2–3 min easy; 2–3 min
   progressively faster uphill or on a track, the last 30–60 s as hard as possible. Only when healthy and rested.
 - **Input:** a recorded session (heart rate, active time) and its sport.
-- **Rule:** for every valid value, the mean of the valid values in the 5 s up to it, if there are at least 3; the
+- **Rule:** for every valid value, the mean of the valid values in the preceding 5 s (both endpoints inclusive)
+  of the same active interval, if there are at least 3; the
   highest of these means, rounded to whole bpm. A single spike does not become the peak.
 - **Name:** "beobachtete Spitze", never "HFmax": a field test may not reach the maximum.
 - **Reference group, error:** none; it is a measurement of this session. The strap's own error applies.
@@ -58,7 +59,8 @@ coverage 1170 / 1200 = 97.5 %; mean (600 · 160 + 570 · 170) / 1170 = 164.87 �
   *„Ich laufe heute in ruhigem Tempo und kann diesen Satz ohne Mühe laut vorlesen. Mein Atem ist gleichmäßig, und
   ich muss keine Pause machen.“* Answer per step: **bequem / unsicher / nicht bequem**, and enter the heart rate at
   the end of the step.
-- **Rule:** the heart rate of the last comfortable step before the first step that is not comfortable.
+- **Rule:** the heart rate of the last comfortable step before the first unsure or uncomfortable step.
+  At least one step on each side of that transition is needed.
 - **Reference group, error:** last comfortable stage correlates with the first ventilatory threshold (Reed & Pipe
   2014; Rodríguez-Marroyo et al. 2013 in trained cyclists); no error in bpm for individuals is published. A
   cross-check, not a measurement of the threshold.
@@ -69,19 +71,20 @@ unsure at 148 bpm. Unsure already in the first step: no result.
 
 ## Rockport walking test
 
-- **Protocol** (Kline et al. 1987): walk one measured mile (1609 m) as fast as possible, without running; heart rate
-  at the moment of finishing (original: counted right after the mile).
+- **Protocol** (Kline et al. 1987): walk one measured mile (1609.344 m) as fast as possible, without running.
+  Enter heart rate at the end of the last quarter mile. The study monitored heart rate continuously and
+  recorded it at each quarter-mile mark. [Kline et al. 1987](https://pubmed.ncbi.nlm.nih.gov/3600239/).
 - **Inputs:** walking time (min:s), end heart rate (bpm), age (years), body weight (kg), coefficient for sex
   (1 for men, 0 for women, as in the equation).
 - **Equations** (weight W in lb = kg · 2.2046, time T in min):
   relative VO2max = 132.853 − 0.0769 W − 0.3877 age + 6.315 sex − 3.2649 T − 0.1565 HR (ml/kg/min);
   absolute VO2max = 6.9652 + 0.0091 W − 0.0257 age + 0.5955 sex − 0.2240 T − 0.0115 HR (L/min).
   The two are separate series.
-- **Reference group:** 343 adults aged 30–69 years. The estimate is given **only for ages 30–69**; otherwise only
-  the walking time.
-- **Error:** r = 0.92, SEE 0.355 L/min in cross-validation for the absolute equation (research report 07); for the
-  relative equation about 5 ml/kg/min (secondary sources, not checked against the full text). Fit people may walk
-  too slowly for their capacity, which underestimates.
+- **Reference group:** 343 adults aged 30–69 years. The estimate requires that age range and all equation inputs.
+  The walking time is available on its own.
+- **Error:** for the absolute equation, development r = 0.93, SEE 0.325 L/min, cross-validation r = 0.92,
+  SEE 0.355 L/min. The relative equation has a reported development SEE of about 5 ml/kg/min. Fit people may
+  walk too slowly for their capacity, which underestimates it.
 
 Worked example: 15:30 min, 130 bpm, 40 years, 80 kg (176.37 lb), sex coefficient 1 → **39.1 ml/kg/min** and
 **3.17 L/min**, walking time 15:30. Same at 25 years: only the walking time.
@@ -91,6 +94,8 @@ Worked example: 15:30 min, 130 bpm, 40 years, 80 kg (176.37 lb), sex coefficient
 - **Cooper:** run as far as possible in 12 min on a track; result: distance in m. **2.4 km:** run 2.4 km as fast as
   possible; result: time. Two separate series, because they measure different things (spec 3.9).
 - No VO2max estimate is given in this version; the performance is the result.
+- Worked example: 2800 m covered in 12 min gives a Cooper result of **2800 m**. A 2.4 km run entered as 10:30
+  stores **630 s**, displayed as **10:30**.
 
 ## Critical speed
 

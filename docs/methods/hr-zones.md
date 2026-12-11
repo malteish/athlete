@@ -30,7 +30,7 @@ source and protocol in words, and whether boundaries are lower or upper limits.
 | Resting heart rate | bpm, whole | 30–100 | heart-rate reserve |
 | Maximum heart rate | bpm, whole | 120–230 | heart-rate reserve, % of maximum |
 | Source of the maximum | entered (lab, own value, observed peak) or Tanaka estimate | – | – |
-| Age (only for the Tanaka estimate) | years | 18–81 (the ages of the regression) | Tanaka |
+| Age (only for the Tanaka estimate) | years | 18–81 (laboratory cross-validation cohort) | Tanaka |
 | Scheme or own percentages | % of the anchor, ascending, > 0 and ≤ 100 | – | reserve and % maximum |
 | Boundaries are | lower limits (default) or upper limits | – | all |
 | Source, protocol | text | – | shown with the zones |
@@ -68,9 +68,11 @@ proposal, not a published scheme, and is not offered. Friel's % LTHR zones are n
 percentages were not verified against the source.
 
 **Tanaka estimate.** HRmax = 208 − 0.7 · age (Tanaka, Monahan & Seals 2001, *J Am Coll Cardiol* 37:153;
-meta-analysis of 351 studies, 18 712 people, cross-validated in 514). Rounded to whole bpm. It is a group
-regression with a standard error of about 10 bpm (secondary sources), so one person's maximum can lie 20 bpm away
-and zones built on it can be off by a whole zone. It is always shown as "geschätzt" with its date.
+meta-analysis of 351 studies, 18 712 people, cross-validated in 514 apparently healthy adults aged 18–81).
+The app rounds to whole bpm and marks the dated value as an estimate. The original paper reported standard
+deviations of 7–11 bpm by age group in the laboratory cohort. An independent validation in 762 HERITAGE Family
+Study participants reported a standard error of estimate of 11.4 bpm.
+[Tanaka et al. 2001](https://pubmed.ncbi.nlm.nih.gov/11153730/), [Sarzynski et al. 2013](https://pubmed.ncbi.nlm.nih.gov/23913510/).
 
 ## Which set a session uses
 

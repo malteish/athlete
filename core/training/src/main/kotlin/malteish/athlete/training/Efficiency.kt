@@ -67,31 +67,32 @@ sealed interface EfficiencyResult {
 object Efficiency {
     /**
      * The section is the longest active interval without its first [EfficiencyParams.WARM_UP_MS]. [fixes] are the
-     * accepted fixes of the track (all segments, in time order). Distance in a time range is the sum of the
-     * straight lines between consecutive fixes inside it; a pair further apart than 15 s breaks the section.
+     * accepted track segments. The section must be covered by one segment. Track breaks are never bridged.
      */
-    fun analyse(points: List<HrPoint>, active: List<Interval>, fixes: List<Fix>?): EfficiencyResult {
-        if (fixes.isNullOrEmpty()) return EfficiencyResult.NotAvailable(EfficiencyProblem.NO_TRACK)
+    fun analyse(points: List<HrPoint>, active: List<Interval>, segments: List<List<Fix>>): EfficiencyResult {
+        if (segments.all { it.isEmpty() }) return EfficiencyResult.NotAvailable(EfficiencyProblem.NO_TRACK)
         val interval = active.maxByOrNull { it.lengthMs } ?: return EfficiencyResult.NotAvailable(EfficiencyProblem.TOO_SHORT)
         val start = interval.startMs + EfficiencyParams.WARM_UP_MS
         val end = interval.endMs
         if (end - start < EfficiencyParams.MIN_SECTION_MS) return EfficiencyResult.NotAvailable(EfficiencyProblem.TOO_SHORT)
-        val inside = fixes.filter { it.utcMs in start..end }.sortedBy { it.utcMs }
-        if (inside.size < 2) return EfficiencyResult.NotAvailable(EfficiencyProblem.GPS_GAP)
-        // The fixes must cover the section from edge to edge without a gap.
-        val edges = listOf(inside.first().utcMs - start, end - inside.last().utcMs)
-        if (edges.any { it > EfficiencyParams.MAX_FIX_GAP_MS } || inside.zipWithNext().any { (a, b) -> b.utcMs - a.utcMs > EfficiencyParams.MAX_FIX_GAP_MS }) {
+        val gap = EfficiencyParams.MAX_FIX_GAP_MS
+        val fixes = segments.asSequence()
+            .map { segment -> segment.filter { it.utcMs in maxOf(interval.startMs, start - gap)..end }.sortedBy { it.utcMs } }
+            .firstOrNull { it.size >= 2 && it.first().utcMs - start <= gap && end - it.last().utcMs <= gap }
+            ?: return EfficiencyResult.NotAvailable(EfficiencyProblem.GPS_GAP)
+        if (fixes.zipWithNext().any { (a, b) -> b.utcMs - a.utcMs > gap }) {
             return EfficiencyResult.NotAvailable(EfficiencyProblem.GPS_GAP)
         }
-        val total = distance(inside, start, end)
+        val total = distance(fixes, start, end)
         if (total / ((end - start) / 1000.0) < EfficiencyParams.MIN_SPEED_MPS) return EfficiencyResult.NotAvailable(EfficiencyProblem.NOT_MOVING)
         val blocks = generateSequence(start) { it + EfficiencyParams.BLOCK_MS }.takeWhile { it + EfficiencyParams.BLOCK_MS <= end }
-            .map { distance(inside, it, it + EfficiencyParams.BLOCK_MS) / (EfficiencyParams.BLOCK_MS / 1000.0) }.toList()
+            .map { distance(fixes, it, it + EfficiencyParams.BLOCK_MS) / (EfficiencyParams.BLOCK_MS / 1000.0) }.toList()
         val cv = cv(blocks)
         if (cv > EfficiencyParams.MAX_SPEED_CV) return EfficiencyResult.NotAvailable(EfficiencyProblem.NOT_STEADY)
         val mid = start + (end - start) / 2
-        val first = half(points, inside, start, mid) ?: return EfficiencyResult.NotAvailable(EfficiencyProblem.TOO_LITTLE_HR)
-        val second = half(points, inside, mid, end) ?: return EfficiencyResult.NotAvailable(EfficiencyProblem.TOO_LITTLE_HR)
+        val activePoints = points.filter { it.utcMs in interval.startMs..interval.endMs }
+        val first = half(activePoints, fixes, start, mid) ?: return EfficiencyResult.NotAvailable(EfficiencyProblem.TOO_LITTLE_HR)
+        val second = half(activePoints, fixes, mid, end) ?: return EfficiencyResult.NotAvailable(EfficiencyProblem.TOO_LITTLE_HR)
         return EfficiencyResult.Ok(first, second, cv)
     }
 

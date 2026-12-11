@@ -1,6 +1,8 @@
 package malteish.athlete.training
 
 import malteish.athlete.recording.HrPoint
+import malteish.athlete.recording.EventType
+import malteish.athlete.recording.TimedEvent
 
 /*
  * Recovery heart rate (spec 3.9 "Erholungspuls", method sheet docs/methods/recovery-hr.md): heart rate at the defined
@@ -40,7 +42,7 @@ data class RecoveryMark(val endUtcMs: Long, val posture: RecoveryPosture, val mo
     }
 }
 
-enum class RecoveryProblem { NO_VALUES_AT_END, NO_VALUES_AFTER_60_S }
+enum class RecoveryProblem { ENDED_EARLY, NO_VALUES_AT_END, NO_VALUES_AFTER_60_S }
 
 sealed interface RecoveryResult {
     data class Ok(val atEndBpm: Double, val after60Bpm: Double, val endCount: Int, val afterCount: Int) : RecoveryResult {
@@ -55,11 +57,23 @@ object RecoveryHr {
      * HR at the end = mean of the valid values received in [end − 5 s, end]; HR 60 s later = mean of the valid values
      * in [end + 55 s, end + 60 s]. Each needs at least two values.
      */
-    fun compute(points: List<HrPoint>, endUtcMs: Long): RecoveryResult {
+    fun compute(
+        points: List<HrPoint>,
+        endUtcMs: Long,
+        events: List<TimedEvent>,
+        observedUntilUtcMs: Long,
+    ): RecoveryResult {
+        val later = endUtcMs + RecoveryParams.AFTER_MS
+        val endedEarly = observedUntilUtcMs < later || events.any {
+            it.utcMs in endUtcMs..<later && when (it.type) {
+                EventType.RESUME, EventType.STOP, EventType.INTERRUPTED, EventType.CONTINUE -> true
+                else -> false
+            }
+        }
+        if (endedEarly) return RecoveryResult.NotAvailable(RecoveryProblem.ENDED_EARLY)
         fun window(from: Long, to: Long) = points.filter { it.valid && it.utcMs in from..to }.map { it.bpm }
         val atEnd = window(endUtcMs - RecoveryParams.WINDOW_MS, endUtcMs)
         if (atEnd.size < RecoveryParams.MIN_VALUES) return RecoveryResult.NotAvailable(RecoveryProblem.NO_VALUES_AT_END)
-        val later = endUtcMs + RecoveryParams.AFTER_MS
         val after = window(later - RecoveryParams.WINDOW_MS, later)
         if (after.size < RecoveryParams.MIN_VALUES) return RecoveryResult.NotAvailable(RecoveryProblem.NO_VALUES_AFTER_60_S)
         return RecoveryResult.Ok(atEnd.average(), after.average(), atEnd.size, after.size)

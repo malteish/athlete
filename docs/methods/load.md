@@ -37,10 +37,13 @@ Off by default; switched on in the load settings with a choice of coefficients.
 |---|---|---|
 | Heart rate | bpm, about 1 per second | valid values in active time |
 | Resting and maximum heart rate | bpm | from the zone set the session uses (see the zones sheet); both plausible (rest 30–100, maximum 120–230, maximum ≥ rest + 40) and the maximum *entered*, not estimated |
-| Coefficients | – | 0.64 / 1.92 or 0.86 / 1.67 (Morton, Fitz-Clarke & Banister 1990, men / women), chosen by the user |
+| Coefficients | – | 0.64 / 1.92 (men) or 0.86 / 1.67 (women), chosen by the user |
 
 TRIMP = Σ Δt · HRr · a · e^(b · HRr), Δt in minutes, HRr = (HR − rest) / (max − rest), limited to 0…1.
 
+- This is cumulative TRIMP with Banister's weights. The original session calculation applies the weight to the
+  session-mean HR reserve fraction. The cumulative method applies it per interval. Athlete uses valid HR sample
+  pairs as the intervals. [García-Ramos et al. 2015](https://pubmed.ncbi.nlm.nih.gov/24942164/).
 - Summed over pairs of valid values, with the rule of the zones sheet: a value holds until the next valid value if
   that follows within 5 s in the same active interval. Gaps are not filled.
 - **Coverage:** TRIMP is given only when valid heart rate covers **at least 90 %** of active time (product

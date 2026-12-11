@@ -20,6 +20,12 @@ class FieldTestsTest {
         assertNull(FieldTests.peak(points.take(2), listOf(Interval(0, 20_000))))
     }
 
+    @Test
+    fun peakNeedsThreeValuesInTheSameActiveInterval() {
+        val points = listOf(HrPoint(0, 180), HrPoint(1000, 185), HrPoint(3000, 190))
+        assertNull(FieldTests.peak(points, listOf(Interval(0, 1500), Interval(2500, 5000))))
+    }
+
     /** Worked example "30-min time trial" with a 30 s gap. */
     @Test
     fun workedExample_timeTrial() {
@@ -54,6 +60,9 @@ class FieldTestsTest {
         assertEquals(148, r.firstUnsureBpm)
         assertEquals(3, r.stage)
         assertNull(FieldTests.talk(listOf(TalkStage(120, TalkAnswer.UNSURE))))
+        assertNull(FieldTests.talk(listOf(TalkStage(120, TalkAnswer.COMFORTABLE))))
+        val direct = FieldTests.talk(listOf(TalkStage(120, TalkAnswer.COMFORTABLE), TalkStage(130, TalkAnswer.NOT_COMFORTABLE)))!!
+        assertNull(direct.firstUnsureBpm)
     }
 
     @Test

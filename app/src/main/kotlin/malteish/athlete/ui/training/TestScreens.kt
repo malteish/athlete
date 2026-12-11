@@ -35,6 +35,7 @@ import malteish.athlete.plan.KIND_ENDURANCE
 import malteish.athlete.recording.SessionDetails
 import malteish.athlete.recording.Sport
 import malteish.athlete.recording.paceSecondsPerKm
+import malteish.athlete.training.CriticalSpeedResult
 import malteish.athlete.training.FieldTestParams
 import malteish.athlete.training.FieldTests
 import malteish.athlete.training.RockportInput
@@ -119,7 +120,7 @@ fun parseMinSec(text: String): Double? {
         val min = m.trim().toIntOrNull() ?: return null
         val sec = decimal(s) ?: return null
         if (min < 0 || sec < 0 || sec >= 60) return null
-        return min * 60 + sec
+        return (min * 60.0 + sec).takeIf { it > 0 }
     }
     return decimal(t)?.takeIf { it > 0 }
 }
@@ -149,25 +150,42 @@ fun testSummary(t: StoredTest, locale: Locale): String {
     val i = t.inputs
     return when (t.kind) {
         TestKind.HR_PEAK -> stringResource(R.string.test_peak_result, i["peak_bpm"] ?: "–")
-        TestKind.TIME_TRIAL_30 -> stringResource(R.string.test_tt30_result, i["mean_hr"] ?: "–", i["coverage"] ?: "–")
+        TestKind.TIME_TRIAL_30 -> stringResource(R.string.test_tt30_result, i["mean_hr"]?.toDoubleOrNull()?.let { f(locale, it, 1) } ?: "–", i["coverage"] ?: "–")
         TestKind.TALK -> FieldTests.talk(decodeStages(i["stages"]))?.let { stringResource(R.string.test_talk_result, it.lastComfortableBpm, it.stage) }
             ?: problemText(TestProblem.NO_COMFORTABLE_STAGE)
-        TestKind.ROCKPORT -> {
-            val input = rockportInput(i)
-            if (input == null) "–" else {
-                val r = FieldTests.rockport(input)
-                val time = stringResource(R.string.test_walk_time, minSec(r.timeS))
-                if (r.relativeMlKgMin == null) time + " · " + problemText(r.problem ?: TestProblem.AGE_OUTSIDE_REFERENCE)
-                else time + " · " + stringResource(R.string.test_rockport_result, f(locale, r.relativeMlKgMin!!, 1), f(locale, r.absoluteLMin!!, 2))
-            }
-        }
+        TestKind.ROCKPORT -> rockportSummary(i, locale)
         TestKind.COOPER -> stringResource(R.string.test_cooper_result, i["distance_m"] ?: "–")
         TestKind.RUN_2400 -> stringResource(R.string.test_2400_result, i["time_s"]?.toDoubleOrNull()?.let(::minSec) ?: "–")
         TestKind.CRITICAL_SPEED -> {
-            val (r, p) = FieldTests.criticalSpeed(decodeTrials(i["trials"]))
-            if (r == null) problemText(p!!) else stringResource(R.string.test_cs_result, f(locale, r.csMps, 2), Format.pace(paceSecondsPerKm(r.csMps)), f(locale, r.dPrimeM, 0))
+            val trials = decodeTrials(i["trials"])
+            val (r, problem) = FieldTests.criticalSpeed(trials)
+            if (r == null) problemText(problem!!) else criticalSpeedSummary(trials, r, locale)
         }
     }
+}
+
+@Composable
+private fun rockportSummary(inputs: Map<String, String>, locale: Locale): String {
+    val seconds = inputs["time_s"]?.toDoubleOrNull() ?: return "–"
+    val time = stringResource(R.string.test_walk_time, minSec(seconds))
+    val age = inputs["age"]?.toIntOrNull()
+    if (age != null && age !in FieldTestParams.ROCKPORT_AGE_RANGE) {
+        return time + " · " + problemText(TestProblem.AGE_OUTSIDE_REFERENCE)
+    }
+    val input = rockportInput(inputs) ?: return time + " · " + stringResource(R.string.test_rockport_inputs_missing)
+    val result = FieldTests.rockport(input)
+    return time + " · " + stringResource(R.string.test_rockport_result, f(locale, result.relativeMlKgMin!!, 1), f(locale, result.absoluteLMin!!, 2))
+}
+
+@Composable
+private fun criticalSpeedSummary(trials: List<Trial>, r: CriticalSpeedResult, locale: Locale): String {
+    val resources = LocalContext.current.resources
+    val result = stringResource(R.string.test_cs_result, f(locale, r.csMps, 2), Format.pace(paceSecondsPerKm(r.csMps)), f(locale, r.dPrimeM, 0))
+    val fit = stringResource(R.string.test_cs_fit, f(locale, r.rSquared, 4), r.csStandardErrorMps?.let { f(locale, it, 3) } ?: "–")
+    val residuals = trials.zip(r.residualsM).map { (t, d) ->
+        resources.getString(R.string.test_cs_residual, f(locale, t.distanceM, 0), minSec(t.timeS), f(locale, d, 1))
+    }
+    return (listOf(result, fit) + residuals).joinToString("\n")
 }
 
 private fun rockportInput(i: Map<String, String>): RockportInput? = runCatching {
@@ -265,7 +283,7 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
     var inputs: Map<String, String>? = null
     var result: String? = null
     when (kind) {
-        TestKind.HR_PEAK -> details?.let { d ->
+        TestKind.HR_PEAK -> details?.takeIf { it.session.id == sessionId }?.let { d ->
             val p = FieldTests.peak(d.hr, d.active)
             if (p == null) result = stringResource(R.string.test_problem_no_hr)
             else {
@@ -273,7 +291,7 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
                 result = stringResource(R.string.test_peak_result, p.bpm.toString()) + " · " + Format.duration(p.atUtcMs - d.session.startUtcMs)
             }
         }
-        TestKind.TIME_TRIAL_30 -> details?.let { d ->
+        TestKind.TIME_TRIAL_30 -> details?.takeIf { it.session.id == sessionId }?.let { d ->
             val off = offset.trim().toIntOrNull()?.takeIf { it >= 0 }
             if (off == null) result = stringResource(R.string.test_offset_invalid)
             else {
@@ -281,7 +299,7 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
                 if (r == null) result = problemText(p!!)
                 else {
                     val cov = f(Locale.ROOT, r.coverage * 100, 0)
-                    inputs = mapOf("sport" to d.sport.name, "offset_min" to off.toString(), "mean_hr" to f(Locale.ROOT, r.meanHr, 1), "coverage" to cov)
+                    inputs = mapOf("sport" to d.sport.name, "offset_min" to off.toString(), "mean_hr" to r.meanHr.toString(), "coverage" to cov)
                     result = stringResource(R.string.test_tt30_result, f(locale, r.meanHr, 1), cov)
                 }
             }
@@ -299,11 +317,16 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
             val a = age.trim().toIntOrNull()?.takeIf { it in 1..120 }
             val w = decimal(weight)?.takeIf { it in 20.0..300.0 }
             val sx = sex
-            if (t != null && hr != null && a != null && w != null && sx != null) {
-                inputs = mapOf("time_s" to t.toString(), "end_hr" to hr.toString(), "age" to a.toString(), "weight_kg" to w.toString(), "sex" to sx.name)
-                val r = FieldTests.rockport(RockportInput(t, hr, a, w, sx))
-                result = stringResource(R.string.test_walk_time, minSec(t)) + " · " +
-                    (r.relativeMlKgMin?.let { stringResource(R.string.test_rockport_result, f(locale, it, 1), f(locale, r.absoluteLMin!!, 2)) } ?: problemText(r.problem!!))
+            if (t != null) {
+                val walk = buildMap {
+                    put("time_s", t.toString())
+                    hr?.let { put("end_hr", it.toString()) }
+                    a?.let { put("age", it.toString()) }
+                    w?.let { put("weight_kg", it.toString()) }
+                    sx?.let { put("sex", it.name) }
+                }
+                inputs = walk
+                result = rockportSummary(walk, locale)
             }
         }
         TestKind.COOPER -> decimal(distance)?.takeIf { it > 0 && it < 10_000 }?.let { m ->
@@ -316,14 +339,13 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
         }
         TestKind.CRITICAL_SPEED -> {
             val list = decodeTrials(trials)
-            val (r, p) = FieldTests.criticalSpeed(list)
-            val res = LocalContext.current.resources
+            val (r, problem) = FieldTests.criticalSpeed(list)
             if (r != null) {
                 inputs = mapOf("trials" to trials)
-                result = stringResource(R.string.test_cs_result, f(locale, r.csMps, 2), Format.pace(paceSecondsPerKm(r.csMps)), f(locale, r.dPrimeM, 0)) + "\n" +
-                    stringResource(R.string.test_cs_fit, f(locale, r.rSquared, 4), r.csStandardErrorMps?.let { f(locale, it, 3) } ?: "–") + "\n" +
-                    list.zip(r.residualsM).joinToString("\n") { (t, d) -> res.getString(R.string.test_cs_residual, f(locale, t.distanceM, 0), minSec(t.timeS), f(locale, d, 1)) }
-            } else if (list.isNotEmpty()) result = problemText(p!!)
+                result = criticalSpeedSummary(list, r, locale)
+            } else if (list.isNotEmpty()) {
+                result = problemText(problem!!)
+            }
         }
     }
 

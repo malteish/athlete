@@ -34,7 +34,7 @@
     <string name="zone_max_tanaka">Estimate (Tanaka)</string>
     <string name="zone_max">Maximum heart rate (bpm)</string>
     <string name="zone_age">Age (years)</string>
-    <string name="zone_tanaka_value">Estimate 208 − 0.7 × age = %1$d bpm. A group regression; one person can be about ±%2$d bpm or more away.</string>
+    <string name="zone_tanaka_value">Estimate 208 − 0.7 × age = %1$d bpm. In the laboratory study, standard deviations within age groups ranged from %2$d to %3$d bpm.</string>
     <string name="zone_tanaka_range">The estimate is given only for ages %1$d–%2$d (the ages of the study).</string>
     <string name="zone_bounds">A value on a boundary belongs to</string>
     <string name="zone_bounds_lower_short">upper zone (from)</string>
@@ -55,7 +55,7 @@
     <string name="zone_value_t2">Threshold 2: %1$d</string>
     <string name="zone_value_rest">Rest: %1$d</string>
     <string name="zone_value_max">Maximum: %1$d</string>
-    <string name="zone_value_max_tanaka">Maximum: %1$d (estimated, Tanaka, age %2$d, ±%3$d)</string>
+    <string name="zone_value_max_tanaka">Maximum: %1$d (estimated, Tanaka, age %2$d)</string>
     <string name="zone_none">No zones: %1$s</string>
     <string name="zone_only_one_threshold">Only one threshold is known.</string>
     <string name="zone_estimated">Based on an estimated maximum.</string>
@@ -89,9 +89,9 @@
     <string name="load_no_rating">no rating</string>
     <string name="load_rated_at">calculated · rated %1$s</string>
     <string name="explain_subjective_load">Rating of perceived exertion (0–10) times active minutes, in arbitrary units (Foster et al. 2001). Active time includes rests between steps and excludes paused sections. Method sheet load, version %1$d.</string>
-    <string name="load_trimp">TRIMP (Banister)</string>
+    <string name="load_trimp">Cumulative TRIMP (Banister weights)</string>
     <string name="trimp_origin">calculated · rest %1$d, maximum %2$d, heart rate %3$s %% of active time, coefficients %4$s / %5$s</string>
-    <string name="explain_trimp">Σ minutes × HRr × a × e^(b × HRr), HRr = (HR − rest) / (max − rest), limited to 0…1; gaps are not filled. Given only with heart rate for at least %1$d %% of active time and plausible entered rest and maximum from the zone set (Morton, Fitz-Clarke &amp; Banister 1990). Method sheet load, version %2$d.</string>
+    <string name="explain_trimp">Σ minutes × HRr × a × e^(b × HRr), HRr = (HR − rest) / (max − rest), limited to 0…1; gaps are not filled. Given only with heart rate for at least %1$d %% of active time and plausible entered rest and maximum from the zone set (García-Ramos et al. 2015). Method sheet load, version %2$d.</string>
     <string name="trimp_problem_values">no plausible resting and maximum value in the zone set</string>
     <string name="trimp_problem_estimated">the maximum is estimated</string>
     <string name="trimp_problem_coverage">too little heart rate: %1$s %% of active time, at least %2$d %% needed</string>
@@ -104,7 +104,7 @@
     <string name="load_short">Short average (%1$d days)</string>
     <string name="load_long">Long average (%1$d days)</string>
     <string name="load_coverage">load known on %1$s %% of the last %2$d days</string>
-    <string name="explain_load_average">A(today) = A(yesterday) + (load − A(yesterday)) × (1 − e^(−1/N)), start value 0 on the day before the first entry. Days without entry and days with an unrated session enter as 0 and lower the coverage; confirmed rest days enter as 0 and count as known. Method sheet load, version %1$d.</string>
+    <string name="explain_load_average">A(today) = A(yesterday) + (load − A(yesterday)) × (1 − e^(−1/N)), start value 0 on the day before the first entry. Each day contributes its known load. Days with missing data lower coverage. A confirmed rest day with no sessions counts as a known zero. Method sheet load, version %1$d.</string>
     <string name="load_difference">Short minus long</string>
     <string name="explain_load_difference">A descriptive figure. It is not a readiness score and not a prediction.</string>
     <string name="load_days">Days</string>
@@ -149,6 +149,7 @@
     <string name="recovery_origin">calculated · %1$s at the end, %2$s 60 s later</string>
     <string name="explain_recovery">Heart rate at the end of load (mean of the last 5 s) minus heart rate 60 s later (mean of 55–60 s), at least two values each. Depends strongly on effort, posture and recovery; compare like with like. Method sheet recovery-hr.</string>
     <string name="recovery_no_end">no values at the end of load</string>
+    <string name="recovery_ended_early">The recovery measurement ended before 60 s</string>
     <string name="recovery_no_after">no values 60 s later: no pair</string>
     <string name="recovery_offer">Measure recovery heart rate (60 s)</string>
     <string name="recovery_offer_hint">The tap ends the load and pauses the session; heart rate keeps being recorded for 60 s.</string>
@@ -207,8 +208,8 @@
     <string name="talk_not_comfortable">not comfortable</string>
     <string name="test_remove_last">Remove last</string>
     <string name="test_rockport">Rockport walking test</string>
-    <string name="test_rockport_protocol">Walk one measured mile (1609 m) as fast as you can without running. Note the time and the heart rate at the moment you finish.</string>
-    <string name="test_rockport_reference">Equations of Kline et al. 1987, 343 adults aged 30–69: estimate only in that age range. Error about 0.36 L/min (absolute) and about 5 ml/kg/min (relative, secondary source). Fit people may be underestimated. The walking time is always the result.</string>
+    <string name="test_rockport_protocol">Walk one measured mile (1609.344 m) as fast as you can without running. Record the time and the heart rate at the end of the last quarter mile.</string>
+    <string name="test_rockport_reference">Kline et al. 1987, 343 adults aged 30–69. Absolute equation: standard error 0.325 L/min in development and 0.355 L/min in cross-validation. Fit people may be underestimated.</string>
     <string name="test_walk_time_input">Walking time (m:ss)</string>
     <string name="test_end_hr">Heart rate at the finish (bpm)</string>
     <string name="test_age">Age (years)</string>
@@ -217,6 +218,7 @@
     <string name="test_sex_male">1 (men)</string>
     <string name="test_sex_female">0 (women)</string>
     <string name="test_walk_time">Walking time %1$s</string>
+    <string name="test_rockport_inputs_missing">Complete the equation inputs for a VO2max estimate</string>
     <string name="test_rockport_result">estimate %1$s ml/kg/min (relative), %2$s L/min (absolute)</string>
     <string name="test_cooper">Cooper test</string>
     <string name="test_cooper_protocol">Run as far as you can in 12 min, ideally on a track.</string>
@@ -241,7 +243,7 @@
     <string name="test_problem_short">The session is too short for the test.</string>
     <string name="test_problem_paused">The 30 min contain a pause.</string>
     <string name="test_problem_coverage">Heart rate in less than 90 % of the last 20 min.</string>
-    <string name="test_problem_talk">No comfortable step before the first other step: no result.</string>
+    <string name="test_problem_talk">A comfortable step followed by an unsure or uncomfortable step is needed for a threshold estimate.</string>
     <string name="test_problem_age">no estimate: age outside 30–69</string>
     <string name="test_problem_trials">At least three trials are needed.</string>
     <string name="test_problem_trial_range">A trial is outside 2–20 min.</string>

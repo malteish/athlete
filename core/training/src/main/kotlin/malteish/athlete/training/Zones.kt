@@ -30,11 +30,11 @@ object ZoneParams {
     /** The maximum must exceed the resting value by at least this many bpm for the heart-rate reserve. */
     const val MIN_RESERVE_BPM = 40
 
-    /** Ages covered by the Tanaka regression (Tanaka et al. 2001, 18–81 years). */
+    /** Ages of the laboratory cross-validation cohort (Tanaka et al. 2001). */
     val TANAKA_AGE_RANGE = 18..81
 
-    /** Standard error of the Tanaka estimate as reported in secondary sources, bpm (research report 01, 1.1). */
-    const val TANAKA_SEE_BPM = 10
+    /** Range of standard deviations reported by age group in the original laboratory cohort, bpm. */
+    val TANAKA_SD_BPM = 7..11
 
     /** Valid values further apart than this leave a gap (same rule as the heart-rate statistics). */
     const val MAX_SPACING_MS = 5_000L
@@ -183,8 +183,8 @@ object HrZones {
 
     private fun percentBounds(set: ZoneSet, toBpm: (Double) -> Double): ZoneResult {
         val percents = set.scheme?.cutsPercent ?: set.percents
-        if (percents.isEmpty()) return ZoneResult.NotAvailable(ZoneProblem.NO_PERCENTS)
-        if (percents.zipWithNext().any { (a, b) -> a >= b } || percents.any { it <= 0 || it > 100 }) {
+        if (percents.isEmpty() || (set.scheme == null && percents.size == 4)) return ZoneResult.NotAvailable(ZoneProblem.NO_PERCENTS)
+        if (percents.zipWithNext().any { (a, b) -> a >= b } || percents.any { !it.isFinite() || it <= 0 || it > 100 }) {
             return ZoneResult.NotAvailable(ZoneProblem.PERCENTS_NOT_ASCENDING)
         }
         return ZoneResult.Ok(Zones(percents.map(toBpm), set.upperInclusive), onlyOneThreshold = false, estimated = set.maxSource == MaxSource.TANAKA)

@@ -17,7 +17,10 @@ During a recording, the live screen offers **"Erholungspuls messen (60 s)"**. It
 2. Tapping the button defines the **end of load**: the session is paused at that moment (so the 60 s do not count
    as active time or load) and an event `RECOVERY_START` with posture and recovery is stored.
 3. The screen counts down 60 s and vibrates at the end. The strap keeps recording heart rate during the pause.
-4. Afterwards the user resumes or stops. Stopping before the 60 s are over leaves no pair and so no result.
+4. Afterwards the user resumes or stops. Resuming, stopping or being interrupted before 60 s ends the measurement.
+   The recorder saves through its normal journal and requests an immediate flush at the start and at 60 s.
+   After a process death, stored samples can provide a result if the recorded recovery reached 60 s. An
+   unfinished measurement ends when the session is marked interrupted.
 
 The result is computed from the stored heart rate whenever the session is shown; nothing else is stored.
 
@@ -43,10 +46,12 @@ arrived (gaps); they do not matter, only the two windows do.
 - 60 s later: window 155–160 s → 120, 118, 116 → **118 bpm** (121 at 154 s and 110 at 161 s are outside).
 - Recovery heart rate = 152 − 118 = **34 bpm**, standing, passive.
 
-If the session stops at 130 s, the second window is empty: no result.
+If the session stops at 130 s, there is no result. If it stops at 158 s, the two values at 155 s and 157 s still do
+not form a result because recovery ended before 160 s.
 
 ## Limits
 
 Recovery heart rate depends strongly on the effort before, posture, active or passive recovery and surroundings;
 compare only like with like. Its meaning for training status is ambiguous (Daanen et al. 2012). The app makes no
-health statement about it.
+health statement about it. Cole et al. used the decline from peak exercise to one minute after exercise. Athlete
+uses the chosen end of load and the two averaging windows above. [Cole et al. 1999](https://www.nejm.org/doi/abs/10.1056/NEJM199910283411804).

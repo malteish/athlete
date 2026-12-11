@@ -201,41 +201,44 @@ class PlanStore @Inject constructor(
 
     suspend fun renameAbility(ref: String, name: String, created: Long) = dao.upsertAbility(PlanAbilityEntity(ref, name.trim(), created))
 
-    suspend fun saveGoal(goal: Goal, createdUtcMs: Long?) {
+    suspend fun saveGoal(goal: Goal, isNew: Boolean): String = lock.withLock {
+        val rows = dao.goals()
+        val key = if (isNew) PlanEdits.uniqueKey(goal.title, rows.map { it.key }.toSet()) else goal.key
+        val current = rows.firstOrNull { it.key == key }
+        if (!isNew && current == null) return@withLock key
         dao.upsertGoal(
             GoalEntity(
-                goal.key, goal.title, goal.type.id, goal.metric, goal.unit, goal.direction.id, goal.targetValue,
+                key, goal.title, goal.type.id, goal.metric, goal.unit, goal.direction.id, goal.targetValue,
                 goal.windowStart?.toString(), goal.windowEnd?.toString(), goal.requiredWeeks, goal.minCoverage,
-                goal.eventDate?.toString(), goal.eventDetails, goal.notes, goal.closed, createdUtcMs ?: now(),
-                goal.fallbackKey, goal.fallbackActivatedUtcMs,
+                goal.eventDate?.toString(), goal.eventDetails, goal.notes, goal.closed, current?.createdUtcMs ?: now(),
+                current?.fallbackKey, current?.fallbackActivatedUtcMs,
             ),
         )
+        key
     }
 
     /**
      * Sets the fallback of [key] to [fallbackKey] (null removes it), refusing a cycle; returns false when refused. A
      * changed fallback starts inactive.
      */
-    suspend fun setFallback(key: String, fallbackKey: String?): Boolean {
+    suspend fun setFallback(key: String, fallbackKey: String?): Boolean = lock.withLock {
         val rows = dao.goals()
-        val row = rows.firstOrNull { it.key == key } ?: return false
-        if (fallbackKey != null && rows.none { it.key == fallbackKey }) return false
-        if (GoalFallbacks.wouldCycle(rows.associate { it.key to it.fallbackKey }, key, fallbackKey)) return false
-        if (row.fallbackKey == fallbackKey) return true
+        val row = rows.firstOrNull { it.key == key } ?: return@withLock false
+        if (fallbackKey != null && rows.none { it.key == fallbackKey }) return@withLock false
+        if (GoalFallbacks.wouldCycle(rows.associate { it.key to it.fallbackKey }, key, fallbackKey)) return@withLock false
+        if (row.fallbackKey == fallbackKey) return@withLock true
         dao.upsertGoal(row.copy(fallbackKey = fallbackKey, fallbackActivatedUtcMs = null))
-        return true
+        true
     }
 
     /** Activates or deactivates the fallback of [key]; only ever on the user's explicit action. */
-    suspend fun activateFallback(key: String, active: Boolean) {
-        val row = dao.goals().firstOrNull { it.key == key } ?: return
-        if (row.fallbackKey == null) return
+    suspend fun activateFallback(key: String, active: Boolean) = lock.withLock {
+        val row = dao.goals().firstOrNull { it.key == key } ?: return@withLock
+        if (row.fallbackKey == null) return@withLock
         dao.upsertGoal(row.copy(fallbackActivatedUtcMs = if (active) row.fallbackActivatedUtcMs ?: now() else null))
     }
 
-    suspend fun newGoalKey(title: String): String = PlanEdits.uniqueKey(title, dao.goals().map { it.key }.toSet())
-
-    suspend fun deleteGoal(key: String) = dao.deleteGoal(key)
+    suspend fun deleteGoal(key: String) = lock.withLock { dao.deleteGoal(key) }
 
     suspend fun saveMilestone(goalKey: String, milestone: Milestone) = dao.saveMilestone(
         GoalMilestoneEntity(milestone.id, goalKey, milestone.title, milestone.date.toString(), milestone.targetValue, null),
@@ -250,8 +253,6 @@ class PlanStore @Inject constructor(
 
     suspend fun deleteEntry(id: String) = dao.deleteEntry(id)
 
-    /** Goals with their created time, for editing. */
-    suspend fun goalCreated(key: String): Long? = dao.goals().firstOrNull { it.key == key }?.createdUtcMs
 
     companion object {
         fun repository(rows: PlanRows, links: Collection<PlanLink>): SnapshotPlanRepository {

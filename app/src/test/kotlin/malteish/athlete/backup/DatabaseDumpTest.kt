@@ -435,6 +435,22 @@ class DatabaseDumpTest {
     }
 
     @Test
+    fun trainingReferencesDistinguishDeletedProvenanceFromInvalidFallbacks() = runTest {
+        open("training-references.db").use { db ->
+            createFromSchema(db, AppDatabase.VERSION)
+            fill(db, withV4 = true)
+            db.execSQL("UPDATE field_test SET source_session_id = 'deleted-session'")
+            assertNull(DatabaseDump.referenceProblem(db))
+
+            db.execSQL("UPDATE goal SET fallback_key = 'missing' WHERE `key` = 'trail-2027'")
+            assertNotNull(DatabaseDump.referenceProblem(db), "a fallback must name an existing goal")
+            db.execSQL("UPDATE goal SET fallback_key = 'trail-short' WHERE `key` = 'trail-2027'")
+            db.execSQL("UPDATE goal SET fallback_key = 'trail-2027' WHERE `key` = 'trail-short'")
+            assertNotNull(DatabaseDump.referenceProblem(db), "a fallback chain must be acyclic")
+        }
+    }
+
+    @Test
     fun planRowsSurviveTheRoundTripUnchanged() = runTest {
         val source = open("plans.db")
         createFromSchema(source, AppDatabase.VERSION)

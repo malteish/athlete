@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -72,28 +73,29 @@ fun LoadScreen(vm: TrainingViewModel, plan: PlanViewModel = viewModel()) {
     val restDays by vm.restDays.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val sets by vm.zoneSets.collectAsStateWithLifecycle()
-    val trimp by vm.trimp.collectAsStateWithLifecycle()
     val locale = LocalConfiguration.current.locales[0]
     val s = settings ?: LoadSettings()
     var chosen by rememberSaveable { mutableStateOf(Series.SUBJECTIVE) }
     val series = if (s.trimp == null) Series.SUBJECTIVE else chosen
     val today = vm.today()
-    // TRIMP needs the heart rate of each session; computed for the shown days plus the long period before them.
-    val trimpFrom = today.minusDays(SHOWN_DAYS + 3L * s.longDays)
-    LaunchedEffect(acts, sets, settings) {
+    var trimp by remember(acts, sets, settings, today) { mutableStateOf<Map<String, TrimpResult>?>(null) }
+    LaunchedEffect(acts, sets, settings, today, series) {
         val a = acts
         val z = sets
-        if (a != null && z != null && settings != null) vm.computeTrimp(a, z, s, trimpFrom)
+        if (series == Series.TRIMP && trimp == null && a != null && z != null && settings != null) {
+            trimp = vm.computeTrimp(a, z, s, today)
+        }
     }
 
     val items = acts.orEmpty().filter { it.kind == KIND_ENDURANCE }.map { a ->
         val load = when (series) {
             Series.SUBJECTIVE -> SubjectiveLoads.of(a.rpe, a.activeMs ?: 0, a.rpeRatedUtcMs)?.au
-            Series.TRIMP -> if (a.localDate.isBefore(trimpFrom)) null else (trimp[a.id] as? TrimpResult.Ok)?.trimp
+            Series.TRIMP -> (trimp?.get(a.id) as? TrimpResult.Ok)?.trimp
         }
         LoadItem(a.localDate, load)
-    }.let { list -> if (series == Series.TRIMP) list.filter { !it.date.isBefore(trimpFrom) } else list }
-    val days = LoadAverages.daily(items, restDays.orEmpty(), today, s.shortDays, s.longDays)
+    }
+    val loading = acts == null || restDays == null || (series == Series.TRIMP && trimp == null)
+    val days = if (loading) emptyList() else LoadAverages.daily(items, restDays.orEmpty(), today, s.shortDays, s.longDays)
     val shown = days.filter { !it.date.isBefore(today.minusDays(SHOWN_DAYS - 1)) }.reversed()
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -105,7 +107,9 @@ fun LoadScreen(vm: TrainingViewModel, plan: PlanViewModel = viewModel()) {
         Muted(stringResource(R.string.load_strength_missing))
         SectionCard(stringResource(R.string.load_averages)) {
             val last = days.lastOrNull()
-            if (last == null) {
+            if (loading) {
+                Muted("…")
+            } else if (last == null) {
                 Muted(stringResource(R.string.load_empty))
             } else {
                 val explain = stringResource(R.string.explain_load_average, LoadParams.VERSION)
@@ -125,7 +129,7 @@ fun LoadScreen(vm: TrainingViewModel, plan: PlanViewModel = viewModel()) {
                 Text(dateText(d.date) + " · " + kindText(d.kind), style = MaterialTheme.typography.titleSmall)
                 Muted(stringResource(R.string.load_day_line, if (d.kind == DayKind.NO_ENTRY) "–" else f(locale, d.load, 0), f(locale, d.short, 1), f(locale, d.long, 1)))
             }
-            if (shown.isEmpty()) Muted(stringResource(R.string.load_empty))
+            if (shown.isEmpty() && !loading) Muted(stringResource(R.string.load_empty))
         }
         RestDayCard(vm, restDays.orEmpty(), today)
         SettingsCard(vm, s)

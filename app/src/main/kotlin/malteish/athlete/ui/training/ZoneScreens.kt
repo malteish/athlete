@@ -114,7 +114,7 @@ fun ZoneSetBody(set: ZoneSet) {
         set.restBpm?.let { add(stringResource(R.string.zone_value_rest, it)) }
         set.maxBpm?.let {
             add(
-                if (set.maxSource == MaxSource.TANAKA) stringResource(R.string.zone_value_max_tanaka, it, set.ageYears ?: 0, ZoneParams.TANAKA_SEE_BPM)
+                if (set.maxSource == MaxSource.TANAKA) stringResource(R.string.zone_value_max_tanaka, it, set.ageYears ?: 0)
                 else stringResource(R.string.zone_value_max, it),
             )
         }
@@ -284,7 +284,7 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
         if (tanaka) {
             PlanTextField(stringResource(R.string.zone_age), age, { age = it.take(3) }, number = true)
             Muted(
-                tanakaMax?.let { stringResource(R.string.zone_tanaka_value, it, ZoneParams.TANAKA_SEE_BPM) }
+                tanakaMax?.let { stringResource(R.string.zone_tanaka_value, it, ZoneParams.TANAKA_SD_BPM.first, ZoneParams.TANAKA_SD_BPM.last) }
                     ?: stringResource(R.string.zone_tanaka_range, ZoneParams.TANAKA_AGE_RANGE.first, ZoneParams.TANAKA_AGE_RANGE.last),
             )
         } else {

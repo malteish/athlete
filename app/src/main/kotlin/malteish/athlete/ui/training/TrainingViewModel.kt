@@ -65,10 +65,6 @@ class TrainingViewModel @Inject constructor(
     private val _hidden = MutableStateFlow<Set<TestKind>>(emptySet())
     val hidden: StateFlow<Set<TestKind>> = _hidden.asStateFlow()
 
-    /** TRIMP per endurance session id, computed from the stored heart rate when TRIMP is on. */
-    private val _trimp = MutableStateFlow<Map<String, TrimpResult>>(emptyMap())
-    val trimp: StateFlow<Map<String, TrimpResult>> = _trimp.asStateFlow()
-
     init {
         viewModelScope.launch {
             _settings.value = repo.loadSettings()
@@ -107,22 +103,16 @@ class TrainingViewModel @Inject constructor(
 
     suspend fun details(sessionId: String): SessionDetails? = withContext(Dispatchers.IO) { summaries.details(sessionId) }
 
-    /**
-     * Computes TRIMP for the endurance sessions on or after [from], using the zone set each session uses for its
-     * resting and maximum value. Runs off the main thread; results replace the map.
-     */
-    fun computeTrimp(acts: List<Activity>, sets: List<ZoneSet>, settings: LoadSettings, from: LocalDate) = viewModelScope.launch {
-        val coefficients = settings.trimp ?: run {
-            _trimp.value = emptyMap()
-            return@launch
-        }
-        val out = withContext(Dispatchers.Default) {
-            acts.filter { it.kind == KIND_ENDURANCE && it.sport != null && !it.localDate.isBefore(from) }.associate { a ->
+    /** Uses the full history through [until] so both averages start at the first day with data. */
+    suspend fun computeTrimp(acts: List<Activity>, sets: List<ZoneSet>, settings: LoadSettings, until: LocalDate): Map<String, TrimpResult> {
+        val coefficients = settings.trimp ?: return emptyMap()
+        return withContext(Dispatchers.Default) {
+            acts.filter { it.kind == KIND_ENDURANCE && it.sport != null && !it.localDate.isAfter(until) }.mapNotNull { a ->
                 val set = HrZones.validOn(sets, a.sport!!, a.localDate)
+                if (!HrZones.reservePlausible(set?.restBpm, set?.maxBpm) || set?.maxSource == MaxSource.TANAKA) return@mapNotNull null
                 val d = summaries.details(a.id)
                 a.id to Trimp.banister(d?.hr.orEmpty(), d?.active.orEmpty(), set?.restBpm, set?.maxBpm, set?.maxSource == MaxSource.TANAKA, coefficients)
-            }
+            }.toMap()
         }
-        _trimp.value = out
     }
 }
