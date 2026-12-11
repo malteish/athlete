@@ -63,6 +63,7 @@ import malteish.athlete.strength.parseMilli
 import malteish.athlete.strength.problem
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.tabular
+import malteish.athlete.ui.rememberKeepAboveKeyboard
 
 /** Language tag for catalogue texts: German if the app shows German, else English. */
 @Composable
@@ -254,7 +255,7 @@ private fun StepField(label: String, value: String, keyboard: KeyboardType, onMi
             singleLine = true,
             textStyle = MaterialTheme.typography.titleLarge.tabular(),
             keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).then(rememberKeepAboveKeyboard(below = 64.dp)),
         )
         OutlinedButton(onClick = onPlus, modifier = Modifier.heightIn(min = 56.dp).semantics { contentDescription = more }) { Text("+", style = MaterialTheme.typography.titleLarge) }
     }
@@ -368,7 +369,7 @@ fun ExerciseEditDialog(
         title = { Text(stringResource(if (existing == null) R.string.strength_create_exercise else R.string.strength_edit_exercise)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(200) }, label = { Text(stringResource(R.string.strength_exercise_name)) }, singleLine = true)
+                OutlinedTextField(name, { name = it.take(200) }, label = { Text(stringResource(R.string.strength_exercise_name)) }, singleLine = true, modifier = rememberKeepAboveKeyboard())
                 Text(stringResource(R.string.strength_profile), style = MaterialTheme.typography.labelLarge)
                 if (existing != null || fixedProfile != null) {
                     Text(profileName(profile))
@@ -387,13 +388,13 @@ fun ExerciseEditDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Muscle.entries.forEach { m -> FilterChip(m in primary, { primary = if (m in primary) primary - m else primary + m }, { Text(muscleName(m)) }) }
                 }
-                OutlinedTextField(equipment, { equipment = it.take(200) }, label = { Text(stringResource(R.string.strength_equipment)) }, singleLine = true)
+                OutlinedTextField(equipment, { equipment = it.take(200) }, label = { Text(stringResource(R.string.strength_equipment)) }, singleLine = true, modifier = rememberKeepAboveKeyboard())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.strength_variant_of, variantOf?.let { catalogue[it]?.name(lang) } ?: "–"), Modifier.weight(1f))
                     TextButton(onClick = { pickVariant = true }) { Text(stringResource(R.string.action_choose)) }
                     if (variantOf != null) TextButton(onClick = { variantOf = null }) { Text(stringResource(R.string.action_remove)) }
                 }
-                OutlinedTextField(instructions, { instructions = it.take(10_000) }, label = { Text(stringResource(R.string.strength_instructions)) }, minLines = 3)
+                OutlinedTextField(instructions, { instructions = it.take(10_000) }, label = { Text(stringResource(R.string.strength_instructions)) }, minLines = 3, modifier = rememberKeepAboveKeyboard())
                 if (existing != null) {
                     FilterChip(archived, { archived = !archived }, { Text(stringResource(R.string.strength_archived)) })
                 }

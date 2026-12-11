@@ -129,6 +129,6 @@ fun NumberField(label: String, value: String, modifier: Modifier = Modifier, dec
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),
-        modifier = modifier,
+        modifier = modifier.then(rememberKeepAboveKeyboard(below = 64.dp)),
     )
 }

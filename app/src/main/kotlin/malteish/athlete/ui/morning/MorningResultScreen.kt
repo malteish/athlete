@@ -39,8 +39,10 @@ import malteish.athlete.hrv.RrCorrectionParams
 import malteish.athlete.morning.MeasurementState
 import malteish.athlete.morning.MorningDetails
 import malteish.athlete.ui.Format
+import malteish.athlete.ui.LocalNavigator
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
+import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.chart.ChartBand
 import malteish.athlete.ui.chart.ChartPoint
@@ -50,6 +52,7 @@ import malteish.athlete.ui.chart.SeriesEmphasis
 import malteish.athlete.ui.chart.SeriesStyle
 import malteish.athlete.ui.chart.TimeSeriesChart
 import malteish.athlete.ui.chart.rememberChartViewport
+import malteish.athlete.ui.rememberKeepAboveKeyboard
 
 /** The result of one morning measurement: figures with their origin, validity, corrections and the RR chart. */
 @Composable
@@ -69,6 +72,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
     val minStretchS = (r.params.minLongestStretchMs / 1000).toInt()
     val invalid = stringResource(R.string.hrv_invalid)
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    val navigator = LocalNavigator.current
 
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -106,7 +110,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
                 null,
                 stringResource(
                     R.string.explain_rr_corrections,
-                    RrCorrectionParams().medianHalfWindow, (RrCorrectionParams().relativeThreshold * 100).roundToInt(),
+                    (RrCorrectionParams().minBeatChange * 100).roundToInt(), RrCorrectionParams().medianWindow,
                     RrCorrectionParams().minRrMs.roundToInt(), RrCorrectionParams().maxRrMs.roundToInt(),
                     (RrCorrectionParams().gapToleranceMs / 1000).toInt(), RrCorrectionParams().minSegmentBeats, RrCorrectionParams.VERSION,
                 ),
@@ -141,13 +145,16 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
             )
             d.measurement.sensorName?.let { Muted(stringResource(R.string.morning_sensor, it)) }
             if (d.measurement.state == MeasurementState.INTERRUPTED.name) Muted(stringResource(R.string.morning_interrupted))
+            if (navigator != null) {
+                OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
+            }
         }
         SectionCard(stringResource(R.string.morning_note)) {
             var note by rememberSaveable(id) { mutableStateOf(d.measurement.note.orEmpty()) }
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard(below = 56.dp)),
                 placeholder = { Text(stringResource(R.string.morning_note_hint)) },
             )
             if (note != d.measurement.note.orEmpty()) {

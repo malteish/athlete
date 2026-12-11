@@ -223,7 +223,8 @@ fun ManualEntryScreen(onSaved: (String) -> Unit) {
             RpeChooser(rpe) { rpe = it }
             OutlinedTextField(
                 value = note, onValueChange = { note = it.take(CorrectionField.MAX_NOTE_LENGTH) },
-                label = { Text(stringResource(R.string.edit_note)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+                label = { Text(stringResource(R.string.edit_note)) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).then(rememberKeepAboveKeyboard(below = 88.dp)),
             )
         }
         Button(
@@ -368,7 +369,8 @@ fun SessionEditScreen(sessionId: String) {
         SectionCard(stringResource(R.string.edit_note)) {
             OutlinedTextField(
                 value = note, onValueChange = { note = it.take(CorrectionField.MAX_NOTE_LENGTH) },
-                label = { Text(stringResource(R.string.edit_note)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                label = { Text(stringResource(R.string.edit_note)) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).then(rememberKeepAboveKeyboard(below = 64.dp)),
             )
             Button(enabled = note.trim() != l.note().orEmpty(), onClick = { vm.correct(CorrectionField.NOTE, CorrectionField.NOTE.validate(note)) }) {
                 Text(stringResource(R.string.action_save))

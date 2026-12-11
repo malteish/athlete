@@ -53,6 +53,7 @@ import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
+import malteish.athlete.ui.rememberKeepAboveKeyboard
 
 /** The strength part of the Training tab (spec 6): continue, start empty or from a template, add a past workout. */
 @Composable
@@ -123,7 +124,9 @@ fun CatalogueScreen(vm: StrengthViewModel, navigator: Navigator) {
     var showArchived by rememberSaveable { mutableStateOf(false) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item { Muted(stringResource(R.string.strength_catalogue_intro)) }
-        item { OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.strength_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+        item {
+            OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.strength_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard()))
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { creating = true }) { Text(stringResource(R.string.strength_create_exercise)) }
@@ -218,7 +221,7 @@ fun TemplateEditScreen(id: String, vm: StrengthViewModel, navigator: Navigator) 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard(null) {
             var name by rememberSaveable(id) { mutableStateOf(template.name) }
-            OutlinedTextField(name, { name = it.take(200); if (it.isNotBlank()) save(template.copy(name = it.trim())) }, label = { Text(stringResource(R.string.strength_template_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it.take(200); if (it.isNotBlank()) save(template.copy(name = it.trim())) }, label = { Text(stringResource(R.string.strength_template_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard()))
             NoteField(template.note.orEmpty(), stringResource(R.string.strength_template_note)) { save(template.copy(note = it.trim().ifEmpty { null })) }
             Muted(stringResource(R.string.strength_template_id, template.id))
         }

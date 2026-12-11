@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,6 +67,9 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
 
     LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Muted(stringResource(R.string.morning_trend_intro)) }
+        item {
+            OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
+        }
         when {
             rows == null -> item { Muted("…") }
             rows.isEmpty() -> item { Muted(stringResource(R.string.morning_trend_empty)) }
