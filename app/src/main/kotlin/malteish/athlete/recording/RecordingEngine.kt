@@ -2,9 +2,10 @@ package malteish.athlete.recording
 
 import android.content.Context
 import android.os.SystemClock
-import android.util.Log
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.ZoneId
@@ -72,6 +73,8 @@ data class LiveState(
     val stepIndex: Int? = null,
     val lastPersistedUtcMs: Long? = null,
     val startError: String? = null,
+    /** Set while the 60 s after a defined end of load run (recovery heart rate, spec 3.9); cleared on resume. */
+    val recoveryStartUtcMs: Long? = null,
 ) {
     fun activeMs(nowUtcMs: Long): Long = activeMsClosed + (activeSinceUtcMs?.let { (nowUtcMs - it).coerceAtLeast(0) } ?: 0)
 }
@@ -491,9 +494,39 @@ class RecordingEngine @Inject constructor(
             a.state = next
             a.event(type)
             a.track.breakSegment()
-            runCatching { dao.setState(a.id, next.name, null) }
-            _live.update { it.copy(speedMps = null) }
+            _live.update { it.copy(speedMps = null, recoveryStartUtcMs = null) }
             publishTimes(a)
+            runCatching { dao.setState(a.id, next.name, null) }
+        }
+    }
+
+    /**
+     * Defines the end of load for the recovery heart rate (spec 3.9): stores a RECOVERY_START event with [posture] and
+     * [mode] and pauses at the same moment, so the following 60 s are not active time. The strap keeps recording;
+     * after 60 s the phone vibrates once. Only while recording.
+     */
+    fun markLoadEnd(posture: malteish.athlete.training.RecoveryPosture, mode: malteish.athlete.training.RecoveryMode) {
+        scope.launch {
+            val a = active ?: return@launch
+            if (a.state != SessionState.RECORDING) return@launch
+            val next = SessionStateMachine.next(a.state, SessionCommand.PAUSE) ?: return@launch
+            val t = clock.nowUtcMs()
+            a.event(EventType.RECOVERY_START, malteish.athlete.training.RecoveryMark(t, posture, mode).encode(), utcMs = t)
+            a.state = next
+            a.event(EventType.PAUSE, utcMs = t)
+            a.track.breakSegment()
+            _live.update { it.copy(speedMps = null, recoveryStartUtcMs = t) }
+            publishTimes(a)
+            launch {
+                val deadline = t + malteish.athlete.training.RecoveryParams.AFTER_MS
+                delay((deadline - clock.nowUtcMs()).coerceAtLeast(0))
+                if (active === a && a.state == SessionState.PAUSED && _live.value.recoveryStartUtcMs == t) {
+                    Haptics.once(context, VibrationAttributes.USAGE_NOTIFICATION)
+                    withContext(Dispatchers.IO) { a.flusher.flushAll() }
+                }
+            }
+            launch(Dispatchers.IO) { a.flusher.flushAll() }
+            runCatching { dao.setState(a.id, next.name, null) }
         }
     }
 
@@ -562,14 +595,15 @@ class RecordingEngine @Inject constructor(
 
 /** Vibration for events the user must notice with the display off (spec 5.1, 5.2). */
 object Haptics {
-    fun once(context: Context) = vibrate(context, longArrayOf(0, 400))
+    fun once(context: Context, usage: Int = VibrationAttributes.USAGE_UNKNOWN) =
+        vibrate(context, longArrayOf(0, 400), usage)
 
     fun alert(context: Context) = vibrate(context, longArrayOf(0, 300, 150, 300, 150, 300))
 
-    fun vibrate(context: Context, pattern: LongArray) {
+    fun vibrate(context: Context, pattern: LongArray, usage: Int = VibrationAttributes.USAGE_UNKNOWN) {
         runCatching {
             context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-                ?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                ?.vibrate(VibrationEffect.createWaveform(pattern, -1), VibrationAttributes.createForUsage(usage))
         }
     }
 }

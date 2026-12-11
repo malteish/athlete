@@ -82,6 +82,12 @@ enum class EventType {
 
     /** The interval program is complete; the session keeps recording. */
     PROGRAM_DONE,
+
+    /**
+     * End of load for the recovery heart rate (spec 3.9); detail holds posture and recovery mode. Written together
+     * with a PAUSE at the same time, so the 60 s after it are not active time.
+     */
+    RECOVERY_START,
 }
 
 data class TimedEvent(val type: EventType, val utcMs: Long)
@@ -102,7 +108,7 @@ fun activeIntervals(events: List<TimedEvent>, openEndMs: Long? = null): List<Int
     for (event in events) {
         when (event.type) {
             EventType.START, EventType.RESUME, EventType.CONTINUE -> if (openStart == null) openStart = event.utcMs
-            EventType.PAUSE, EventType.STOP, EventType.INTERRUPTED -> {
+            EventType.PAUSE, EventType.RECOVERY_START, EventType.STOP, EventType.INTERRUPTED -> {
                 openStart?.let { if (event.utcMs > it) result += Interval(it, event.utcMs) }
                 openStart = null
             }

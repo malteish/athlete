@@ -111,6 +111,12 @@ sealed interface Route {
     data class GoalDetail(val key: String) : Route
     /** [key] empty: a new goal. */
     data class GoalEdit(val key: String) : Route
+    data object Zones : Route
+    /** [baseId] empty: no base set; [offer] empty or a [malteish.athlete.ui.training.ZoneChange]. */
+    data class ZoneEdit(val baseId: String, val offer: String) : Route
+    data object Load : Route
+    data object Tests : Route
+    data class TestEntry(val kind: String) : Route
 
     fun encode(): String = when (this) {
         is Main -> "main:${tab.name}"
@@ -146,6 +152,11 @@ sealed interface Route {
         Abilities -> "abilities"
         is GoalDetail -> "goal:$key"
         is GoalEdit -> "goal-edit:$key"
+        Zones -> "zones"
+        is ZoneEdit -> "zone-edit:$baseId|$offer"
+        Load -> "load"
+        Tests -> "tests"
+        is TestEntry -> "test-entry:$kind"
     }
 
     companion object {
@@ -183,6 +194,11 @@ sealed interface Route {
             s == "abilities" -> Abilities
             s.startsWith("goal:") -> GoalDetail(s.removePrefix("goal:"))
             s.startsWith("goal-edit:") -> GoalEdit(s.removePrefix("goal-edit:"))
+            s == "zones" -> Zones
+            s.startsWith("zone-edit:") -> s.removePrefix("zone-edit:").split('|', limit = 2).let { ZoneEdit(it[0], it.getOrElse(1) { "" }) }
+            s == "load" -> Load
+            s == "tests" -> Tests
+            s.startsWith("test-entry:") -> TestEntry(s.removePrefix("test-entry:"))
             else -> Main(Tab.TODAY)
         }
 
@@ -343,6 +359,11 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                 Route.Abilities -> AbilitiesScreen(viewModel())
                 is Route.GoalDetail -> GoalDetailScreen(route.key, viewModel(), navigator)
                 is Route.GoalEdit -> GoalEditScreen(route.key, viewModel(), navigator)
+                Route.Zones -> malteish.athlete.ui.training.ZonesScreen(viewModel(), navigator)
+                is Route.ZoneEdit -> malteish.athlete.ui.training.ZoneEditScreen(route.baseId, route.offer, viewModel(), navigator)
+                Route.Load -> malteish.athlete.ui.training.LoadScreen(viewModel())
+                Route.Tests -> malteish.athlete.ui.training.TestsScreen(viewModel(), navigator)
+                is Route.TestEntry -> malteish.athlete.ui.training.TestEntryScreen(route.kind, viewModel(), navigator)
             }
         }
     }
@@ -382,6 +403,11 @@ private fun titleOf(route: Route): Int = when (route) {
     Route.Abilities -> R.string.abilities_title
     is Route.GoalDetail -> R.string.goals_title
     is Route.GoalEdit -> R.string.goal_edit
+    Route.Zones -> R.string.zones_title
+    is Route.ZoneEdit -> R.string.zone_edit_title
+    Route.Load -> R.string.load_title
+    Route.Tests -> R.string.tests_title
+    is Route.TestEntry -> R.string.tests_title
 }
 
 /** The running session is one tap away from every area (spec 6). */

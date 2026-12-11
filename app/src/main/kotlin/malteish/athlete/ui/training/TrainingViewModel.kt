@@ -1,0 +1,118 @@
+package malteish.athlete.ui.training
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import malteish.athlete.data.MorningDao
+import malteish.athlete.data.PlanDao
+import malteish.athlete.plan.Activity
+import malteish.athlete.plan.KIND_ENDURANCE
+import malteish.athlete.recording.SessionDetails
+import malteish.athlete.recording.SessionSummaries
+import malteish.athlete.strength.StrengthRepository
+import malteish.athlete.training.HrZones
+import malteish.athlete.training.LoadSettings
+import malteish.athlete.training.MaxSource
+import malteish.athlete.training.RestingHrOffer
+import malteish.athlete.training.RestingHrOffers
+import malteish.athlete.training.StoredTest
+import malteish.athlete.training.TestKind
+import malteish.athlete.training.TrainingRepository
+import malteish.athlete.training.Trimp
+import malteish.athlete.training.TrimpResult
+import malteish.athlete.training.ZoneSet
+
+/** Zones, load and field tests (spec 3.9). */
+@HiltViewModel
+class TrainingViewModel @Inject constructor(
+    private val repo: TrainingRepository,
+    private val summaries: SessionSummaries,
+    planDao: PlanDao,
+    morningDao: MorningDao,
+    strength: StrengthRepository,
+) : ViewModel() {
+    val zoneSets: StateFlow<List<ZoneSet>?> = repo.observeZoneSets().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val restDays: StateFlow<Set<LocalDate>?> = repo.observeRestDays().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val tests: StateFlow<List<StoredTest>?> = repo.observeTests().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val activities: StateFlow<List<Activity>?> = combine(planDao.observeEndurance(), planDao.observeSessionCorrections(), strength.data) { e, c, s ->
+        Activity.build(e, c, s)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The resting heart rate offered from the morning measurement (never applied by itself). */
+    val restingOffer: StateFlow<RestingHrOffer?> = morningDao.observeList().map { rows ->
+        val values = rows.filter { it.restingHrValid == true && it.restingHrBpm != null }
+            .mapNotNull { r -> runCatching { LocalDate.parse(r.localDate) to r.restingHrBpm!! }.getOrNull() }
+        RestingHrOffers.offer(values, today())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _settings = MutableStateFlow<LoadSettings?>(null)
+    val settings: StateFlow<LoadSettings?> = _settings.asStateFlow()
+
+    private val _hidden = MutableStateFlow<Set<TestKind>>(emptySet())
+    val hidden: StateFlow<Set<TestKind>> = _hidden.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _settings.value = repo.loadSettings()
+            _hidden.value = repo.hiddenTests()
+        }
+    }
+
+    fun today(): LocalDate = LocalDate.now(ZoneId.systemDefault())
+
+    fun addZoneSet(set: ZoneSet, onDone: () -> Unit) = viewModelScope.launch {
+        repo.addZoneSet(set)
+        onDone()
+    }
+
+    fun deleteZoneSet(id: String) = viewModelScope.launch { repo.deleteZoneSet(id) }
+
+    fun setRestDay(date: LocalDate, rest: Boolean) = viewModelScope.launch { repo.setRestDay(date, rest) }
+
+    fun saveSettings(s: LoadSettings) = viewModelScope.launch {
+        repo.saveLoadSettings(s)
+        _settings.value = s
+    }
+
+    fun setHidden(kind: TestKind, hide: Boolean) = viewModelScope.launch {
+        val next = if (hide) _hidden.value + kind else _hidden.value - kind
+        repo.setHiddenTests(next)
+        _hidden.value = next
+    }
+
+    fun saveTest(kind: TestKind, date: LocalDate, sessionId: String?, inputs: Map<String, String>, note: String?, onDone: () -> Unit) = viewModelScope.launch {
+        repo.saveTest(kind, date, sessionId, inputs, note)
+        onDone()
+    }
+
+    fun deleteTest(id: String) = viewModelScope.launch { repo.deleteTest(id) }
+
+    suspend fun details(sessionId: String): SessionDetails? = withContext(Dispatchers.IO) { summaries.details(sessionId) }
+
+    /** Uses the full history through [until] so both averages start at the first day with data. */
+    suspend fun computeTrimp(acts: List<Activity>, sets: List<ZoneSet>, settings: LoadSettings, until: LocalDate): Map<String, TrimpResult> {
+        val coefficients = settings.trimp ?: return emptyMap()
+        return withContext(Dispatchers.Default) {
+            acts.filter { it.kind == KIND_ENDURANCE && it.sport != null && !it.localDate.isAfter(until) }.mapNotNull { a ->
+                val set = HrZones.validOn(sets, a.sport!!, a.localDate)
+                if (!HrZones.reservePlausible(set?.restBpm, set?.maxBpm) || set?.maxSource == MaxSource.TANAKA) return@mapNotNull null
+                val d = summaries.details(a.id)
+                a.id to Trimp.banister(d?.hr.orEmpty(), d?.active.orEmpty(), set?.restBpm, set?.maxBpm, set?.maxSource == MaxSource.TANAKA, coefficients)
+            }.toMap()
+        }
+    }
+}

@@ -182,6 +182,22 @@ object DatabaseDump {
                 val orphans = count("SELECT COUNT(*) FROM `$t` WHERE goal_key NOT IN (SELECT `key` FROM goal)")
                 if (orphans > 0) return "$t: $orphans rows without goal"
             }
+            if (tables.first { it.name == "goal" }.columns.any { it.name == "fallback_key" }) {
+                val orphans = count("SELECT COUNT(*) FROM goal WHERE (fallback_key IS NOT NULL AND fallback_key NOT IN (SELECT `key` FROM goal)) OR (fallback_key IS NULL AND fallback_activated_utc_ms IS NOT NULL)")
+                if (orphans > 0) return "goal: $orphans invalid fallback references"
+                val cycles = count(
+                    """
+                    WITH RECURSIVE chain(owner, target) AS (
+                        SELECT `key`, fallback_key FROM goal WHERE fallback_key IS NOT NULL
+                        UNION
+                        SELECT chain.owner, goal.fallback_key FROM chain JOIN goal ON goal.`key` = chain.target
+                        WHERE goal.fallback_key IS NOT NULL
+                    )
+                    SELECT COUNT(*) FROM chain WHERE owner = target
+                    """.trimIndent(),
+                )
+                if (cycles > 0) return "goal: $cycles goals in fallback cycles"
+            }
         }
         if ("morning_measurement" in names && "morning_protocol" in names) {
             val orphans = count("SELECT COUNT(*) FROM morning_measurement WHERE protocol_version NOT IN (SELECT version FROM morning_protocol)")

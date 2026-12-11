@@ -130,6 +130,8 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
 
         SessionEntriesCard(sessionId)
 
+        if (!isLive) malteish.athlete.ui.training.SessionTrainingCard(d)
+
         val navigator = LocalNavigator.current
         if (!isLive && navigator != null) {
             runCatching { java.time.LocalDate.parse(d.session.localDate) }.getOrNull()?.let { date ->

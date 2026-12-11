@@ -124,6 +124,10 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
             }
         }
         StrengthStartCard(viewModel(), navigator, blocked = morning.measurementId != null)
+        SectionCard(stringResource(R.string.tests_title)) {
+            Muted(stringResource(R.string.tests_training_hint))
+            OutlinedButton(onClick = { navigator.push(Route.Tests) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.tests_open)) }
+        }
     }
 
     if (askNoLocation) {

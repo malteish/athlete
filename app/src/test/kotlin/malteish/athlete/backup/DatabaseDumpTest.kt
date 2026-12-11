@@ -62,6 +62,7 @@ class DatabaseDumpTest {
         withMorning: Boolean = withV4,
         withStrength: Boolean = withMorning,
         withPlans: Boolean = withStrength,
+        withTraining: Boolean = withPlans,
         withInstallRecord: Boolean = true,
     ) {
         if (withInstallRecord) c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
@@ -125,9 +126,18 @@ class DatabaseDumpTest {
             c.execSQL("INSERT INTO plan_link VALUES ('l1', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100000000, 1765100001000)")
             c.execSQL("INSERT INTO plan_link VALUES ('l2', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100001000, NULL)")
             c.execSQL("INSERT INTO plan_ability VALUES ('local:grip', 'Griff „stark“', 1765000000000)")
-            c.execSQL("INSERT INTO goal VALUES ('trail-2027', 'Trail event', 'event', 'finish', 'event', 'at_least', NULL, '2027-01-04', '2027-09-30', NULL, NULL, '2027-09-18', '50 km, 2000 m up', NULL, 0, 1765000000000)")
+            val fallback = if (withTraining) ", NULL, NULL" else ""
+            c.execSQL("INSERT INTO goal VALUES ('trail-2027', 'Trail event', 'event', 'finish', 'event', 'at_least', NULL, '2027-01-04', '2027-09-30', NULL, NULL, '2027-09-18', '50 km, 2000 m up', NULL, 0, 1765000000000$fallback)")
             c.execSQL("INSERT INTO goal_milestone VALUES ('m1', 'trail-2027', 'Run 20 minutes', '2027-03-01', 20.0, 1765200000000)")
             c.execSQL("INSERT INTO goal_entry VALUES ('e1', 'trail-2027', '2027-01-10', 12.5, 'windy', 1765200000000)")
+        }
+        if (withTraining) {
+            // Synthetic stage-4 rows (version 8): a zone set, a rest day, a field test and a fallback goal.
+            c.execSQL("INSERT INTO hr_zone_set VALUES ('z1', 'RUNNING', '2027-01-01', 1765000000000, 'THRESHOLDS', 140, 165, 50, 190, 'ENTERED', NULL, NULL, '', 0, 'Labor', 'Laufband 3 min')")
+            c.execSQL("INSERT INTO rest_day VALUES ('2026-12-08', 1765200000000)")
+            c.execSQL("INSERT INTO field_test VALUES ('t1', 'TALK', 1, '2026-12-09', 1765300000000, NULL, 'stages=120%3AC%2C130%3AU', 'windig')")
+            c.execSQL("INSERT INTO goal VALUES ('trail-short', 'Kürzere Strecke', 'event', 'finish', 'event', 'at_least', NULL, NULL, NULL, NULL, NULL, '2027-09-18', '25 km', NULL, 0, 1765000000001, NULL, NULL)")
+            c.execSQL("UPDATE goal SET fallback_key = 'trail-short' WHERE `key` = 'trail-2027'")
         }
     }
 
@@ -374,6 +384,70 @@ class DatabaseDumpTest {
         assertNull(DatabaseDump.referenceProblem(target))
         source.close()
         target.close()
+    }
+
+    @Test
+    fun version7BackupIsMigratedToTheTrainingTables() = runTest {
+        val source = open("v7.db")
+        createFromSchema(source, 7)
+        fill(source, withV4 = true, withTraining = false)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "x7")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        assertEquals(7, summary.manifest.database.schemaVersion)
+        assertEquals(false, summary.manifest.database.tables.any { it.name in setOf("hr_zone_set", "rest_day", "field_test") })
+
+        val target = open("staged7.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 7 }.forEach { it.migrate(target) }
+        target.prepare("SELECT COUNT(*) FROM hr_zone_set").use {
+            it.step()
+            assertEquals(0, it.getLong(0))
+        }
+        target.prepare("SELECT title, fallback_key FROM goal WHERE `key` = 'trail-2027'").use {
+            it.step()
+            assertEquals("Trail event", it.getText(0))
+            assertEquals(true, it.isNull(1))
+        }
+        assertNull(DatabaseDump.referenceProblem(target))
+        target.execSQL("INSERT INTO field_test VALUES ('t', 'COOPER', 1, '2027-01-01', 1, '$sid', 'distance_m=2800', NULL)")
+        assertNull(DatabaseDump.referenceProblem(target))
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun trainingRowsSurviveTheRoundTripUnchanged() = runTest {
+        val source = open("training.db")
+        createFromSchema(source, AppDatabase.VERSION)
+        fill(source, withV4 = true)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "xt")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        val target = open("training-target.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        val tables = listOf("hr_zone_set", "rest_day", "field_test", "goal")
+        val before = contents(source).filterKeys { it in tables }
+        assertEquals(tables.sorted(), before.keys.sorted())
+        assertEquals(before, contents(target).filterKeys { it in tables })
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun trainingReferencesDistinguishDeletedProvenanceFromInvalidFallbacks() = runTest {
+        open("training-references.db").use { db ->
+            createFromSchema(db, AppDatabase.VERSION)
+            fill(db, withV4 = true)
+            db.execSQL("UPDATE field_test SET source_session_id = 'deleted-session'")
+            assertNull(DatabaseDump.referenceProblem(db))
+
+            db.execSQL("UPDATE goal SET fallback_key = 'missing' WHERE `key` = 'trail-2027'")
+            assertNotNull(DatabaseDump.referenceProblem(db), "a fallback must name an existing goal")
+            db.execSQL("UPDATE goal SET fallback_key = 'trail-short' WHERE `key` = 'trail-2027'")
+            db.execSQL("UPDATE goal SET fallback_key = 'trail-2027' WHERE `key` = 'trail-short'")
+            assertNotNull(DatabaseDump.referenceProblem(db), "a fallback chain must be acyclic")
+        }
     }
 
     @Test

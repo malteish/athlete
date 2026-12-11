@@ -34,12 +34,14 @@ import malteish.athlete.R
 import malteish.athlete.plan.DataTable
 import malteish.athlete.plan.Direction
 import malteish.athlete.plan.Goal
+import malteish.athlete.plan.GoalFallbacks
 import malteish.athlete.plan.GoalProgress
 import malteish.athlete.plan.GoalType
 import malteish.athlete.plan.Milestone
 import malteish.athlete.plan.TableColumn
 import malteish.athlete.plan.TableCsv
 import malteish.athlete.plan.WeekState
+import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
@@ -130,6 +132,7 @@ fun GoalDetailScreen(key: String, vm: PlanViewModel, navigator: Navigator) {
                 OutlinedButton(onClick = { navigator.push(Route.GoalEdit(key)) }) { Text(stringResource(R.string.plan_edit)) }
             }
         }
+        FallbackCard(g, d.goals, vm, navigator)
         SectionCard(stringResource(R.string.goal_milestones)) {
             if (g.milestones.isEmpty()) Muted(stringResource(R.string.goal_milestones_none))
             g.milestones.forEach { m ->
@@ -314,5 +317,58 @@ fun AbilitiesScreen(vm: PlanViewModel) {
                 name = ""
             }) { Text(stringResource(R.string.action_save)) }
         }
+    }
+}
+
+/**
+ * Fallback goal (spec 3.6, "Ausweichziel"): a reference to another goal, never in a cycle, active only after the
+ * user activates it.
+ */
+@Composable
+private fun FallbackCard(g: Goal, goals: List<Goal>, vm: PlanViewModel, navigator: Navigator) {
+    var choosing by rememberSaveable(g.key) { mutableStateOf(false) }
+    var refused by rememberSaveable(g.key) { mutableStateOf(false) }
+    val refs = goals.associate { it.key to it.fallbackKey }
+    val fallback = goals.firstOrNull { it.key == g.fallbackKey }
+    SectionCard(stringResource(R.string.goal_fallback)) {
+        Muted(stringResource(R.string.goal_fallback_hint))
+        GoalFallbacks.fallbackFor(goals, g.key).forEach { owner ->
+            Muted(stringResource(if (owner.fallbackActivatedUtcMs != null) R.string.goal_fallback_for_active else R.string.goal_fallback_for, owner.title))
+        }
+        if (fallback == null) {
+            Muted(stringResource(R.string.goal_fallback_none))
+        } else {
+            Text(
+                stringResource(R.string.goal_fallback_is, fallback.title),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.clickable(role = Role.Button) { navigator.push(Route.GoalDetail(fallback.key)) },
+            )
+            val chain = GoalFallbacks.chain(refs, g.key).drop(1).mapNotNull { k -> goals.firstOrNull { it.key == k }?.title }
+            if (chain.isNotEmpty()) Muted(stringResource(R.string.goal_fallback_chain, chain.joinToString(" → ")))
+            val activated = g.fallbackActivatedUtcMs
+            if (activated != null) {
+                Text(stringResource(R.string.goal_fallback_active_since, Format.dateTime(activated)))
+                OutlinedButton(onClick = { vm.activateFallback(g.key, false) }) { Text(stringResource(R.string.goal_fallback_deactivate)) }
+            } else {
+                Muted(stringResource(R.string.goal_fallback_inactive))
+                Button(onClick = { vm.activateFallback(g.key, true) }) { Text(stringResource(R.string.goal_fallback_activate)) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { choosing = !choosing }) { Text(stringResource(R.string.goal_fallback_choose)) }
+            if (fallback != null) TextButton(onClick = { vm.setFallback(g.key, null) {} }) { Text(stringResource(R.string.plan_remove)) }
+        }
+        if (choosing) {
+            val candidates = goals.filter { it.key != g.key && !GoalFallbacks.wouldCycle(refs, g.key, it.key) }
+            if (candidates.isEmpty()) Muted(stringResource(R.string.goal_fallback_no_candidates))
+            candidates.forEach { c ->
+                TextButton(onClick = {
+                    choosing = false
+                    refused = false
+                    vm.setFallback(g.key, c.key) { refused = true }
+                }) { Text(c.title) }
+            }
+        }
+        if (refused) Text(stringResource(R.string.goal_fallback_cycle), color = MaterialTheme.colorScheme.error)
     }
 }

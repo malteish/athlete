@@ -270,10 +270,18 @@ class PlanViewModel @Inject constructor(
 
     fun saveGoal(goal: Goal, isNew: Boolean, onDone: (String) -> Unit) {
         viewModelScope.launch {
-            val key = if (isNew) store.newGoalKey(goal.title) else goal.key
-            store.saveGoal(goal.copy(key = key), if (isNew) null else store.goalCreated(key))
-            onDone(key)
+            onDone(store.saveGoal(goal, isNew))
         }
+    }
+
+    /** Sets or removes the fallback of [key]; [onRefused] when it would close a cycle (spec 3.6). */
+    fun setFallback(key: String, fallbackKey: String?, onRefused: () -> Unit) {
+        viewModelScope.launch { if (!store.setFallback(key, fallbackKey)) onRefused() }
+    }
+
+    /** Only ever on the user's explicit action (spec 3.6). */
+    fun activateFallback(key: String, active: Boolean) {
+        viewModelScope.launch { store.activateFallback(key, active) }
     }
 
     fun deleteGoal(key: String, onDone: () -> Unit) {

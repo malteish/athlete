@@ -182,6 +182,25 @@ class MigrationTest {
     }
 
     @Test
+    fun migration7To8KeepsGoalsAndMatchesExportedSchema() = withConnection { connection ->
+        createFromSchema(connection, version = 7)
+        connection.execSQL("INSERT INTO goal (`key`, title, type, metric, unit, direction, target_value, window_start, window_end, required_weeks, min_coverage, event_date, event_details, notes, closed, created_utc_ms) VALUES ('trail', 'Trail', 'event', 'finish', 'event', 'at_least', NULL, NULL, NULL, NULL, NULL, '2027-09-18', '50 km', NULL, 0, 1)")
+
+        AppDatabase.MIGRATION_7_8.migrate(connection)
+
+        assertSchema(connection, version = 8)
+        connection.prepare("SELECT title, fallback_key, fallback_activated_utc_ms FROM goal WHERE `key` = 'trail'").use { row ->
+            check(row.step())
+            assertEquals("Trail", row.getText(0))
+            assertEquals(true, row.isNull(1), "no fallback after the migration")
+            assertEquals(true, row.isNull(2))
+        }
+        connection.execSQL("INSERT INTO hr_zone_set VALUES ('z', 'RUNNING', '2027-01-01', 1, 'THRESHOLDS', 140, 165, NULL, NULL, NULL, NULL, NULL, '', 0, 'Labor', NULL)")
+        connection.execSQL("INSERT INTO rest_day VALUES ('2027-01-02', 1)")
+        connection.execSQL("INSERT INTO field_test VALUES ('t', 'TALK', 1, '2027-01-03', 1, NULL, 'stages=120:C', NULL)")
+    }
+
+    @Test
     fun fullChainFromVersion1() = withConnection { connection ->
         createFromSchema(connection, version = 1)
         AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }

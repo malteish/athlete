@@ -37,6 +37,9 @@ import androidx.sqlite.execSQL
         GoalEntity::class,
         GoalMilestoneEntity::class,
         GoalEntryEntity::class,
+        HrZoneSetEntity::class,
+        RestDayEntity::class,
+        FieldTestEntity::class,
     ],
     version = AppDatabase.VERSION,
     exportSchema = true,
@@ -49,9 +52,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun morningDao(): MorningDao
     abstract fun strengthDao(): StrengthDao
     abstract fun planDao(): PlanDao
+    abstract fun trainingDao(): TrainingDao
 
     companion object {
-        const val VERSION = 7
+        const val VERSION = 8
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -99,7 +103,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+        /** Version 8 adds zones, rest days, field tests and fallback goals (stage 4). Existing rows are untouched. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MIGRATION_7_8_SQL.forEach(connection::execSQL)
+            }
+        }
+
+        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
     }
 }
 
@@ -162,4 +173,14 @@ internal val MIGRATION_6_7_SQL = listOf(
     "CREATE INDEX `index_goal_milestone_goal_key` ON `goal_milestone` (`goal_key`)",
     "CREATE TABLE `goal_entry` (`id` TEXT NOT NULL, `goal_key` TEXT NOT NULL, `local_date` TEXT NOT NULL, `value` REAL NOT NULL, `note` TEXT, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))",
     "CREATE INDEX `index_goal_entry_goal_key` ON `goal_entry` (`goal_key`)",
+)
+
+/** Zones, rest days, field tests and fallback goals; must match `schemas/…/8.json` (MigrationTest checks that). */
+internal val MIGRATION_7_8_SQL = listOf(
+    "ALTER TABLE `goal` ADD COLUMN `fallback_key` TEXT",
+    "ALTER TABLE `goal` ADD COLUMN `fallback_activated_utc_ms` INTEGER",
+    "CREATE TABLE `hr_zone_set` (`id` TEXT NOT NULL, `sport` TEXT NOT NULL, `valid_from` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, `anchor` TEXT NOT NULL, `threshold1_bpm` INTEGER, `threshold2_bpm` INTEGER, `rest_bpm` INTEGER, `max_bpm` INTEGER, `max_source` TEXT, `age_years` INTEGER, `scheme` TEXT, `percents` TEXT NOT NULL, `upper_inclusive` INTEGER NOT NULL, `source` TEXT NOT NULL, `protocol` TEXT, PRIMARY KEY(`id`))",
+    "CREATE TABLE `rest_day` (`local_date` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`local_date`))",
+    "CREATE TABLE `field_test` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `method_version` INTEGER NOT NULL, `local_date` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, `source_session_id` TEXT, `inputs` TEXT NOT NULL, `note` TEXT, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_field_test_kind` ON `field_test` (`kind`)",
 )

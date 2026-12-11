@@ -100,6 +100,7 @@ class AppViewModel @Inject constructor(
 
     fun pause() = engine.pause()
     fun resume() = engine.resume()
+    fun markLoadEnd(posture: malteish.athlete.training.RecoveryPosture, mode: malteish.athlete.training.RecoveryMode) = engine.markLoadEnd(posture, mode)
     suspend fun stop(): String? = engine.stop()
 
     fun continueSession(session: SessionEntity) {

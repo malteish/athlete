@@ -116,6 +116,7 @@ fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> 
                 BigValue(stringResource(R.string.live_time), Format.duration(live.activeMs(now)))
                 Muted(stringResource(R.string.live_elapsed, Format.duration(now - live.startUtcMs)))
                 BigValue(stringResource(R.string.live_hr), heartRateText(live, sensor, now))
+                malteish.athlete.ui.training.RecoveryBlock(live, now, app)
                 if (live.outdoor) {
                     val locale = LocalConfiguration.current.locales[0]
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
