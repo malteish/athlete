@@ -35,7 +35,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
+import malteish.athlete.ui.morning.MorningMeasureScreen
+import malteish.athlete.ui.morning.MorningProtocolScreen
+import malteish.athlete.ui.morning.MorningResultScreen
+import malteish.athlete.ui.morning.MorningTrendScreen
 
 /** The four areas of spec 6; Profile is reached from the top bar. */
 enum class Tab(val title: Int, val icon: Int) {
@@ -53,6 +58,10 @@ sealed interface Route {
     data object Profile : Route
     data object Sensor : Route
     data object About : Route
+    data object Morning : Route
+    data class MorningResult(val id: String) : Route
+    data object MorningTrend : Route
+    data object MorningProtocol : Route
 
     fun encode(): String = when (this) {
         is Main -> "main:${tab.name}"
@@ -61,6 +70,10 @@ sealed interface Route {
         Profile -> "profile"
         Sensor -> "sensor"
         About -> "about"
+        Morning -> "morning"
+        is MorningResult -> "morning-result:$id"
+        MorningTrend -> "morning-trend"
+        MorningProtocol -> "morning-protocol"
     }
 
     companion object {
@@ -71,6 +84,10 @@ sealed interface Route {
             s == "profile" -> Profile
             s == "sensor" -> Sensor
             s == "about" -> About
+            s == "morning" -> Morning
+            s.startsWith("morning-result:") -> MorningResult(s.removePrefix("morning-result:"))
+            s == "morning-trend" -> MorningTrend
+            s == "morning-protocol" -> MorningProtocol
             else -> Main(Tab.TODAY)
         }
     }
@@ -111,11 +128,14 @@ fun rememberNavigator(): Navigator {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int) {
+fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int, openMorningRequests: Int = 0) {
     val live by app.live.collectAsStateWithLifecycle()
 
     LaunchedEffect(openLiveRequests) {
         if (openLiveRequests > 0) navigator.push(Route.Live)
+    }
+    LaunchedEffect(openMorningRequests) {
+        if (openMorningRequests > 0) navigator.push(Route.Morning)
     }
     BackHandler(enabled = navigator.stack.size > 1) { navigator.back() }
 
@@ -182,6 +202,10 @@ fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int) {
                     StatusScreen(status)
                 }
                 Route.Live -> Unit
+                Route.Morning -> MorningMeasureScreen(viewModel(), navigator)
+                is Route.MorningResult -> MorningResultScreen(route.id, viewModel(), onDeleted = { navigator.back() })
+                Route.MorningTrend -> MorningTrendScreen(viewModel(), navigator)
+                Route.MorningProtocol -> MorningProtocolScreen(viewModel(), onDone = { navigator.back() })
             }
         }
     }
@@ -194,6 +218,10 @@ private fun titleOf(route: Route): Int = when (route) {
     Route.Profile -> R.string.title_profile
     Route.Sensor -> R.string.title_sensor
     Route.About -> R.string.title_about
+    Route.Morning -> R.string.morning_title
+    is Route.MorningResult -> R.string.morning_result_title
+    Route.MorningTrend -> R.string.morning_trend_title
+    Route.MorningProtocol -> R.string.morning_protocol
 }
 
 /** The running session is one tap away from every area (spec 6). */

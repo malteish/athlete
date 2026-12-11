@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -127,6 +128,8 @@ fun TimeSeriesChart(
     modifier: Modifier = Modifier,
     bands: List<ChartBand> = emptyList(),
     height: Dp = 200.dp,
+    /** Vertical dashed lines at these x positions, e.g. where a protocol changed. */
+    markers: List<Long> = emptyList(),
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -233,7 +236,7 @@ fun TimeSeriesChart(
                 },
         ) {
             Canvas(Modifier.fillMaxWidth().height(height)) {
-                drawChart(series, bands, viewport.visible, xAxis, yUnit, selection, layout, measurer, labelStyle, onSurface, muted, shade)
+                drawChart(series, bands, viewport.visible, xAxis, yUnit, selection, layout, measurer, labelStyle, onSurface, muted, shade, markers)
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -295,6 +298,7 @@ private fun DrawScope.drawChart(
     onSurface: Color,
     muted: Color,
     shade: Color,
+    markers: List<Long> = emptyList(),
 ) {
     val left = layout.left
     val top = layout.top
@@ -322,6 +326,10 @@ private fun DrawScope.drawChart(
             val x0 = x(b.startX).coerceAtLeast(left)
             val x1 = x(b.endX).coerceAtMost(right)
             drawRect(shade, Offset(x0, top), Size(x1 - x0, bottom - top))
+        }
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+        for (m in markers) {
+            if (m in from..to) drawLine(ChartColors.marker, Offset(x(m), top), Offset(x(m), bottom), 1.5.dp.toPx(), pathEffect = dash)
         }
     }
     // Y grid and labels; the unit above the axis.

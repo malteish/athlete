@@ -28,6 +28,7 @@ import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.SessionListRow
 import malteish.athlete.recording.SessionState
 import malteish.athlete.recording.Sport
+import malteish.athlete.ui.morning.MorningTodayCard
 
 /** Current time on the engine clock, updated every second. */
 @Composable
@@ -72,6 +73,7 @@ fun TodayScreen(app: AppViewModel, navigator: Navigator) {
             }
         }
         if (interrupted.size > 1) Muted(stringResource(R.string.today_more_interrupted, interrupted.size - 1))
+        MorningTodayCard(navigator)
 
         val last = sessions?.firstOrNull { it.state == SessionState.FINISHED.name }
         SectionCard(stringResource(R.string.today_last_session)) {
