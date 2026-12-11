@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
-import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.PlanDao
 import java.util.Locale
 import kotlinx.coroutines.flow.filterNotNull
@@ -226,12 +225,12 @@ class PlanViewModel @Inject constructor(
                 Toast.makeText(context, R.string.plan_start_strength_active, Toast.LENGTH_LONG).show()
                 return@launch
             }
-            if (RestoreSwitch.pending(context.filesDir)) {
+            val target = store.pin(planId, sessionKey) ?: return@launch
+            val id = strength.start(target.session.toTemplate("plan", now()), keepTemplateId = false)
+            if (id == null) {
                 Toast.makeText(context, R.string.restore_pending_blocks_recording, Toast.LENGTH_LONG).show()
                 return@launch
             }
-            val target = store.pin(planId, sessionKey) ?: return@launch
-            val id = strength.start(target.session.toTemplate("plan", now()), keepTemplateId = false)
             store.link(id, KIND_STRENGTH, target)
             onStarted(id)
         }

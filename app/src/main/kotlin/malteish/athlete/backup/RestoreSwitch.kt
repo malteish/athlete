@@ -3,6 +3,8 @@ package malteish.athlete.backup
 import android.content.Context
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import malteish.athlete.data.AppDatabase
 
 /**
@@ -12,11 +14,23 @@ import malteish.athlete.data.AppDatabase
  * an aborted staging are removed and the current data stay as they are.
  */
 object RestoreSwitch {
+    /** Serializes publishing a pending restore with the checks and writes that start a recording. */
+    internal val recordingStart = Mutex()
+
     /**
      * Whether a restore is being staged or waits for the restart. New recordings must not start meanwhile: the
      * switch at the next start replaces the database and raw files, so they would be lost.
      */
     fun pending(filesDir: File): Boolean = File(File(filesDir, BackupManager.RESTORE_DIR), BackupManager.STAGED).exists()
+
+    internal suspend fun reserveStaging(filesDir: File, recording: suspend () -> Boolean): File = recordingStart.withLock {
+        if (recording()) throw IllegalStateException("recording")
+        val staged = File(File(filesDir, BackupManager.RESTORE_DIR), BackupManager.STAGED)
+        check(!File(staged, BackupManager.READY).exists()) { "a restore is already ready" }
+        if (staged.exists() && !staged.deleteRecursively()) throw IOException("cannot clear restore staging directory")
+        if (!staged.mkdirs()) throw IOException("cannot create restore staging directory")
+        staged
+    }
 
     fun applyPending(context: Context) {
         apply(context.filesDir, context.getDatabasePath(AppDatabase.FILE_NAME), context.cacheDir)

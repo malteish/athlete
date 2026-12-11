@@ -7,6 +7,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Test
 
@@ -116,6 +121,29 @@ class RestoreSwitchTest {
         assertEquals("new db", db.readText())
         assertFalse(File(db.path + "-wal").exists())
         assertEquals("new raw", File(files, "raw/b/ecg.athraw").readText())
+    }
+
+    @Test
+    fun stagingWaitsForARecordingStartAndRejectsAnActiveRecording() = runTest {
+        val finishStarting = CompletableDeferred<Unit>()
+        var active = false
+        val starting = async {
+            RestoreSwitch.recordingStart.withLock {
+                finishStarting.await()
+                assertFalse(RestoreSwitch.pending(files))
+                active = true
+            }
+        }
+        yield()
+        val stage = async {
+            assertFailsWith<IllegalStateException> { RestoreSwitch.reserveStaging(files) { active } }
+        }
+        yield()
+        assertFalse(stage.isCompleted)
+        finishStarting.complete(Unit)
+        starting.await()
+        assertEquals("recording", stage.await().message)
+        assertFalse(RestoreSwitch.pending(files))
     }
 
     @Test

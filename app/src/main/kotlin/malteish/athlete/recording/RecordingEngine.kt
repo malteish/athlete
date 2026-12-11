@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.backup.RestoreSwitch
@@ -178,14 +179,18 @@ class RecordingEngine @Inject constructor(
     /** Starts a new session. Called by [RecordingService] after it is in the foreground. */
     suspend fun start(request: StartRequest): String? = withContext(dispatcher) {
         awaitRecovery()
-        if (active != null) return@withContext active?.id
+        RestoreSwitch.recordingStart.withLock { startSession(request) }
+    }
+
+    private suspend fun startSession(request: StartRequest): String? {
+        if (active != null) return active?.id
         if (morning.running) {
             reportStartError(context.getString(R.string.morning_busy_training))
-            return@withContext null
+            return null
         }
         if (RestoreSwitch.pending(context.filesDir)) {
             reportStartError(context.getString(R.string.restore_pending_blocks_recording))
-            return@withContext null
+            return null
         }
         val now = clock.nowUtcMs()
         val zone = ZoneId.systemDefault()
@@ -219,25 +224,29 @@ class RecordingEngine @Inject constructor(
         a.event(EventType.START, utcMs = now)
         a.event(EventType.CLOCK_ANCHOR, anchorDetail(), utcMs = now)
         begin(a, now)
-        id
+        return id
     }
 
     /** Continues an interrupted session; the time in between stays a gap (spec 5.2). */
     suspend fun continueSession(id: String): Boolean = withContext(dispatcher) {
         awaitRecovery()
-        if (active != null) return@withContext false
+        RestoreSwitch.recordingStart.withLock { resumeInterrupted(id) }
+    }
+
+    private suspend fun resumeInterrupted(id: String): Boolean {
+        if (active != null) return false
         if (morning.running) {
             reportStartError(context.getString(R.string.morning_busy_training))
-            return@withContext false
+            return false
         }
         // Continuing writes into the database the staged restore will replace, just like a new session.
         if (RestoreSwitch.pending(context.filesDir)) {
             reportStartError(context.getString(R.string.restore_pending_blocks_recording))
-            return@withContext false
+            return false
         }
-        val s = dao.session(id) ?: return@withContext false
+        val s = dao.session(id) ?: return false
         val state = SessionState.valueOf(s.state)
-        val next = SessionStateMachine.next(state, SessionCommand.CONTINUE) ?: return@withContext false
+        val next = SessionStateMachine.next(state, SessionCommand.CONTINUE) ?: return false
         val events = dao.events(id).mapNotNull { e -> runCatching { TimedEvent(EventType.valueOf(e.type), e.utcMs) }.getOrNull() }
         val sport = Sport.valueOf(s.sport)
         val track = TrackBuilder.fromStored(sport, dao.locationFixes(id).map { it.toFix() }, activeIntervals(events))
@@ -250,7 +259,7 @@ class RecordingEngine @Inject constructor(
         a.event(EventType.CLOCK_ANCHOR, anchorDetail(), utcMs = now)
         dao.setState(id, next.name, null)
         begin(a, s.startUtcMs)
-        true
+        return true
     }
 
     /** Finishes an interrupted session at its last saved time. */

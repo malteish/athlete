@@ -193,7 +193,9 @@ ZIP ends with its end record.
    whether existing data will be replaced. A schema version newer than the app's is refused here.
 2. **Staging pass** after confirmation: the file is read again and unpacked into `files/restore/staged/`; each
    entry is stopped as soon as it exceeds its size from the preview pass. The manifest and the encryption mode
-   must match the preview. The bundled versioned Room schema supplies the tables, indices and Room identity.
+   must match the preview. Staging waits for any recording being started and refuses an active session,
+   morning measurement or strength workout. Reserving the staging directory blocks new recordings until
+   the restore is switched in or staging fails. The bundled versioned Room schema supplies the tables, indices and Room identity.
    Application table rows are loaded in one transaction, row counts compared, and `user_version` set. References are checked: every row with a
    `session_id` points to a session, every strength entry, set and correction to its workout (`workout_id`), every
    strength set to its entry and every template line to its template, and every `raw_stream.file_name` names a

@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
 import malteish.athlete.BuildConfig
 import malteish.athlete.data.AppDatabase
 import malteish.athlete.data.SessionDao
+import malteish.athlete.data.StrengthDao
 import malteish.athlete.recording.RawStreamCodec
 import malteish.athlete.recording.MorningGate
 import malteish.athlete.recording.RecordingEngine
@@ -113,6 +114,7 @@ class BackupManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val database: AppDatabase,
     private val dao: SessionDao,
+    private val strengthDao: StrengthDao,
     private val engine: RecordingEngine,
     private val morning: MorningGate,
 ) {
@@ -391,12 +393,9 @@ class BackupManager @Inject constructor(
      */
     suspend fun stage(preview: RestorePreview, passphrase: CharArray?) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (engine.live.value.sessionId != null || morning.running) throw IllegalStateException("recording")
-            check(!restoreReady()) { "a restore is already ready" }
-            val root = File(context.filesDir, RESTORE_DIR)
-            val staged = File(root, STAGED)
-            if (staged.exists() && !staged.deleteRecursively()) throw IOException("cannot clear restore staging directory")
-            if (!staged.mkdirs()) throw IOException("cannot create restore staging directory")
+            val staged = RestoreSwitch.reserveStaging(context.filesDir) {
+                engine.live.value.sessionId != null || morning.running || strengthDao.activeWorkout() != null
+            }
             try {
                 if (staged.usableSpace < preview.neededBytes) throw IOException("ENOSPC: not enough space for restore")
                 val archive = File(staged, "archive")
