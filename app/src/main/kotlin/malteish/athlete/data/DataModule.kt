@@ -28,5 +28,8 @@ object DataModule {
     fun sessionDao(database: AppDatabase): SessionDao = database.sessionDao()
 
     @Provides
+    fun settingDao(database: AppDatabase): SettingDao = database.settingDao()
+
+    @Provides
     fun sensorDeviceDao(database: AppDatabase): SensorDeviceDao = database.sensorDeviceDao()
 }

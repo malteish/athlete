@@ -39,7 +39,7 @@ jobs:
           echo "code=$(( major * 1000000 + minor * 10000 + patch * 100 ))" >>"$GITHUB_OUTPUT"
 
       - name: Tests and lint
-        run: ./gradlew :core:plan:test :core:recording:test :core:hrv:test :app:testStableDebugUnitTest :app:lintStableRelease --console=plain
+        run: ./gradlew :core:plan:test :core:recording:test :core:backup:test :core:hrv:test :app:testStableDebugUnitTest :app:lintStableRelease --console=plain
 
       - name: Build signed APK
         env:

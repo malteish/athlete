@@ -128,6 +128,8 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
             MetricRow(stringResource(R.string.metric_hr_gaps), hr.gapCount.toString(), null, stringResource(R.string.explain_hr_gaps))
         }
 
+        SessionEntriesCard(sessionId)
+
         SectionCard(stringResource(R.string.detail_hr_curve)) { HrChart(d, viewport, zone) }
 
         SectionCard(stringResource(R.string.detail_hrv)) {

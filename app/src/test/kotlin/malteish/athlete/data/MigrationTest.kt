@@ -58,6 +58,31 @@ class MigrationTest {
     }
 
     @Test
+    fun migration3To4KeepsSessionsAndMatchesExportedSchema() = withConnection { connection ->
+        createFromSchema(connection, version = 3)
+        connection.execSQL(
+            "INSERT INTO session (id, sport, outdoor, state, start_utc_ms, end_utc_ms, time_zone, local_date, last_seq, " +
+                "last_persisted_utc_ms, sensor_id, sensor_name) VALUES ('s', 'RUNNING', 1, 'FINISHED', 1, 2, 'Europe/Berlin', '2026-12-09', 7, 2, 'id', 'H10')",
+        )
+
+        AppDatabase.MIGRATION_3_4.migrate(connection)
+
+        assertSchema(connection, version = 4)
+        // Existing sessions become recorded sessions without an interval program.
+        connection.prepare("SELECT last_seq, sensor_name, manual, program FROM session WHERE id = 's'").use { row ->
+            check(row.step())
+            assertEquals(7, row.getLong(0))
+            assertEquals("H10", row.getText(1))
+            assertEquals(0, row.getLong(2))
+            check(row.isNull(3))
+        }
+        connection.execSQL(
+            "INSERT INTO session_correction (id, session_id, field, value, created_utc_ms, revoked_utc_ms) VALUES ('c', 's', 'RPE', '6', 3, NULL)",
+        )
+        connection.execSQL("INSERT INTO setting (`key`, value) VALUES ('interval_setup', 'warm=5')")
+    }
+
+    @Test
     fun fullChainFromVersion1() = withConnection { connection ->
         createFromSchema(connection, version = 1)
         AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }

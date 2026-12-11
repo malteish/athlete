@@ -60,6 +60,12 @@
             android:exported="false"
             android:foregroundServiceType="health|connectedDevice|location" />
 
+        <!-- Daily backup into the folder chosen by the user (spec 4). Only the system may bind it. -->
+        <service
+            android:name=".backup.BackupJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

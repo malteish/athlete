@@ -100,6 +100,7 @@ dependencies {
     implementation(project(":core:plan"))
     implementation(project(":core:recording"))
     implementation(project(":core:hrv"))
+    implementation(project(":core:backup"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
