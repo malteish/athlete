@@ -75,7 +75,10 @@ class RecordingService : Service() {
                 val id = intent.getStringExtra(EXTRA_SESSION_ID)
                 val outdoor = intent.getBooleanExtra(EXTRA_OUTDOOR, false)
                 if (id != null && enterForeground(outdoor)) {
-                    scope.launch { if (runCatching { engine.continueSession(id) }.getOrDefault(false)) watch() else shutDown() }
+                    scope.launch {
+                        runCatching { engine.continueSession(id) }.onFailure { Log.e("RecordingService", "Could not continue session", it) }
+                        watch()
+                    }
                 } else if (!inForeground) {
                     stopSelf()
                 }
