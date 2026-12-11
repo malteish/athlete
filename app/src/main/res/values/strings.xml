@@ -257,6 +257,7 @@
     <string name="hrv_intro">During exercise, HRV mostly tells you how clean the strap signal was, and is a curiosity. Statements about recovery need measurements at rest under the same conditions every time.</string>
     <string name="hrv_invalid">not valid</string>
     <string name="hrv_reason_artifacts">More than %1$d %% of the intervals had to be corrected (%2$s %%), so no figure is shown.</string>
+    <string name="hrv_reason_none">No stretch of at least %1$d RR intervals without a pause, gap or loss of contact, so no figure is shown.</string>
     <string name="hrv_reason_short">Less than %1$d s of usable data, so no figure is shown.</string>
     <string name="metric_rmssd">RMSSD</string>
     <string name="metric_ln_rmssd">ln RMSSD</string>

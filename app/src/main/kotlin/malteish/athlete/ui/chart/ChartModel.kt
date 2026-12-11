@@ -63,7 +63,10 @@ interface XAxis {
     fun label(x: Long, from: Long, to: Long): String
 }
 
-/** Time since [originMs]: m:ss below an hour of visible span, else h:mm. Ticks at round durations. */
+/**
+ * Time since [originMs]: m:ss while the visible range ends within the first hour, else h:mm, or h:mm:ss when
+ * zoomed in to [SECONDS_SPAN_MS] or less (ticks can then be seconds apart). Ticks at round durations.
+ */
 class ElapsedTimeAxis(private val originMs: Long) : XAxis {
     override fun ticks(from: Long, to: Long, maxCount: Int): List<Long> {
         val span = (to - from).coerceAtLeast(1)
@@ -76,14 +79,18 @@ class ElapsedTimeAxis(private val originMs: Long) : XAxis {
         val s = Math.floorDiv(x - originMs, 1000L)
         val sign = if (s < 0) "-" else ""
         val a = abs(s)
-        return if (to - originMs < 3_600_000L) {
-            String.format(Locale.ROOT, "%s%d:%02d", sign, a / 60, a % 60)
-        } else {
-            String.format(Locale.ROOT, "%s%d:%02d", sign, a / 3600, (a % 3600) / 60)
+        return when {
+            to - originMs < 3_600_000L -> String.format(Locale.ROOT, "%s%d:%02d", sign, a / 60, a % 60)
+            to - from <= SECONDS_SPAN_MS -> String.format(Locale.ROOT, "%s%d:%02d:%02d", sign, a / 3600, (a % 3600) / 60, a % 60)
+            else -> String.format(Locale.ROOT, "%s%d:%02d", sign, a / 3600, (a % 3600) / 60)
         }
     }
 
-    private companion object {
+    companion object {
+        /** Visible spans up to this long label hours with seconds. */
+        const val SECONDS_SPAN_MS = 10 * 60_000L
+
+        private
         val ELAPSED_STEPS = listOf(1, 2, 5, 10, 15, 30).map { it * 1_000L } +
             listOf(1, 2, 5, 10, 15, 30).map { it * 60_000L } +
             listOf(1, 2, 3, 6, 12, 24).map { it * 3_600_000L }

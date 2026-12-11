@@ -73,11 +73,7 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
     }
     val zone = runCatching { ZoneId.of(d.session.timeZone) }.getOrDefault(ZoneId.systemDefault())
     // One time axis for all session charts: zooming one zooms them all (spec 3.8).
-    val viewport = rememberChartViewport(
-        d.session.startUtcMs,
-        maxOf(d.endUtcMs, d.hr.lastOrNull()?.utcMs?.plus(1) ?: 0L),
-        minSpan = MIN_VISIBLE_MS,
-    )
+    val viewport = rememberChartViewport(d.session.startUtcMs, chartEndMs(d), minSpan = MIN_VISIBLE_MS)
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(

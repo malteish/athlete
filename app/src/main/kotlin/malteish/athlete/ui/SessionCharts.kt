@@ -41,8 +41,14 @@ import malteish.athlete.ui.chart.SeriesEmphasis
 import malteish.athlete.ui.chart.SeriesStyle
 import malteish.athlete.ui.chart.TimeSeriesChart
 
-/** Paused or interrupted time between the start and [end]: everything outside the active intervals. */
-internal fun pausedBands(d: SessionDetails, end: Long): List<ChartBand> {
+/** End of the session charts' time axis: the session end, or the last heart-rate value if it is later. */
+internal fun chartEndMs(d: SessionDetails): Long = maxOf(d.endUtcMs, d.hr.lastOrNull()?.utcMs?.plus(1) ?: 0L)
+
+/**
+ * Paused or interrupted time between the start and [end]: everything outside the active intervals. Takes the end
+ * from [d], not from the viewport, whose domain is only updated after composition and would lag one refresh.
+ */
+internal fun pausedBands(d: SessionDetails, end: Long = chartEndMs(d)): List<ChartBand> {
     val bands = mutableListOf<ChartBand>()
     var cursor = d.session.startUtcMs
     for (iv in d.active) {
@@ -68,7 +74,7 @@ internal fun HrChart(d: SessionDetails, viewport: ChartViewport, zone: ZoneId) {
     val res = LocalResources.current
     val label = stringResource(R.string.detail_hr_curve)
     val series = remember(d) { listOf(ChartSeries(label, valid.map { ChartPoint(it.utcMs, it.bpm.toDouble()) }, maxGapX = HR_GAP_MS)) }
-    val bands = remember(d) { pausedBands(d, viewport.domain.end) }
+    val bands = remember(d) { pausedBands(d) }
     val axis = remember(d.session.startUtcMs) { ElapsedTimeAxis(d.session.startUtcMs) }
     val description = stringResource(
         R.string.chart_hr_description, valid.minOf { it.bpm }, valid.maxOf { it.bpm }, Format.duration(d.endUtcMs - d.session.startUtcMs),
@@ -119,7 +125,8 @@ internal fun HrvSection(d: SessionDetails, hrv: HrvResult, viewport: ChartViewpo
     when (hrv.validity) {
         HrvValidity.TOO_MANY_ARTIFACTS -> Muted(stringResource(R.string.hrv_reason_artifacts, maxPct, fmt(locale, c.artifactPercent ?: 0.0, 1)))
         HrvValidity.TOO_SHORT -> Muted(stringResource(R.string.hrv_reason_short, (hp.minValidMs / 1000).toInt()))
-        HrvValidity.NO_RR, HrvValidity.VALID -> Unit
+        HrvValidity.NO_RR -> Muted(stringResource(R.string.hrv_reason_none, cp.minSegmentBeats))
+        HrvValidity.VALID -> Unit
     }
     MetricRow(
         stringResource(R.string.metric_ln_rmssd),
@@ -234,7 +241,7 @@ private fun RrChart(d: SessionDetails, hrv: HrvResult, raw: Boolean, viewport: C
         Muted(stringResource(R.string.hrv_no_segments))
         return
     }
-    val bands = remember(d) { pausedBands(d, viewport.domain.end) }
+    val bands = remember(d) { pausedBands(d) }
     val axis = remember(d.session.startUtcMs) { ElapsedTimeAxis(d.session.startUtcMs) }
     val ys = series[0].points.map { it.y }
     TimeSeriesChart(
@@ -285,7 +292,7 @@ private fun RmssdChart(d: SessionDetails, hrv: HrvResult, viewport: ChartViewpor
         Muted(stringResource(R.string.hrv_no_windows, (p.windowMs / 1000).toInt(), p.maxArtifactPercent.roundToInt()))
         return
     }
-    val bands = remember(d) { pausedBands(d, viewport.domain.end) }
+    val bands = remember(d) { pausedBands(d) }
     val axis = remember(d.session.startUtcMs) { ElapsedTimeAxis(d.session.startUtcMs) }
     TimeSeriesChart(
         series = series,

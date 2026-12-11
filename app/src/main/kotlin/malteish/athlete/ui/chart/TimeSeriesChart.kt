@@ -138,8 +138,11 @@ fun TimeSeriesChart(
     var selection by remember { mutableStateOf<ChartSelection?>(null) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     val currentSeries by rememberUpdatedState(series)
-    // Keep a selection pointing at the same x when the data refreshes.
-    LaunchedEffect(series) { selection = selection?.let { select(series, it.x) } }
+    // Keep a selection on the same value when the data refreshes (live sessions refresh every few seconds):
+    // anchor at the selected point, not at the tapped x, which may only have matched with the finger tolerance.
+    LaunchedEffect(series) {
+        selection = selection?.let { s -> select(series, s.hits.firstNotNullOfOrNull { it }?.point?.x ?: s.x) }
+    }
 
     val layout = with(density) { PlotLayout(left = 44.dp.toPx(), top = 18.dp.toPx(), right = 8.dp.toPx(), bottom = 20.dp.toPx()) }
     fun xAt(px: Float): Long {

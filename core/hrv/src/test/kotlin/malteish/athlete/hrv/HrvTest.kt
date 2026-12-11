@@ -85,4 +85,38 @@ class HrvTest {
         assertEquals(0.0, RmssdWindow(0, 0, 0, 0, 0, null).artifactPercent)
         assertNull(RmssdWindow(0, 0, 0, 0, 0, null).rmssdMs)
     }
+
+    @Test
+    fun emptyInputHasNoFigures() {
+        val r = analyseHrv(RrInput(emptyList()))
+        assertEquals(HrvValidity.NO_RR, r.validity)
+        assertNull(r.rmssdMs)
+        assertNull(r.sdnnMs)
+        assertNull(r.correction.artifactPercent)
+        assertTrue(r.windows.isEmpty())
+    }
+
+    @Test
+    fun singleNotificationIsTooShortToJudge() {
+        val r = analyseHrv(RrInput(listOf(RrNotification(10_000, intArrayOf(1024, 1024, 1024)))))
+        assertEquals(HrvValidity.NO_RR, r.validity, "a lone short segment leaves nothing analysed")
+        assertEquals(3, r.correction.count(RawStatus.SHORT_SEGMENT))
+        assertEquals(listOf(8_000L, 9_000L, 10_000L), r.correction.raw.map { it.timeMs }, "beat times count back from receipt")
+    }
+
+    @Test
+    fun allImpossibleValuesAreTooManyArtifacts() {
+        val r = analyseHrv(Stream().beats(List(40) { 250.0 }).input())
+        assertEquals(HrvValidity.TOO_MANY_ARTIFACTS, r.validity)
+        assertEquals(100.0, r.correction.artifactPercent)
+        assertTrue(r.correction.segments.isEmpty())
+        assertNull(r.rmssdMs)
+    }
+
+    @Test
+    fun rrUnitIsOneOver1024SecondsWithoutRounding() {
+        assertEquals(1000.0, rr1024ToMs(1024))
+        assertEquals(0.9765625, rr1024ToMs(1))
+        assertEquals(63_999.0234375, rr1024ToMs(65_535))
+    }
 }

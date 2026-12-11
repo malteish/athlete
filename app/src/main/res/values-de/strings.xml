@@ -255,6 +255,7 @@
     <string name="hrv_intro">Während Bewegung zeigt die HRV vor allem, wie sauber das Signal des Gurts war, und ist eher ein Neugierwert. Aussagen über Erholung brauchen Messungen in Ruhe, jedes Mal unter gleichen Bedingungen.</string>
     <string name="hrv_invalid">nicht gültig</string>
     <string name="hrv_reason_artifacts">Mehr als %1$d %% der Abstände mussten korrigiert werden (%2$s %%), deshalb wird kein Wert gezeigt.</string>
+    <string name="hrv_reason_none">Kein Abschnitt mit mindestens %1$d RR-Abständen ohne Pause, Lücke oder Kontaktverlust, deshalb wird kein Wert gezeigt.</string>
     <string name="hrv_reason_short">Weniger als %1$d s auswertbare Daten, deshalb wird kein Wert gezeigt.</string>
     <string name="metric_rmssd">RMSSD</string>
     <string name="metric_ln_rmssd">ln RMSSD</string>

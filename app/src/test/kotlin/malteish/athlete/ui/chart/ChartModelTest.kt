@@ -87,6 +87,10 @@ class ChartModelTest {
         assertEquals(listOf(1_030_000L, 1_040_000L, 1_050_000L), axis.ticks(1_025_000, 1_055_000, 3))
         // Spans reaching past an hour switch to h:mm.
         assertEquals("1:05", axis.label(1_000_000 + 65 * 60_000L, 1_000_000, 1_000_000 + 2 * 3_600_000L))
+        // Zoomed in past the first hour, ticks may be seconds apart: labels keep the seconds.
+        val t = 1_000_000 + 3_725_000L
+        assertEquals("1:02:05", axis.label(t, t - 60_000, t + 60_000))
+        assertEquals("1:02", axis.label(t, t - 30 * 60_000L, t + 30 * 60_000L))
     }
 
     @Test
