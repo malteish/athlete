@@ -1,0 +1,52 @@
+# Method sheet: recovery heart rate
+
+Method sheet in the sense of spec 3.9 ("Erholungspuls"). Reference implementation: `core/training`
+(`Recovery.kt`); the worked example below is the unit test `RecoveryTest.workedExample_byHand`. Background:
+research report [01](../research/01-endurance-physiology.md), section 4.11.
+
+| Part | Version | Constant |
+|---|---|---|
+| Recovery heart rate | 1 | `RecoveryParams.VERSION` |
+
+## Procedure
+
+During a recording, the live screen offers **"Erholungspuls messen (60 s)"**. It is voluntary.
+
+1. The user picks posture (standing, sitting, lying, walking) and recovery (passive or active) on the live screen;
+   default standing, passive.
+2. Tapping the button defines the **end of load**: the session is paused at that moment (so the 60 s do not count
+   as active time or load) and an event `RECOVERY_START` with posture and recovery is stored.
+3. The screen counts down 60 s and vibrates at the end. The strap keeps recording heart rate during the pause.
+4. Afterwards the user resumes or stops. Stopping before the 60 s are over leaves no pair and so no result.
+
+The result is computed from the stored heart rate whenever the session is shown; nothing else is stored.
+
+## Inputs and rule
+
+| Input | Unit | Rule |
+|---|---|---|
+| End of load | UTC ms | the moment of the tap |
+| Heart rate at the end | bpm | mean of the valid values received in [end − 5 s, end], at least 2 values |
+| Heart rate 60 s later | bpm | mean of the valid values received in [end + 55 s, end + 60 s], at least 2 values |
+| Posture, recovery | – | as chosen; shown with the result |
+
+**Recovery heart rate = heart rate at the end − heart rate 60 s later**, in bpm. Without both values there is no
+result ("kein Messpaar"). 5 s windows smooth single beats and the strap's update rhythm (product convention).
+
+## Worked example (with a gap)
+
+End of load at 100 s. Valid values: 149 (90 s), 150 (96 s), 152 (98 s), 154 (100 s), 130 (130 s), 121 (154 s),
+120 (155 s), 118 (157 s), 116 (160 s), 110 (161 s). Between 100 s and 130 s and between 130 s and 154 s nothing
+arrived (gaps); they do not matter, only the two windows do.
+
+- At the end: window 95–100 s → 150, 152, 154 → **152 bpm** (149 at 90 s is outside).
+- 60 s later: window 155–160 s → 120, 118, 116 → **118 bpm** (121 at 154 s and 110 at 161 s are outside).
+- Recovery heart rate = 152 − 118 = **34 bpm**, standing, passive.
+
+If the session stops at 130 s, the second window is empty: no result.
+
+## Limits
+
+Recovery heart rate depends strongly on the effort before, posture, active or passive recovery and surroundings;
+compare only like with like. Its meaning for training status is ambiguous (Daanen et al. 2012). The app makes no
+health statement about it.

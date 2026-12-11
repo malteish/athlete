@@ -1,0 +1,67 @@
+package malteish.athlete.training
+
+import malteish.athlete.recording.HrPoint
+
+/*
+ * Recovery heart rate (spec 3.9 "Erholungspuls", method sheet docs/methods/recovery-hr.md): heart rate at the defined
+ * end of load minus heart rate 60 s later, with documented posture and active or passive recovery. Without a pair
+ * of measurements there is no result.
+ */
+
+object RecoveryParams {
+    const val VERSION = 1
+
+    /** Each of the two values is the mean of the valid values in a window of this length … */
+    const val WINDOW_MS = 5_000L
+
+    /** … holding at least this many values. */
+    const val MIN_VALUES = 2
+
+    const val AFTER_MS = 60_000L
+}
+
+/** Stored by name; do not rename. */
+enum class RecoveryPosture { STANDING, SITTING, LYING, WALKING }
+
+/** Stored by name; do not rename. */
+enum class RecoveryMode { PASSIVE, ACTIVE }
+
+data class RecoveryMark(val endUtcMs: Long, val posture: RecoveryPosture, val mode: RecoveryMode) {
+    /** Event detail form, e.g. `posture=STANDING;mode=PASSIVE`. */
+    fun encode(): String = "posture=${posture.name};mode=${mode.name}"
+
+    companion object {
+        fun decode(endUtcMs: Long, detail: String?): RecoveryMark? {
+            val map = detail.orEmpty().split(';').mapNotNull { part -> part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+            val posture = map["posture"]?.let { runCatching { RecoveryPosture.valueOf(it) }.getOrNull() } ?: return null
+            val mode = map["mode"]?.let { runCatching { RecoveryMode.valueOf(it) }.getOrNull() } ?: return null
+            return RecoveryMark(endUtcMs, posture, mode)
+        }
+    }
+}
+
+enum class RecoveryProblem { NO_VALUES_AT_END, NO_VALUES_AFTER_60_S }
+
+sealed interface RecoveryResult {
+    data class Ok(val atEndBpm: Double, val after60Bpm: Double, val endCount: Int, val afterCount: Int) : RecoveryResult {
+        /** Heart rate at the end minus heart rate 60 s later, bpm. */
+        val dropBpm: Double get() = atEndBpm - after60Bpm
+    }
+    data class NotAvailable(val problem: RecoveryProblem) : RecoveryResult
+}
+
+object RecoveryHr {
+    /**
+     * HR at the end = mean of the valid values received in [end − 5 s, end]; HR 60 s later = mean of the valid values
+     * in [end + 55 s, end + 60 s]. Each needs at least two values.
+     */
+    fun compute(points: List<HrPoint>, endUtcMs: Long): RecoveryResult {
+        fun window(from: Long, to: Long) = points.filter { it.valid && it.utcMs in from..to }.map { it.bpm }
+        val atEnd = window(endUtcMs - RecoveryParams.WINDOW_MS, endUtcMs)
+        if (atEnd.size < RecoveryParams.MIN_VALUES) return RecoveryResult.NotAvailable(RecoveryProblem.NO_VALUES_AT_END)
+        val later = endUtcMs + RecoveryParams.AFTER_MS
+        val after = window(later - RecoveryParams.WINDOW_MS, later)
+        if (after.size < RecoveryParams.MIN_VALUES) return RecoveryResult.NotAvailable(RecoveryProblem.NO_VALUES_AFTER_60_S)
+        return RecoveryResult.Ok(atEnd.average(), after.average(), atEnd.size, after.size)
+    }
+}
