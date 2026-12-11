@@ -149,10 +149,17 @@ interface StrengthDao {
     @Query("DELETE FROM strength_entry WHERE id = :id")
     suspend fun deleteEntryRow(id: String)
 
-    /** Removes an exercise that has no sets yet (added by mistake). Entries with sets are corrected instead. */
+    @Query("DELETE FROM strength_correction WHERE target_id = :targetId")
+    suspend fun deleteTargetCorrections(targetId: String)
+
+    /**
+     * Removes an exercise that has no sets yet (added by mistake), with any exercise change made to it, so no
+     * correction is left pointing at nothing (an export would drop it). Entries with sets are corrected instead.
+     */
     @Transaction
     suspend fun deleteEmptyEntry(id: String): Boolean {
         if (setCount(id) > 0) return false
+        deleteTargetCorrections(id)
         deleteEntryRow(id)
         return true
     }
