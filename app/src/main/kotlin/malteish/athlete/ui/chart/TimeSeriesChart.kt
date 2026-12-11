@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -144,7 +143,7 @@ fun TimeSeriesChart(
         selection = selection?.let { s -> select(series, s.hits.firstNotNullOfOrNull { it }?.point?.x ?: s.x) }
     }
 
-    val layout = with(density) { PlotLayout(left = 44.dp.toPx(), top = 18.dp.toPx(), right = 8.dp.toPx(), bottom = 20.dp.toPx()) }
+    val layout = with(density) { PlotLayout(left = 44.dp.toPx(), top = 26.dp.toPx(), right = 8.dp.toPx(), bottom = 20.dp.toPx()) }
     fun xAt(px: Float): Long {
         val v = viewport.visible
         val w = (size.width - layout.left - layout.right).coerceAtLeast(1f)
@@ -236,42 +235,14 @@ fun TimeSeriesChart(
             Canvas(Modifier.fillMaxWidth().height(height)) {
                 drawChart(series, bands, viewport.visible, xAxis, yUnit, selection, layout, measurer, labelStyle, onSurface, muted, shade)
             }
-            if (selectedText.isNotEmpty()) {
-                val s = selection!!
-                val v = viewport.visible
-                val onLeftHalf = s.x < v.start + v.span / 2
-                Surface(
-                    modifier = Modifier
-                        .align(if (onLeftHalf) Alignment.TopEnd else Alignment.TopStart)
-                        .padding(start = 48.dp, end = 8.dp, top = 4.dp)
-                        .widthIn(max = 240.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = MaterialTheme.shapes.small,
-                    tonalElevation = 2.dp,
-                ) {
-                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        selectedText.forEachIndexed { i, line ->
-                            Text(
-                                line,
-                                style = if (i == 0) MaterialTheme.typography.bodyMedium.tabular() else MaterialTheme.typography.bodySmall,
-                                color = if (i == 0) onSurface else muted,
-                            )
-                        }
-                    }
-                }
-            }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (selection != null) {
-                TextButton(onClick = { step(-1) }) { Text("◀", modifier = Modifier.semantics { contentDescription = previous }) }
-                TextButton(onClick = { step(1) }) { Text("▶", modifier = Modifier.semantics { contentDescription = next }) }
-                TextButton(onClick = { selection = null }) { Text(stringResource(R.string.chart_close)) }
-            }
             Text(
                 xAxis.label(viewport.visible.start, viewport.visible.start, viewport.visible.end) + "–" +
                     xAxis.label(viewport.visible.end, viewport.visible.start, viewport.visible.end),
                 style = MaterialTheme.typography.labelSmall.tabular(),
                 color = muted,
+                maxLines = 1,
                 modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
             )
             TextButton(onClick = { viewport.zoom(0.5) }, enabled = viewport.isZoomed) {
@@ -281,6 +252,30 @@ fun TimeSeriesChart(
                 Text("+", modifier = Modifier.semantics { contentDescription = zoomIn })
             }
             TextButton(onClick = { viewport.reset() }, enabled = viewport.isZoomed) { Text(showAll) }
+        }
+        // The selected value below the plot, so it never hides the line it describes.
+        if (selectedText.isNotEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = MaterialTheme.shapes.small,
+                tonalElevation = 2.dp,
+            ) {
+                Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    selectedText.forEachIndexed { i, line ->
+                        Text(
+                            line,
+                            style = if (i == 0) MaterialTheme.typography.bodyMedium.tabular() else MaterialTheme.typography.bodySmall,
+                            color = if (i == 0) onSurface else muted,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { step(-1) }) { Text("◀", modifier = Modifier.semantics { contentDescription = previous }) }
+                        TextButton(onClick = { step(1) }) { Text("▶", modifier = Modifier.semantics { contentDescription = next }) }
+                        TextButton(onClick = { selection = null }) { Text(stringResource(R.string.chart_close)) }
+                    }
+                }
+            }
         }
     }
 }
