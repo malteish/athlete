@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -316,11 +317,12 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
         TestKind.CRITICAL_SPEED -> {
             val list = decodeTrials(trials)
             val (r, p) = FieldTests.criticalSpeed(list)
+            val res = LocalContext.current.resources
             if (r != null) {
                 inputs = mapOf("trials" to trials)
                 result = stringResource(R.string.test_cs_result, f(locale, r.csMps, 2), Format.pace(paceSecondsPerKm(r.csMps)), f(locale, r.dPrimeM, 0)) + "\n" +
                     stringResource(R.string.test_cs_fit, f(locale, r.rSquared, 4), r.csStandardErrorMps?.let { f(locale, it, 3) } ?: "–") + "\n" +
-                    list.zip(r.residualsM).joinToString("\n") { (t, res) -> stringResource(R.string.test_cs_residual, f(locale, t.distanceM, 0), minSec(t.timeS), f(locale, res, 1)) }
+                    list.zip(r.residualsM).joinToString("\n") { (t, d) -> res.getString(R.string.test_cs_residual, f(locale, t.distanceM, 0), minSec(t.timeS), f(locale, d, 1)) }
             } else if (list.isNotEmpty()) result = problemText(p!!)
         }
     }
