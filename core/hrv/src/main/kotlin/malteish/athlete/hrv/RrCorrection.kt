@@ -17,7 +17,8 @@ import kotlin.math.roundToLong
  *    [RrCorrectionParams.maxRrMs], which is removed) end a segment. Differences are never taken across segments.
  *    Exception (version 2): a value below [RrCorrectionParams.minRrMs] that, added to its previous or next
  *    interval, lies within [RrCorrectionParams.relativeThreshold] of the median of the plausible intervals around
- *    it is an extra beat: the two are merged and the segment goes on.
+ *    it is an extra beat: the two are merged and the segment goes on. Since version 3 the neighbour may itself be
+ *    below the floor (at a high heart rate both parts of a split interval are, for example 400 ms as 200 + 200).
  * 3. Within a segment, beats are classified as in Lipponen & Tarvainen (2019) (see [classifyBeats]): a beat is
  *    only suspect if its change from the previous beat exceeds a threshold that adapts to the recording's own
  *    beat-to-beat variation, but is never below [RrCorrectionParams.minBeatChange] of the local median (version 3).
@@ -283,7 +284,9 @@ internal fun mergeBelowFloor(members: List<Int>, raw: List<RawBeat>, p: RrCorrec
             }
             continue
         }
-        if (i + 1 < rr.size && !low[i + 1] && pairFits(rr, low, i, i + 1, p)) {
+        // Two values below the floor can be the halves of one interval (an extra beat at a high heart rate, for
+        // example 400 ms arriving as 200 + 200); they are paired unless the second fits its next neighbour better.
+        if (i + 1 < rr.size && pairFits(rr, low, i, i + 1, p) && !(low[i + 1] && nextFitsStrictlyBetter(rr, low, i + 1, p))) {
             units += intArrayOf(members[i], members[i + 1])
             i += 2
         } else {
@@ -296,7 +299,6 @@ internal fun mergeBelowFloor(members: List<Int>, raw: List<RawBeat>, p: RrCorrec
 
 /** Whether the low value at [i] merged with [partner] is within the threshold of the plausible local median. */
 private fun pairFits(rr: DoubleArray, low: BooleanArray, i: Int, partner: Int, p: RrCorrectionParams): Boolean {
-    if (low[partner]) return false
     val med = plausibleMedian(rr, low, i, p.medianHalfWindow) ?: return false
     return abs(rr[i] + rr[partner] - med) <= p.relativeThreshold * med
 }
@@ -306,6 +308,13 @@ private fun nextFitsBetter(rr: DoubleArray, low: BooleanArray, i: Int, p: RrCorr
     if (i + 1 >= rr.size || !pairFits(rr, low, i, i + 1, p)) return false
     val med = plausibleMedian(rr, low, i, p.medianHalfWindow) ?: return false
     return abs(rr[i] + rr[i + 1] - med) <= abs(rr[i] + rr[i - 1] - med)
+}
+
+/** For the low value at [i]: whether merging with the next interval fits strictly better than with the previous. */
+private fun nextFitsStrictlyBetter(rr: DoubleArray, low: BooleanArray, i: Int, p: RrCorrectionParams): Boolean {
+    if (i + 1 >= rr.size || !pairFits(rr, low, i, i + 1, p)) return false
+    val med = plausibleMedian(rr, low, i, p.medianHalfWindow) ?: return false
+    return abs(rr[i] + rr[i + 1] - med) < abs(rr[i] + rr[i - 1] - med)
 }
 
 /** Median of up to [half] values on each side of [i] that are not below the floor; null without any. */
@@ -399,8 +408,10 @@ internal enum class BeatKind { NORMAL, MISSED_2, MISSED_3, EXTRA, LONG, SHORT }
  *   long or short (replaced).
  *
  * If the interval before i was judged an artefact, i's change is taken from that interval's corrected value
- * instead. This and correcting the premature beat with its pause are additions to the published method: otherwise the normal beat after a compensatory pause, whose change
- * is the pause's echo, can itself be judged ectopic). Window ends are truncated; dRR beyond the series counts as 0.
+ * instead (otherwise the normal beat after a compensatory pause, whose change is the pause's echo, can itself be
+ * judged ectopic). Further additions to the published method: a premature beat is corrected with its pause and a
+ * late beat (long-short) with its long interval; see the method sheet. Window ends are truncated; dRR beyond the
+ * series counts as 0.
  */
 internal fun classifyBeats(rr: DoubleArray, p: RrCorrectionParams): Array<BeatKind> {
     val n = rr.size
@@ -416,6 +427,10 @@ internal fun classifyBeats(rr: DoubleArray, p: RrCorrectionParams): Array<BeatKi
     // The corrected value of the interval before i, if it was an artefact: i's change is measured from it, so the
     // beat after an artefact (for example after a compensatory pause) is not judged against the artefact.
     var correctedPrevious: Double? = null
+    // A short (premature) beat at i whose next interval is long and makes up two normal beats with it: that is its
+    // compensatory pause, corrected with it. Measured from the corrected premature beat, the pause can otherwise stay
+    // just below the floor (at 400 ms, a beat 20 % early is followed by a pause only 20 % above the median).
+    fun takesPauseAlong(i: Int) = i + 1 < n && rr[i + 1] > medRr[i + 1] && abs(rr[i] + rr[i + 1] - 2 * medRr[i]) < th2[i]
     var i = 0
     while (i < n) {
         val di = correctedPrevious?.let { (rr[i] - it) / th1[i] } ?: d[i]
@@ -428,14 +443,25 @@ internal fun classifyBeats(rr: DoubleArray, p: RrCorrectionParams): Array<BeatKi
         val ectopic = (di > 1 && s12 < -p.c1 * di - p.c2) || (di < -1 && s12 > -p.c1 * di + p.c2)
         if (ectopic) {
             // A compensatory pause (up, with both neighbours down): the short interval before it is the premature
-            // beat; it is corrected too unless already classified (or the second part of an extra beat).
-            if (di > 0 && i >= 1 && rr[i - 1] < medRr[i - 1] && kinds[i - 1] == BeatKind.NORMAL &&
-                (i < 2 || kinds[i - 2] != BeatKind.EXTRA)
-            ) {
-                kinds[i - 1] = BeatKind.SHORT
+            // beat; it is corrected too unless already classified (or the second part of an extra beat). Mirrored:
+            // a drop after a long interval corrects the long one too if the two together make up two normal beats
+            // better than the drop and the next interval do (one beat detected late: long-short, not a premature
+            // beat followed by its pause).
+            if (i >= 1 && kinds[i - 1] == BeatKind.NORMAL && (i < 2 || kinds[i - 2] != BeatKind.EXTRA)) {
+                if (di > 0 && rr[i - 1] < medRr[i - 1]) kinds[i - 1] = BeatKind.SHORT
+                if (di < 0 && rr[i - 1] > medRr[i - 1] &&
+                    abs(rr[i - 1] + rr[i] - 2 * medRr[i]) < (if (i + 1 < n) abs(rr[i] + rr[i + 1] - 2 * medRr[i]) else Double.MAX_VALUE)
+                ) {
+                    kinds[i - 1] = BeatKind.LONG
+                }
             }
             kinds[i] = if (rr[i] > medRr[i]) BeatKind.LONG else BeatKind.SHORT
             correctedPrevious = localMedian(rr, i, p.medianHalfWindow)
+            if (kinds[i] == BeatKind.SHORT && takesPauseAlong(i)) {
+                kinds[i + 1] = BeatKind.LONG
+                correctedPrevious = localMedian(rr, i + 1, p.medianHalfWindow)
+                i++
+            }
             i++
             continue
         }
@@ -462,6 +488,11 @@ internal fun classifyBeats(rr: DoubleArray, p: RrCorrectionParams): Array<BeatKi
             else -> {
                 kinds[i] = if (rr[i] > medRr[i]) BeatKind.LONG else BeatKind.SHORT
                 correctedPrevious = localMedian(rr, i, p.medianHalfWindow)
+                if (kinds[i] == BeatKind.SHORT && takesPauseAlong(i)) {
+                    kinds[i + 1] = BeatKind.LONG
+                    correctedPrevious = localMedian(rr, i + 1, p.medianHalfWindow)
+                    i++
+                }
             }
         }
         i++

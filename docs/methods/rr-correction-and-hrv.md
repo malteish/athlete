@@ -64,6 +64,9 @@ median of up to `medianHalfWindow` intervals on each side that are not themselve
 \|RR[i] + RR[i−1] − med\| ≤ tol or \|RR[i] + RR[i+1] − med\| ≤ tol (tol = `relativeThreshold` × med), the two are merged as an
 extra beat (`EXTRA_MERGED`, both count as changed) and the segment goes on; if both neighbours fit, the closer
 sum wins, the next interval on a tie. Otherwise the interval is removed and ends the segment, as in version 1.
+Since version 3 the neighbour may itself lie below the floor: at a high heart rate both parts of a split interval
+do (400 ms arriving as 200 + 200, or 160 + 240), and they are merged instead of being removed with two segment
+breaks. A second low value is paired with the one before it unless it fits its next neighbour strictly better.
 
 A segment with fewer than `minSegmentBeats` intervals is too short to judge and is excluded (`SHORT_SEGMENT`):
 its intervals are not analysed, but they count as artefacts in the share (version 2), and its time is reported as
@@ -72,7 +75,7 @@ excluded.
 ## Step 2: artefact detection and correction
 
 Rule (version 3): beat classification after Lipponen & Tarvainen (2019, J Med Eng Technol 43:173–181,
-doi:10.1080/03091902.2019.1640306), the method behind Kubios' automatic correction, with two floors and two
+doi:10.1080/03091902.2019.1640306), the method behind Kubios' automatic correction, with two floors and some
 small additions described below. It works on each segment separately. A beat is only suspect if it changes
 **abruptly** from the beat before: detection errors and ectopic beats do that, breathing does not.
 
@@ -120,9 +123,23 @@ dRRn = dRR / th1. Beyond the segment end dRRn counts as 0.
 - **Premature beat with its pause.** In a recording with large swings (slow breathing) the adaptive threshold is
   wide, and a moderately premature beat can stay below it while its pause does not; the pause's ectopic pattern
   then also corrects the premature beat.
+- **Late beat (long-short).** If an ectopic drop follows a long interval and the two together make up two normal
+  beats better than the drop and the next interval do, one beat was detected late: the long interval is replaced
+  too (the mirror image of the premature beat with its pause).
+- **Pause taken along.** A short beat whose next interval is long and makes up two normal beats with it
+  (\|RR[i] + RR[i+1] − 2·medRR[i]\| < th2[i]) is corrected together with that pause. Measured from the corrected
+  premature beat, the pause would otherwise sit right at the floor (at 400 ms, a beat 20 % early is followed by a
+  pause only 20 % above the median) and stay.
 - **Missed beats** are recognised by the median test as well as by the jump test, and a triple interval
   (k = 3, two beats missed) is split in three; the paper splits only in two.
 - **Correction** by the local median instead of interpolation, as in version 2.
+
+**Limit of the floors during exercise.** At a high heart rate the beat-to-beat variation is a few milliseconds,
+and the original adaptive threshold would be correspondingly tight. The 20 % floor keeps any single change below
+a fifth of the interval: missed and extra beats and ectopic beats more than about 12 % early are still found
+(`RrExerciseTest`), but a beat detected 10 % late (40 ms at 400 ms) is kept and raises RMSSD during exercise
+noticeably (`RrExerciseTest.smallTimingErrorBelowTheFloorIsKept`). Exercise RMSSD is therefore less robust than
+the resting measurement.
 
 Not compared with NeuroKit2 or Kubios on recorded data; the published sensitivity and specificity apply to the
 original method, not to this variant. Its behaviour on the synthetic cases is below.
