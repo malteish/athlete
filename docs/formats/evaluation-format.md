@@ -1,0 +1,73 @@
+# Evaluation export, version 1
+
+A summary of a period for whoever updates the plan (spec 3.5, "Auswertungs-Export"). The user picks the period and
+the parts, sees a preview and saves the file; the app sends nothing anywhere. The code is
+`core/plan/.../Evaluation.kt`; it is a summary, not a backup (the backup is described in
+[backup-format.md](backup-format.md)).
+
+## Parts
+
+| option | default | contents |
+| --- | --- | --- |
+| plan vs actual | on | `planWeeks` and, per linked activity, `planned` with its comparison |
+| sets | on | `exercises[].sets` of strength workouts |
+| metrics | on | times, distance, heart rate, exertion (RPE), interval program, minutes per movement |
+| notes | on | session, workout and exercise notes |
+| location | **off** | only `start` (first position) of outdoor sessions; never the track |
+
+Weekly volumes are always included.
+
+## Document
+
+```json
+{
+  "format": "athlete-evaluation/1",
+  "createdUtcMs": 1799000000000,
+  "period": {"from": "2027-01-04", "to": "2027-01-17"},
+  "included": ["planVsActual", "sets", "metrics", "notes"],
+  "units": {"time": "s", "distance": "m", "heartRate": "1/min", "load": "as given in loadUnit", "date": "local date of the session, yyyy-MM-dd"},
+  "weeklyVolumes": [
+    {"weekStart": "2027-01-04", "runSeconds": 60, "walkSeconds": 120, "aerobicSeconds": 180, "activities": 1}
+  ],
+  "planWeeks": [
+    {"planId": "acceptance-3", "weekStart": "2027-01-04", "completed": 2, "planned": 3,
+     "open": [{"sessionKey": "strength-b", "localDate": "2027-01-07", "title": "Strength B"}]}
+  ],
+  "activities": [
+    {
+      "id": "0190…",
+      "kind": "endurance",
+      "localDate": "2027-01-05",
+      "timeZone": "Europe/Berlin",
+      "sport": "running",
+      "outdoor": true,
+      "activeSeconds": 180,
+      "elapsedSeconds": 190,
+      "distanceMeters": 420.5,
+      "rpe": 4,
+      "program": "walk 60; 2x(run 30; walk 30)",
+      "movementSeconds": {"walk": 120, "run": 60},
+      "note": "Invented example",
+      "planned": {
+        "planId": "acceptance-3", "sessionKey": "walk-run-a", "planRevision": "r1-…", "title": "Walk-run intervals",
+        "plannedDate": "2027-01-05",
+        "comparison": [
+          {"subject": "run", "quantity": "time", "unit": "s", "planned": 60, "actual": 60},
+          {"subject": "walk", "quantity": "time", "unit": "s", "planned": 120, "actual": 120}
+        ]
+      }
+    }
+  ]
+}
+```
+
+## Rules
+
+- `localDate` is the training date in the session's own `timeZone`; weeks start on Monday.
+- Missing values are left out (or `null` in a comparison line); they never mean zero.
+- `enteredAfterwards: true` marks activities entered after the fact.
+- A set's `corrected: true` says one of its values comes from a later correction; withdrawn sets are left out.
+  Flags are `warmup`, `drop`, `failure`.
+- `planned.comparison` compares with the plan version pinned when the workout started (or when it was linked), not
+  with today's plan. `planRevision` names that version.
+- Activities are ordered by start time.
