@@ -60,6 +60,12 @@
             android:exported="false"
             android:foregroundServiceType="health|connectedDevice|location" />
 
+        <!-- Morning measurement (spec 3.11): a few minutes with the screen possibly locked. -->
+        <service
+            android:name=".morning.MorningService"
+            android:exported="false"
+            android:foregroundServiceType="health|connectedDevice" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

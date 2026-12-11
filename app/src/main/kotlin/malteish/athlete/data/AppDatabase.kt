@@ -16,6 +16,10 @@ import androidx.sqlite.execSQL
         RawStreamEntity::class,
         SessionSummaryEntity::class,
         SensorDeviceEntity::class,
+        MorningProtocolEntity::class,
+        MorningMeasurementEntity::class,
+        MorningHrSampleEntity::class,
+        MorningResultEntity::class,
     ],
     version = AppDatabase.VERSION,
     exportSchema = true,
@@ -24,9 +28,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun installRecordDao(): InstallRecordDao
     abstract fun sessionDao(): SessionDao
     abstract fun sensorDeviceDao(): SensorDeviceDao
+    abstract fun morningDao(): MorningDao
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -43,7 +48,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3)
+        /** Version 4 adds the morning measurement. Only new tables; existing rows are untouched. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MORNING_TABLES_SQL.forEach(connection::execSQL)
+            }
+        }
+
+        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }
 
@@ -57,4 +69,16 @@ internal val MIGRATION_2_3_SQL = listOf(
     "CREATE TABLE `raw_stream` (`session_id` TEXT NOT NULL, `channel` TEXT NOT NULL, `file_name` TEXT NOT NULL, `codec` TEXT NOT NULL, `settings` TEXT NOT NULL, `frame_count` INTEGER NOT NULL, `sample_count` INTEGER NOT NULL, `byte_count` INTEGER NOT NULL, PRIMARY KEY(`session_id`, `channel`))",
     "CREATE TABLE `session_summary` (`session_id` TEXT NOT NULL, `algorithm_version` INTEGER NOT NULL, `computed_utc_ms` INTEGER NOT NULL, `elapsed_ms` INTEGER NOT NULL, `active_ms` INTEGER NOT NULL, `distance_m` REAL, `avg_hr` REAL, `max_hr` INTEGER, `hr_valid_ms` INTEGER NOT NULL, PRIMARY KEY(`session_id`))",
     "CREATE TABLE `sensor_device` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `remembered_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+)
+
+/**
+ * The morning-measurement tables; must match `schemas/…/4.json` (MigrationTest checks that). Kept as one list so
+ * the step can be renumbered if another migration lands first.
+ */
+internal val MORNING_TABLES_SQL = listOf(
+    "CREATE TABLE `morning_protocol` (`version` INTEGER NOT NULL, `created_utc_ms` INTEGER NOT NULL, `posture` TEXT NOT NULL, `timing` TEXT NOT NULL, `breathing` TEXT NOT NULL, `paced_breaths_per_min` REAL, `stabilisation_s` INTEGER NOT NULL, `measurement_s` INTEGER NOT NULL, PRIMARY KEY(`version`))",
+    "CREATE TABLE `morning_measurement` (`id` TEXT NOT NULL, `protocol_version` INTEGER NOT NULL, `state` TEXT NOT NULL, `start_utc_ms` INTEGER NOT NULL, `window_start_utc_ms` INTEGER NOT NULL, `window_end_utc_ms` INTEGER NOT NULL, `end_utc_ms` INTEGER, `time_zone` TEXT NOT NULL, `local_date` TEXT NOT NULL, `last_seq` INTEGER NOT NULL DEFAULT 0, `last_persisted_utc_ms` INTEGER, `sensor_id` TEXT, `sensor_name` TEXT, `note` TEXT, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_morning_measurement_start_utc_ms` ON `morning_measurement` (`start_utc_ms`)",
+    "CREATE TABLE `morning_hr_sample` (`measurement_id` TEXT NOT NULL, `seq` INTEGER NOT NULL, `utc_ms` INTEGER NOT NULL, `elapsed_ns` INTEGER NOT NULL, `bpm` INTEGER NOT NULL, `rr_1024` BLOB, `contact` INTEGER, PRIMARY KEY(`measurement_id`, `seq`))",
+    "CREATE TABLE `morning_result` (`measurement_id` TEXT NOT NULL, `correction_version` INTEGER NOT NULL, `hrv_version` INTEGER NOT NULL, `morning_version` INTEGER NOT NULL, `computed_utc_ms` INTEGER NOT NULL, `validity` TEXT NOT NULL, `resting_hr_bpm` REAL, `rmssd_ms` REAL, `ln_rmssd` REAL, `sdnn_ms` REAL, `mean_nn_ms` REAL, `received_count` INTEGER NOT NULL, `analysed_count` INTEGER NOT NULL, `corrected_count` INTEGER NOT NULL, `missed_count` INTEGER NOT NULL, `extra_count` INTEGER NOT NULL, `long_count` INTEGER NOT NULL, `short_count` INTEGER NOT NULL, `removed_count` INTEGER NOT NULL, `no_contact_count` INTEGER NOT NULL, `short_segment_count` INTEGER NOT NULL, `artifact_percent` REAL, `valid_ms` REAL NOT NULL, `longest_ms` REAL NOT NULL, PRIMARY KEY(`measurement_id`))",
 )
