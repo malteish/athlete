@@ -47,8 +47,9 @@ class DatabaseDumpTest {
     }
 
     private val sid = "0194f7a0-0000-7000-8000-000000000001"
+    private val mid = "0194f7a0-0000-7000-8000-000000000002"
 
-    private fun fill(c: SQLiteConnection, withV4: Boolean) {
+    private fun fill(c: SQLiteConnection, withV4: Boolean, withMorning: Boolean = withV4) {
         c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
         val v4cols = if (withV4) ", manual, program" else ""
         val v4vals = if (withV4) ", 0, 'walk 300; 8x(run 60; walk 90)'" else ""
@@ -66,6 +67,23 @@ class DatabaseDumpTest {
             c.execSQL("INSERT INTO session_correction VALUES ('c1', '$sid', 'RPE', '6', 1765003700000, NULL)")
             c.execSQL("INSERT INTO session_correction VALUES ('c2', '$sid', 'DISTANCE_M', NULL, 1765003800000, 1765003900000)")
             c.execSQL("INSERT INTO setting VALUES ('interval_setup', 'warm=5;reps=8')")
+        }
+        if (withMorning) {
+            // Synthetic morning measurement (version 5): protocol, measurement, one sample, its result, a setting.
+            c.execSQL("INSERT INTO morning_protocol VALUES (1, 1765000000000, 'LYING', 'AFTER_WAKING', 'SPONTANEOUS', NULL, 60, 120)")
+            c.execSQL(
+                "INSERT INTO morning_measurement VALUES ('$mid', 1, 'COMPLETE', 1765090000000, 1765090060000, 1765090180000, 1765090180000, " +
+                    "'Europe/Berlin', '2026-12-07', 1, 1765090180000, NULL, 'Polar H10', 'woken by alarm')",
+            )
+            c.execSQL("INSERT INTO morning_hr_sample VALUES ('$mid', 1, 1765090061000, 5, 58, x'0004', 1)")
+            c.execSQL(
+                "INSERT INTO morning_result (measurement_id, correction_version, hrv_version, morning_version, computed_utc_ms, validity, " +
+                    "resting_hr_valid, resting_hr_bpm, rmssd_ms, ln_rmssd, sdnn_ms, mean_nn_ms, received_count, analysed_count, corrected_count, " +
+                    "missed_count, extra_count, long_count, short_count, removed_count, no_contact_count, short_segment_count, artifact_percent, " +
+                    "valid_ms, longest_ms) VALUES ('$mid', 2, 1, 2, 1765090181000, 'TOO_MANY_ARTIFACTS', 1, 57.5, 61.7, 4.12, 30.1, 1043.4, " +
+                    "115, 110, 7, 1, 2, 1, 1, 0, 0, 5, 10.4, 118000.0, 118000.0)",
+            )
+            c.execSQL("INSERT INTO setting VALUES ('morning_vibrate', 'false')")
         }
     }
 
@@ -162,6 +180,48 @@ class DatabaseDumpTest {
         }
         source.close()
         target.close()
+    }
+
+    @Test
+    fun version4BackupIsMigratedToTheMorningTables() = runTest {
+        val source = open("v4.db")
+        createFromSchema(source, 4)
+        fill(source, withV4 = true, withMorning = false)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "x4")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        assertEquals(4, summary.manifest.database.schemaVersion)
+        assertEquals(false, summary.manifest.database.tables.any { it.name.startsWith("morning_") })
+
+        val target = open("staged4.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted)
+        assertNull(DatabaseDump.referenceProblem(target))
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 4 }.forEach { it.migrate(target) }
+        target.prepare("SELECT COUNT(*) FROM morning_measurement").use {
+            it.step()
+            assertEquals(0, it.getLong(0))
+        }
+        target.prepare("SELECT value FROM setting WHERE `key` = 'interval_setup'").use {
+            it.step()
+            assertEquals("warm=5;reps=8", it.getText(0))
+        }
+        assertNull(DatabaseDump.referenceProblem(target))
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun orphanMorningRowsAreFound() = runTest {
+        val c = open("orphan-morning.db")
+        createFromSchema(c, AppDatabase.VERSION)
+        fill(c, withV4 = true)
+        assertNull(DatabaseDump.referenceProblem(c))
+        c.execSQL("INSERT INTO morning_hr_sample VALUES ('missing', 1, 1, 1, 60, NULL, NULL)")
+        assertNotNull(DatabaseDump.referenceProblem(c))
+        c.execSQL("DELETE FROM morning_hr_sample WHERE measurement_id = 'missing'")
+        c.execSQL("DELETE FROM morning_protocol")
+        assertNotNull(DatabaseDump.referenceProblem(c), "a measurement needs its protocol")
+        c.close()
     }
 
     @Test

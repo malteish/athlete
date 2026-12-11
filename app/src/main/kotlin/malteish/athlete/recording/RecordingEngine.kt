@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import malteish.athlete.R
 import malteish.athlete.data.HrSampleEntity
 import malteish.athlete.data.LocationFixEntity
 import malteish.athlete.data.RawStreamEntity
@@ -83,6 +84,7 @@ class RecordingEngine @Inject constructor(
     private val rawStore: RawStreamStore,
     private val summaries: SessionSummaries,
     private val announcer: Announcer,
+    private val morning: MorningGate,
 ) {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> Log.e(TAG, "recorder", e) })
@@ -171,6 +173,10 @@ class RecordingEngine @Inject constructor(
     suspend fun start(request: StartRequest): String? = withContext(dispatcher) {
         awaitRecovery()
         if (active != null) return@withContext active?.id
+        if (morning.running) {
+            reportStartError(context.getString(R.string.morning_busy_training))
+            return@withContext null
+        }
         val now = clock.nowUtcMs()
         val zone = ZoneId.systemDefault()
         val id = Uuid7.generate(now)
@@ -203,6 +209,10 @@ class RecordingEngine @Inject constructor(
     suspend fun continueSession(id: String): Boolean = withContext(dispatcher) {
         awaitRecovery()
         if (active != null) return@withContext false
+        if (morning.running) {
+            reportStartError(context.getString(R.string.morning_busy_training))
+            return@withContext false
+        }
         val s = dao.session(id) ?: return@withContext false
         val state = SessionState.valueOf(s.state)
         val next = SessionStateMachine.next(state, SessionCommand.CONTINUE) ?: return@withContext false

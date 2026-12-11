@@ -27,6 +27,9 @@ interface HeartRateSensor {
     /** While recording, ECG and accelerometer are streamed as well. */
     fun setRecording(active: Boolean)
 
+    /** While a morning measurement runs, the strap stays connected (heart rate and RR only). */
+    fun setMeasuring(active: Boolean)
+
     /** Re-evaluates permissions and Bluetooth state, e.g. after the user granted a permission. */
     fun refresh()
 }

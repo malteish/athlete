@@ -118,18 +118,29 @@ object DatabaseDump {
 
     /**
      * Checks references (spec 4, Wiederherstellung 1): every row that belongs to a session points to an existing
-     * session. Returns a description of the first problem, or null.
+     * session, every row that belongs to a morning measurement to an existing measurement, and every measurement to
+     * an existing protocol version. Returns a description of the first problem, or null.
      */
     fun referenceProblem(connection: SQLiteConnection): String? {
         val tables = tables(connection)
-        if (tables.none { it.name == "session" }) return null
+        val names = tables.map { it.name }.toSet()
+        fun count(sql: String): Long = connection.prepare(sql).use {
+            it.step()
+            it.getLong(0)
+        }
         for (t in tables) {
-            if (t.name == "session" || t.columns.none { it.name == "session_id" }) continue
-            val orphans = connection.prepare("SELECT COUNT(*) FROM `${t.name}` WHERE session_id NOT IN (SELECT id FROM session)").use {
-                it.step()
-                it.getLong(0)
+            if ("session" in names && t.name != "session" && t.columns.any { it.name == "session_id" }) {
+                val orphans = count("SELECT COUNT(*) FROM `${t.name}` WHERE session_id NOT IN (SELECT id FROM session)")
+                if (orphans > 0) return "${t.name}: $orphans rows without session"
             }
-            if (orphans > 0) return "${t.name}: $orphans rows without session"
+            if ("morning_measurement" in names && t.columns.any { it.name == "measurement_id" }) {
+                val orphans = count("SELECT COUNT(*) FROM `${t.name}` WHERE measurement_id NOT IN (SELECT id FROM morning_measurement)")
+                if (orphans > 0) return "${t.name}: $orphans rows without morning measurement"
+            }
+        }
+        if ("morning_measurement" in names && "morning_protocol" in names) {
+            val orphans = count("SELECT COUNT(*) FROM morning_measurement WHERE protocol_version NOT IN (SELECT version FROM morning_protocol)")
+            if (orphans > 0) return "morning_measurement: $orphans rows without protocol"
         }
         return null
     }

@@ -89,6 +89,7 @@ class PolarHeartRateSensor @Inject constructor(
     private var loaded = false
     private var uiVisible = false
     private var recording = false
+    private var measuring = false
     private var connectRequested = false
     private var connected = false
     private var onlineStreamingReady = false
@@ -119,6 +120,13 @@ class PolarHeartRateSensor @Inject constructor(
     override fun setRecording(active: Boolean) {
         scope.launch {
             recording = active
+            reconcile()
+        }
+    }
+
+    override fun setMeasuring(active: Boolean) {
+        scope.launch {
+            measuring = active
             reconcile()
         }
     }
@@ -168,7 +176,7 @@ class PolarHeartRateSensor @Inject constructor(
             return
         }
         val api = ensureApi()
-        val wanted = uiVisible || recording
+        val wanted = uiVisible || recording || measuring
         if (wanted && !connectRequested) {
             if (!bluetoothOn()) {
                 _status.update { it.copy(device = device, connection = SensorConnection.BLUETOOTH_OFF, streams = emptySet()) }

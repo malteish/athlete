@@ -11,10 +11,12 @@ optional Polar H10 chest strap (heart rate, RR intervals, raw ECG and accelerome
 with spoken, tone and vibration cues, is designed to lose at most 5 seconds of received data when the process dies,
 lets you add past sessions by hand and correct exertion, notes and distance with a traceable history, shows session
 details with zoomable charts and session HRV, exports GPX for OsmAnd, and makes checked, optionally encrypted full
-backups to a folder of your choice that can be restored on a fresh install. Strength training, plans and the
-remaining analysis are placeholders. Formats: [plan exchange](docs/formats/plan-format.md) (`core/plan`), [raw
+backups to a folder of your choice that can be restored on a fresh install. A guided morning measurement records
+resting heart rate and HRV under a versioned protocol and shows their long-term course. Strength training, plans and
+the remaining analysis are placeholders. Formats: [plan exchange](docs/formats/plan-format.md) (`core/plan`), [raw
 sensor data](docs/formats/raw-stream-format.md) (`core/recording`), [full backup](docs/formats/backup-format.md)
-(`core/backup`). Methods: [RR correction and HRV](docs/methods/rr-correction-and-hrv.md) (`core/hrv`).
+(`core/backup`). Methods: [RR correction and HRV](docs/methods/rr-correction-and-hrv.md),
+[morning measurement](docs/methods/morning-measurement.md) (`core/hrv`).
 
 ## Install and update with Obtainium
 

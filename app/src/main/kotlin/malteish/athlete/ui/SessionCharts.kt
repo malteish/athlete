@@ -123,7 +123,7 @@ internal fun HrvSection(d: SessionDetails, hrv: HrvResult, viewport: ChartViewpo
         stringResource(R.string.explain_rmssd, maxPct, (hp.minValidMs / 1000).toInt(), RrCorrectionParams.VERSION, HrvParams.VERSION),
     )
     when (hrv.validity) {
-        HrvValidity.TOO_MANY_ARTIFACTS -> Muted(stringResource(R.string.hrv_reason_artifacts, maxPct, fmt(locale, c.artifactPercent ?: 0.0, 1)))
+        HrvValidity.TOO_MANY_ARTIFACTS -> Muted(stringResource(R.string.hrv_reason_artifacts, maxPct, Format.share(c.artifactPercent ?: 0.0, locale)))
         HrvValidity.TOO_SHORT -> Muted(stringResource(R.string.hrv_reason_short, (hp.minValidMs / 1000).toInt()))
         HrvValidity.NO_RR -> Muted(stringResource(R.string.hrv_reason_none, cp.minSegmentBeats))
         HrvValidity.VALID -> Unit
@@ -142,7 +142,7 @@ internal fun HrvSection(d: SessionDetails, hrv: HrvResult, viewport: ChartViewpo
     )
     MetricRow(
         stringResource(R.string.metric_rr_corrections),
-        stringResource(R.string.hrv_corrections_value, c.correctedRawCount, c.analysedRawCount, fmt(locale, c.artifactPercent ?: 0.0, 1)),
+        stringResource(R.string.hrv_corrections_value, c.artifactRawCount, c.consideredRawCount, Format.share(c.artifactPercent ?: 0.0, locale)),
         stringResource(R.string.origin_calculated),
         stringResource(
             R.string.explain_rr_corrections,
@@ -309,13 +309,13 @@ private fun RmssdChart(d: SessionDetails, hrv: HrvResult, viewport: ChartViewpor
             when {
                 w == null -> listOf(res.getString(R.string.tip_window_gap), res.timeLine(d, sel.x, zone))
                 v == null -> listOf(
-                    res.getString(R.string.tip_window_invalid, fmt(locale, w.artifactPercent, 1), p.maxArtifactPercent.roundToInt()),
+                    res.getString(R.string.tip_window_invalid, Format.share(w.artifactPercent, locale), p.maxArtifactPercent.roundToInt()),
                     res.getString(R.string.tip_window, Format.duration(w.startMs - start), Format.duration(w.endMs - start)),
                 )
                 else -> listOf(
                     res.getString(R.string.tip_rmssd, fmt(locale, v, 0)),
                     res.getString(R.string.tip_window, Format.duration(w.startMs - start), Format.duration(w.endMs - start)),
-                    res.getString(R.string.tip_window_artifacts, fmt(locale, w.artifactPercent, 1), w.correctedCount, w.beatCount),
+                    res.getString(R.string.tip_window_artifacts, Format.share(w.artifactPercent, locale), w.correctedCount, w.beatCount),
                     res.getString(R.string.tip_source_rmssd),
                 )
             }

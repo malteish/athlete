@@ -24,15 +24,19 @@ class MainActivity : ComponentActivity() {
     /** Incremented when the recording notification asks to show the live screen. */
     private val openLive = mutableIntStateOf(0)
 
+    /** Incremented when the morning-measurement notification asks to show the measuring screen. */
+    private val openMorning = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The app is always dark, so the system bars need light icons regardless of the system theme.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         if (savedInstanceState == null && intent?.action == ACTION_OPEN_LIVE) openLive.intValue++
+        if (savedInstanceState == null && intent?.action == ACTION_OPEN_MORNING) openMorning.intValue++
         setContent {
             AthleteTheme {
                 val app: AppViewModel = viewModel()
-                AppRoot(app, rememberNavigator(), openLive.intValue)
+                AppRoot(app, rememberNavigator(), openLive.intValue, openMorning.intValue)
             }
         }
     }
@@ -40,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == ACTION_OPEN_LIVE) openLive.intValue++
+        if (intent.action == ACTION_OPEN_MORNING) openMorning.intValue++
     }
 
     override fun onStart() {
@@ -54,5 +59,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_OPEN_LIVE = "malteish.athlete.action.OPEN_LIVE"
+        const val ACTION_OPEN_MORNING = "malteish.athlete.action.OPEN_MORNING"
     }
 }

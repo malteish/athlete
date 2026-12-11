@@ -65,6 +65,11 @@
             android:name=".backup.BackupJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Morning measurement (spec 3.11): a few minutes with the screen possibly locked. -->
+        <service
+            android:name=".morning.MorningService"
+            android:exported="false"
+            android:foregroundServiceType="health|connectedDevice" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -32,6 +32,7 @@ import malteish.athlete.BuildConfig
 import malteish.athlete.data.AppDatabase
 import malteish.athlete.data.SessionDao
 import malteish.athlete.recording.RawStreamCodec
+import malteish.athlete.recording.MorningGate
 import malteish.athlete.recording.RecordingEngine
 
 /** Why a backup did not happen; shown in plain words on the data page. Stored by name. */
@@ -110,6 +111,7 @@ class BackupManager @Inject constructor(
     private val database: AppDatabase,
     private val dao: SessionDao,
     private val engine: RecordingEngine,
+    private val morning: MorningGate,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val mutex = Mutex()
@@ -230,7 +232,7 @@ class BackupManager @Inject constructor(
     }
 
     private suspend fun runBackup(): BackupFailure? {
-        if (engine.live.value.sessionId != null) return fail(BackupFailure.RECORDING, null)
+        if (engine.live.value.sessionId != null || morning.running) return fail(BackupFailure.RECORDING, null)
         val treeString = prefs.getString(K_FOLDER, null) ?: return fail(BackupFailure.NO_FOLDER, null)
         val tree = Uri.parse(treeString)
         if (!hasAccess(tree)) return fail(BackupFailure.ACCESS_LOST, null)
@@ -376,7 +378,7 @@ class BackupManager @Inject constructor(
      */
     suspend fun stage(preview: RestorePreview, passphrase: CharArray?) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (engine.live.value.sessionId != null) throw IllegalStateException("recording")
+            if (engine.live.value.sessionId != null || morning.running) throw IllegalStateException("recording")
             val root = File(context.filesDir, RESTORE_DIR)
             val staged = File(root, STAGED).apply { deleteRecursively(); mkdirs() }
             try {

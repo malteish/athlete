@@ -53,6 +53,8 @@ import malteish.athlete.backup.BackupException
 import malteish.athlete.backup.BackupFailure
 import malteish.athlete.backup.BackupManager
 import malteish.athlete.backup.RestorePreview
+import malteish.athlete.morning.MorningEngine
+import malteish.athlete.recording.MorningGate
 import malteish.athlete.recording.RecordingEngine
 
 /** Steps of a restore as the screen shows them. */
@@ -70,8 +72,13 @@ sealed interface RestoreUi {
 class DataViewModel @Inject constructor(
     private val backups: BackupManager,
     private val engine: RecordingEngine,
+    private val morningGate: MorningGate,
+    morning: MorningEngine,
 ) : ViewModel() {
     val status = backups.status
+
+    /** A running morning measurement blocks backup and restore like a recording session. */
+    val morningLive = morning.live
     private val _restore = MutableStateFlow<RestoreUi>(RestoreUi.Idle)
     val restore: StateFlow<RestoreUi> = _restore.asStateFlow()
     private val _lastRun = MutableStateFlow<BackupFailure?>(null)
@@ -80,7 +87,7 @@ class DataViewModel @Inject constructor(
     val lastRun: StateFlow<BackupFailure?> = _lastRun.asStateFlow()
 
     fun now(): Long = engine.clock.nowUtcMs()
-    fun recording(): Boolean = engine.live.value.sessionId != null
+    fun recording(): Boolean = engine.live.value.sessionId != null || morningGate.running
     fun refresh() = backups.refresh()
 
     fun setFolder(uri: Uri) = runCatching { backups.setFolder(uri) }
@@ -175,6 +182,8 @@ fun DataScreen(app: AppViewModel) {
     val restore by vm.restore.collectAsStateWithLifecycle()
     val lastRun by vm.lastRun.collectAsStateWithLifecycle()
     val live by app.live.collectAsStateWithLifecycle()
+    val morningLive by vm.morningLive.collectAsStateWithLifecycle()
+    val busy = live.sessionId != null || morningLive.measurementId != null
     val locale = LocalConfiguration.current.locales[0]
     var askPassphrase by remember { mutableStateOf(false) }
     var folderError by remember { mutableStateOf(false) }
@@ -213,10 +222,10 @@ fun DataScreen(app: AppViewModel) {
             if (status.overdue(vm.now())) Text(stringResource(R.string.backup_overdue), color = MaterialTheme.colorScheme.error)
             Button(
                 onClick = vm::backupNow,
-                enabled = !status.running && status.folderUri != null && live.sessionId == null,
+                enabled = !status.running && status.folderUri != null && !busy,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(if (status.running) R.string.backup_running else R.string.action_backup_now)) }
-            if (live.sessionId != null) Muted(stringResource(R.string.backup_fail_recording))
+            if (busy) Muted(stringResource(R.string.backup_fail_recording))
             if (lastRun == null && !status.running && ok != null && (vm.now() - ok) < 60_000) Muted(stringResource(R.string.backup_done_checked))
         }
 
@@ -235,10 +244,10 @@ fun DataScreen(app: AppViewModel) {
 
         SectionCard(stringResource(R.string.restore_title)) {
             Muted(stringResource(R.string.restore_hint))
-            OutlinedButton(onClick = { pickBackup.launch(arrayOf("*/*")) }, enabled = live.sessionId == null && restore == RestoreUi.Idle) {
+            OutlinedButton(onClick = { pickBackup.launch(arrayOf("*/*")) }, enabled = !busy && restore == RestoreUi.Idle) {
                 Text(stringResource(R.string.action_choose_backup))
             }
-            if (live.sessionId != null) Muted(stringResource(R.string.restore_error_recording))
+            if (busy) Muted(stringResource(R.string.restore_error_recording))
         }
     }
 

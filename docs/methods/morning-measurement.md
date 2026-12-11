@@ -1,0 +1,203 @@
+# Method sheet: morning measurement and baseline
+
+Method sheet in the sense of spec 3.9 for the morning measurement of spec 3.11: resting heart rate and HRV,
+measured under a documented protocol and followed over weeks and months. It builds on
+[RR correction and HRV](rr-correction-and-hrv.md), whose rules apply unchanged. Reference implementation:
+`core/hrv` (`Morning.kt`, `Baseline.kt`); the worked examples below are the unit tests
+`MorningTest.workedExample_byHand`, `MorningTest.moreThanFivePercentCorrectedIsNotValid` and
+`BaselineTest.workedExample_byHand`. Background and sources: research
+report [02](../research/02-hrv-sleep-recovery.md), sections 1, 3.3, 4 and 5.
+
+| Part | Version | Constant |
+|---|---|---|
+| RR correction | 2 | `RrCorrectionParams.VERSION` |
+| HRV figures | 1 | `HrvParams.VERSION` |
+| Morning measurement (window, validity, resting HR) | 2 | `MorningParams.VERSION` |
+| Baseline | 1 | `BaselineParams.VERSION` |
+
+Changing a default or a rule below requires bumping the version and updating this sheet. The result screen shows
+all four versions.
+
+**Version 2** (decided 2026-12-11): the resting heart rate has its own, looser validity rule (see Validity), and
+the RR correction is at version 2 (short stretches count as artefacts; a value below the floor can be an extra
+beat). Stored results are recomputed from the raw notifications at the next app start.
+
+## Protocol
+
+A protocol fixes the conditions of a measurement:
+
+| Field | Values | Default | Why the default |
+|---|---|---|---|
+| Posture | lying, sitting, standing | lying | easiest right after waking; most common in the literature (report 02, 1.2) |
+| Time | right after waking, another fixed time | right after waking | the standard of daily monitoring (report 02, 1.1, 1.5) |
+| Breathing | spontaneous, paced at 3–30 breaths/min | spontaneous | paced slow breathing changes RMSSD markedly and makes it a different test (report 02, 1.4) |
+| Settling | 60, 90, 120 s | 60 s | ultra-short ln RMSSD stabilises after about 60 s in endurance athletes, 90 s in less trained people (report 02, 1.3) |
+| Measurement window | 60, 120, 180, 300 s | 120 s | 60 s agrees well with 5 min at rest (Esco & Flatt 2014); 120 s halves the weight of a single artefact |
+
+Protocols are versioned. The newest version is the default for the next measurement; saving a changed protocol
+creates the next version, and an unchanged one keeps the current version. Every measurement stores its protocol
+version, its clock time, date and time zone, and an optional free-text note (for example "woken by alarm"). A
+protocol change is marked in the course and restarts the baseline.
+
+The note is not part of the protocol, so editing it changes nothing in the method.
+
+## Procedure
+
+1. The measurement can start when the strap sends heart rate and no training session is recording. The app keeps
+   the strap connected while it runs; ECG and accelerometer are not streamed.
+2. Settling: everything received is stored but not analysed. If more than 10 % of the intervals judged so far
+   need correcting (`STRAP_CHECK_PERCENT`), the screen suggests checking the strap.
+3. Measurement window [start + settling, start + settling + window). The screen shows a countdown, the heart rate,
+   the artefacts so far ("Bisher Artefakte: n von m") and the RR intervals as received. A stretch that is still
+   growing at the end and has not reached 20 intervals yet is not counted against the signal there. With paced breathing it shows
+   "breathe in" / "breathe out" at the protocol's rate.
+4. At the end the app optionally vibrates and plays a tone, computes the result and opens it.
+
+**Abort** deletes the measurement with all its data: an aborted measurement leaves no result.
+
+**Screen lock and process death.** A foreground service (types health and connected device) and a partial wake
+lock keep the measurement running with the screen off. Received notifications go through the same write-ahead
+journal as sessions (spec 5.2), so at most 5 s of received data are lost if the process dies. A measurement left
+recording by a dead process is marked *interrupted* at the next start of the app; its data stay stored (spec 1.2),
+it is never valid, and it can be deleted. Exception: if a batch was saved at or after the end of the window, every
+notification received in the window is stored (the process died while finishing), and the measurement counts as
+complete.
+
+## Storage
+
+All data are in the Room database (schema version 5, migration 4 → 5 adds only these tables), so the full backup
+covers them: it dumps every table of the database. Restoring a backup made before version 5 creates the tables
+empty through the migration. The restore check also requires every sample and result to belong to a stored
+measurement, and every measurement to a stored protocol. The screen options (vibration, tone, keep the screen on)
+are stored in the `setting` table and travel with the backup as well.
+
+| Table | Content |
+|---|---|
+| `morning_protocol` | one row per protocol version, never changed |
+| `morning_measurement` | protocol version, state (recording, complete, interrupted), start, window, end, time zone, local date, strap, note |
+| `morning_hr_sample` | every heart-rate notification as received: receipt time, bpm, RR in 1/1024 s, contact |
+| `morning_result` | derived figures with the three method versions they were computed with, the HRV validity and whether the resting heart rate is valid |
+
+The result is recomputed from the stored notifications at every app start for each measurement whose result is
+missing or was computed with another method version. The result screen always recomputes from the raw data.
+
+## Figures
+
+The analysis uses the notifications received in the measurement window, with the rules of the RR correction sheet;
+notifications received during settling are kept as "not analysed" (`INACTIVE`). Within the window:
+
+- **Resting heart rate** = 60 000 / mean corrected RR interval, in beats per minute. This equals the number of beats
+  divided by the time they cover. It is the mean heart rate over the window, as recommended in report 02, 5.1;
+  the strap's own bpm values are not used.
+- **RMSSD**, **ln RMSSD**: as in the RR correction sheet, over the window only.
+- **Corrections**: count of each kind (split, merged, replaced long, replaced short, removed), the artefact share
+  (changed, removed and in too short stretches, as in the RR correction sheet, version 2), intervals without
+  contact and in too short stretches.
+- **Usable time** (Σ corrected intervals) and **longest uninterrupted stretch**.
+- SDNN is stored for completeness but not shown, because it depends on the window length.
+
+### Validity
+
+| Rule | Value | Applies to | Status | Shown as |
+|---|---|---|---|---|
+| The measurement ran to the end of its window | – | all figures | – | "not valid: interrupted" |
+| RR intervals in the window | at least one | all figures | – | "not valid: no RR" |
+| Longest uninterrupted stretch (`MorningParams.minLongestStretchMs`) | at least 60 s | all figures | 60 s agrees well with 5 min at rest (Esco & Flatt 2014) | "not valid: too little uninterrupted data" |
+| Artefact share (`HrvParams.maxArtifactPercent`) | at most 5 % (5.0 % is still valid) | RMSSD, ln RMSSD | product convention (spec 3.11, 13), common practice (Kubios), not a study result | "HRV not valid: too many artefacts" |
+
+So the **resting heart rate** is shown whenever the window ran to its end and has at least 60 s in one piece,
+even if the HRV figures are not valid because of more than 5 % artefacts (decision of 2026-12-11). Reason: a few
+corrected beats barely move the mean RR interval, but RMSSD, which is built from beat-to-beat differences, reacts
+strongly. Example: 120 beats of 1000 ms with 8 extra beats merged back (16 of 128 intervals changed, 12.5 %) still
+give a mean of exactly 1000 ms, 60 bpm. A figure that is not valid shows "not valid" with the reason instead of a
+number. The course of resting heart rate uses the same rule; the ln RMSSD and RMSSD courses and the baseline use
+only measurements with valid HRV figures.
+
+## Baseline
+
+The course starts as a single course of values ("Einzelverlauf"). The baseline adds two lines to the ln RMSSD
+view, and is released only when the conditions of spec 3.11 are documented; they are:
+
+| Condition (spec 3.11) | Rule |
+|---|---|
+| Repeatability | Day-to-day variation of morning ln RMSSD is typically 3–13 % of the value (report 02, 4.1). The app shows the person's own robust spread of the reference period next to the range, so the repeatability under the chosen protocol is visible; it does not judge it. |
+| Stabilisation | The protocol's settling time (default 60 s) precedes every window. |
+| Minimum number of valid days | 4 of the last 7 days for the recent mean; 21 in the reference period. |
+| Averaging of ln(RMSSD in ms) | All averages and the range use ln RMSSD, never RMSSD. |
+| Separate earlier reference period | The 60 days before the recent 7 days; the two never overlap. |
+| Robust spread | 1.4826 × median absolute deviation from the median. |
+| Restart after a protocol change | Only values of the protocol in effect that day count. |
+
+**Day value.** Only measurements with valid HRV figures count, one per local date: the first valid measurement of the day. Later
+measurements of the same day are shown in the course and the table but do not enter the baseline.
+
+**Rule (version 1)** for day d, using only day values of the protocol in effect on d: the newest protocol of any
+measurement, valid or not, on or before d (protocol versions only grow):
+
+| Figure | Definition | Status |
+|---|---|---|
+| Recent mean | mean of the day values in [d − 6, d], if at least 4 | 7 days and 4 values: product convention following Plews et al. 2012/2013 (weekly means of ln RMSSD) |
+| Reference period | the 60 days [d − 66, d − 7]; needs at least 21 values | 60-day window: product convention after HRV4Training; 21 values: product convention |
+| Centre | median of the reference values | robust against single outliers |
+| Spread | 1.4826 × median(\|x − centre\|) | the factor scales the MAD to a standard deviation under normality |
+| Normal range | centre ± 0.5 × spread | half a standard deviation is the "smallest worthwhile change" used by Vesterinen et al. 2016 and Javaloyes et al. 2019 (exact formula there unverified); product convention |
+| Position | below / within / above (bounds count as within) | shown neutrally |
+
+The app shows where the recent mean lies and nothing more: no colour, no score, no advice. A value above the range
+is not "good" and a value below it is not "bad"; both have many possible causes. Without enough values it says
+which condition is still missing. No baseline is computed for resting heart rate or RMSSD in milliseconds.
+
+## Limits
+
+- Day-to-day variation is large; single days carry little information, and the app makes no statement about
+  recovery, readiness, training or health (spec 10). No individual measurement error is known.
+- Lying measurements of very fit people with a very low resting heart rate can saturate: RMSSD stops rising or
+  falls although vagal activity rises (report 02, 1.2). The protocol hint names this; the app does not detect it.
+- Ectopic beats are corrected like artefacts. Frequent corrections are a reason to remeasure, not a diagnosis.
+- Notifications are assigned to the window by their receipt time; a notification received right after the window
+  starts can carry an interval that began up to its own length earlier.
+- The interrupted-process path, screen lock and strap reconnection during a measurement are not tested on a device.
+- A morning measurement and a training session never record at the same time (both need the strap); backup and
+  restore wait while a measurement runs.
+
+## Worked example: one measurement
+
+Start at 0 s, protocol default (60 s settling, 120 s window, so the window is [60 s, 180 s)).
+
+1. Settling: 58 intervals of 1000 ms, one impossible value of 250 ms and one of 750 ms, the last received at 59 s.
+   All 60 are recorded and marked "not analysed" — the impossible value is not even counted as removed.
+2. Window: 112 beats alternating 1000 ms and 1125 ms (raw 1024 and 1152), received from 60 s to 178 s, except
+   that beats 50 and 51 (1000 + 1125 ms) arrive as one interval of 2125 ms: the strap missed a beat.
+
+**Correction.** Neighbours of the 2125 ms interval: five of 1000 ms and five of 1125 ms, median 1062.5 ms.
+k = round(2125 / 1062.5) = 2, and 2125 / 2 = 1062.5 ms lies within 20 % of the median: a missed beat, split into
+1062.5 + 1062.5 ms. 111 intervals received in the window, 1 corrected, none in too short stretches: 0.90 % ≤ 5 %.
+
+**Time.** One stretch of 112 corrected intervals, Σ = 56 × 2125 = 119 000 ms: usable 119 s, longest 119 s ≥ 60 s.
+Complete window and a minute in one piece: the resting heart rate is valid; with 0.90 % ≤ 5 % the HRV figures are
+valid too.
+
+**Resting heart rate.** Mean NN = 119 000 / 112 = 1062.5 ms; 60 000 / 1062.5 = **56.47 bpm**.
+
+**RMSSD.** 111 differences: 108 of ±125 ms, and around the split 1125 → 1062.5 → 1062.5 → 1000, i.e. 62.5, 0
+and 62.5 ms.
+
+```
+Σ d² = 108 × 125² + 2 × 62.5² = 1 687 500 + 7 812.5 = 1 695 312.5 ms²
+RMSSD = √(1 695 312.5 / 111) = 123.58 ms;  ln RMSSD = 4.8170
+```
+
+## Worked example: baseline
+
+One protocol. Day values of ln RMSSD: days 0–20 hold 3.90, 3.91, …, 4.10 (one each), days 21–29 none, days 30–33
+hold 4.10. Baseline on day 36:
+
+- Recent days 30–36: four values of 4.10, at least 4 → recent mean **4.10**.
+- Reference period days −30 to 29: the 21 values of days 0–20, at least 21 → centre = median = **4.00**.
+- Absolute deviations from 4.00: 0, 0.01, 0.01, 0.02, 0.02, …, 0.10, 0.10 (21 values); their median, the 11th, is
+  0.05. Spread = 1.4826 × 0.05 = **0.0741**.
+- Normal range = 4.00 ± 0.5 × 0.0741 = **3.963 to 4.037**.
+- 4.10 > 4.037: the recent mean lies **above the normal range**.
+
+Had a measurement under a new protocol been taken on day 34, valid or not, the day-36 baseline would use only
+values of that protocol: no recent mean (fewer than 4 values) and no reference period.

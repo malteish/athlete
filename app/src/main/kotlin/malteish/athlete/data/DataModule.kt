@@ -32,4 +32,7 @@ object DataModule {
 
     @Provides
     fun sensorDeviceDao(database: AppDatabase): SensorDeviceDao = database.sensorDeviceDao()
+
+    @Provides
+    fun morningDao(database: AppDatabase): MorningDao = database.morningDao()
 }

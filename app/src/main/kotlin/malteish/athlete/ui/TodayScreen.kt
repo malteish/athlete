@@ -30,6 +30,7 @@ import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.SessionListRow
 import malteish.athlete.recording.SessionState
 import malteish.athlete.recording.Sport
+import malteish.athlete.ui.morning.MorningTodayCard
 
 /** Current time on the engine clock, updated every second. */
 @Composable
@@ -74,6 +75,7 @@ fun TodayScreen(app: AppViewModel, navigator: Navigator) {
             }
         }
         if (interrupted.size > 1) Muted(stringResource(R.string.today_more_interrupted, interrupted.size - 1))
+        MorningTodayCard(navigator)
 
         // Lost folder access or an overdue daily backup shows here, where it is noticed (spec 4, Sicherung 3).
         val backup by app.backupStatus.collectAsStateWithLifecycle()

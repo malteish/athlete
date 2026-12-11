@@ -42,6 +42,7 @@ import malteish.athlete.sensor.SensorStatus
 fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
     val context = LocalContext.current
     val live by app.live.collectAsStateWithLifecycle()
+    val morning by app.morningLive.collectAsStateWithLifecycle()
     val sensor by app.sensorStatus.collectAsStateWithLifecycle()
     var sport by rememberSaveable { mutableStateOf(Sport.RUNNING) }
     var outdoor by rememberSaveable { mutableStateOf(true) }
@@ -103,9 +104,15 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
                     Text(stringResource(R.string.action_open_live))
                 }
             } else {
-                Button(onClick = ::onStart, enabled = !intervals || program != null, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+                val morningRunning = morning.measurementId != null
+                Button(
+                    onClick = ::onStart,
+                    enabled = (!intervals || program != null) && !morningRunning,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                ) {
                     Text(stringResource(R.string.action_start), style = MaterialTheme.typography.titleMedium)
                 }
+                if (morningRunning) Muted(stringResource(R.string.morning_busy_training))
             }
         }
         SectionCard(stringResource(R.string.manual_title)) {
