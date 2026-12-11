@@ -227,3 +227,18 @@ fun TableCard(title: String, table: DataTable, fileName: String, vm: PlanViewMod
         }
     }
 }
+
+/** "2 von 4 geplanten Einheiten erledigt", with the number of paused sessions when there are any (spec 3.4). */
+@androidx.compose.runtime.Composable
+fun balanceText(b: malteish.athlete.plan.WeeklyBalance): String =
+    if (b.paused == 0) androidx.compose.ui.res.stringResource(malteish.athlete.R.string.plan_balance, b.completed, b.planned)
+    else androidx.compose.ui.res.stringResource(malteish.athlete.R.string.plan_balance_paused, b.completed, b.planned, b.paused)
+
+@androidx.compose.runtime.Composable
+fun statusText(s: malteish.athlete.plan.BalanceStatus): String = androidx.compose.ui.res.stringResource(
+    when (s) {
+        malteish.athlete.plan.BalanceStatus.COMPLETED -> malteish.athlete.R.string.plan_status_done
+        malteish.athlete.plan.BalanceStatus.OPEN -> malteish.athlete.R.string.plan_status_open
+        malteish.athlete.plan.BalanceStatus.PAUSED -> malteish.athlete.R.string.plan_status_paused
+    },
+)

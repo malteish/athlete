@@ -155,6 +155,9 @@ class StrengthRepository @Inject constructor(
 
     suspend fun changeExercise(workoutId: String, entryId: String, ref: String) = addCorrection(workoutId, entryId, StrengthField.EXERCISE, ref)
 
+    /** Rates the whole workout 0–10, or removes the rating with null; the row's time is the time of rating (spec 3.9). */
+    suspend fun setRating(workoutId: String, rpe: Int?) = addCorrection(workoutId, workoutId, StrengthField.RPE, rpe?.takeIf { it in 0..10 }?.toString())
+
     suspend fun revoke(correctionId: String) = dao.revokeCorrection(correctionId, now())
 
     private suspend fun addCorrection(workoutId: String, targetId: String, field: StrengthField, value: String?): String {

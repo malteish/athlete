@@ -6,7 +6,7 @@ research report [01](../research/01-endurance-physiology.md), sections 1.1 and 3
 
 | Part | Version | Constant |
 |---|---|---|
-| Zones and time in zones | 1 | `ZoneParams.VERSION` |
+| Zones and time in zones | 2 | `ZoneParams.VERSION` |
 
 Changing a rule below requires bumping the version and updating this sheet.
 
@@ -31,7 +31,7 @@ source and protocol in words, and whether boundaries are lower or upper limits.
 | Maximum heart rate | bpm, whole | 120–230 | heart-rate reserve, % of maximum |
 | Source of the maximum | entered (lab, own value, observed peak) or Tanaka estimate | – | – |
 | Age (only for the Tanaka estimate) | years | 18–81 (laboratory cross-validation cohort) | Tanaka |
-| Scheme or own percentages | % of the anchor, ascending, > 0 and ≤ 100 | – | reserve and % maximum |
+| Scheme, or own percentages | % of the anchor, ascending, > 0 and ≤ 100; own percentages: one or two values | – | reserve and % maximum |
 | Boundaries are | lower limits (default) or upper limits | – | all |
 | Source, protocol | text | – | shown with the zones |
 | Valid from | local date | – | which sessions use the set |
@@ -60,6 +60,11 @@ itself.
 | ACSM, % heart-rate reserve | reserve | 30, 40, 60, 90 % | Garber et al. 2011, *Med Sci Sports Exerc* 43(7):1341, Table 5 |
 | ACSM, % maximum | % maximum | 57, 64, 77, 96 % | same |
 | Edwards, % maximum | % maximum | 60, 70, 80, 90 % | Edwards 1993 |
+
+**Own percentages** (without a scheme) are one or two values and so give two or three zones, like one or two
+thresholds. Three or more own values are refused ("eigene Prozentwerte ergeben höchstens zwei Grenzen"), because
+five zones exist only through a named scheme (spec 3.9). Version 1 refused exactly four values and let three or
+five through; version 2 closes that (`ZonesTest.fiveZonesRequireANamedScheme`).
 
 A scheme names the four inner boundaries. Zone 1 also holds everything below its first boundary and zone 5
 everything above its last, so every value falls into exactly one zone (Edwards' lower edge of 50 % is therefore
@@ -91,6 +96,12 @@ Without a set for the sport there are no zones, and the view says so.
   "Zeit mit gültiger Herzfrequenz" of the session summary (same rule).
 - A value equal to a boundary falls in the upper zone when boundaries are lower limits ("ab 140"), in the lower
   zone when they are upper limits ("bis 140").
+
+**How boundaries are shown.** Heart rate is recorded in whole bpm, so a zone is shown as its first and last whole
+value, both inside the zone: with lower limits a boundary *b* starts the next zone at ⌈*b*⌉, with upper limits at
+⌊*b*⌋ + 1. A reserve boundary of 143.99 bpm therefore reads "bis 143" and "144–…" in both readings, and never
+"144,0" for a value that falls into the next zone. A zone between two boundaries inside the same whole bpm holds no
+whole value and says so (`ZonesTest.wholeBpmRangesFollowInclusivity`).
 
 **Coverage.** Zone times are always shown together with the time without heart rate; there is no minimum
 coverage, because the figure is a plain count. Excluded: paused sections, gaps over 5 s, invalid values.

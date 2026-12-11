@@ -22,7 +22,17 @@ During a recording, the live screen offers **"Erholungspuls messen (60 s)"**. It
    After a process death, stored samples can provide a result if the recorded recovery reached 60 s. An
    unfinished measurement ends when the session is marked interrupted.
 
-The result is computed from the stored heart rate whenever the session is shown; nothing else is stored.
+The result is computed from the stored heart rate whenever the session is shown; nothing else is stored. While the
+session is open and the 60 s have not passed, the session screen says "Die 60 s laufen noch" instead of a result or
+"endete vorzeitig" (`EfficiencyRecoveryTest.openSessionWithinTheSixtySecondsIsStillRunningNotEndedEarly`).
+
+**Signal at 60 s.** The vibration at the end uses the Android vibration usage *alarm* (`USAGE_ALARM`), not
+*notification*. The user started a 60 s timer on purpose and usually has the phone locked in a pocket or on the
+floor. Android can play an alarm vibration in silent mode and when the user's Do Not Disturb policy allows alarms.
+The app uses the existing `VIBRATE` permission and requests no Do Not Disturb access or bypass. The vibration is a
+single 400 ms pulse for this user-started measurement. The countdown and "fertig" stay visible on screen when the
+device suppresses the signal. Device checks still cover silent mode, vibrate-only mode and Do Not Disturb with
+alarms allowed and blocked. [Android vibration API](https://developer.android.com/reference/android/os/Vibrator).
 
 ## Inputs and rule
 

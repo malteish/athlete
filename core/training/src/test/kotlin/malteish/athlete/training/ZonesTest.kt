@@ -90,8 +90,34 @@ class ZonesTest {
     fun fiveZonesRequireANamedScheme() {
         val custom = set(ZoneAnchor.PERCENT_MAX, max = 190, maxSource = MaxSource.ENTERED)
             .copy(percents = listOf(60.0, 70.0, 80.0, 90.0))
-        assertEquals(ZoneProblem.NO_PERCENTS, (HrZones.zones(custom) as ZoneResult.NotAvailable).problem)
+        assertEquals(ZoneProblem.TOO_MANY_PERCENTS, (HrZones.zones(custom) as ZoneResult.NotAvailable).problem)
         assertEquals(5, ok(HrZones.zones(custom.copy(scheme = FiveZoneScheme.EDWARDS_HRMAX))).zones.count)
+        // Own percentages give at most three zones, like two thresholds; three, four or five values are refused.
+        for (n in 3..5) {
+            val many = custom.copy(percents = (1..n).map { 50.0 + 8 * it })
+            assertEquals(ZoneProblem.TOO_MANY_PERCENTS, (HrZones.zones(many) as ZoneResult.NotAvailable).problem, "$n values")
+        }
+        assertEquals(3, ok(HrZones.zones(custom.copy(percents = listOf(70.0, 85.0)))).zones.count)
+        assertEquals(2, ok(HrZones.zones(custom.copy(percents = listOf(75.0)))).zones.count)
+        assertEquals(ZoneProblem.NO_PERCENTS, (HrZones.zones(custom.copy(percents = emptyList())) as ZoneResult.NotAvailable).problem)
+    }
+
+    @Test
+    fun wholeBpmRangesFollowInclusivity() {
+        // A boundary of 143.99 bpm: 144 is above it in both readings, 143 below.
+        val lower = Zones(listOf(143.99, 165.0), upperInclusive = false)
+        assertEquals(null to 143, lower.wholeBpmRange(0))
+        assertEquals(144 to 164, lower.wholeBpmRange(1))
+        assertEquals(165 to null, lower.wholeBpmRange(2))
+        val upper = Zones(listOf(143.99, 165.0), upperInclusive = true)
+        assertEquals(null to 143, upper.wholeBpmRange(0))
+        assertEquals(144 to 165, upper.wholeBpmRange(1))
+        assertEquals(166 to null, upper.wholeBpmRange(2))
+        // Every whole bpm lands in the zone whose whole range shows it.
+        for (z in listOf(lower, upper)) for (bpm in 100..200) {
+            val (lo, hi) = z.wholeBpmRange(z.zoneOf(bpm))
+            assertTrue((lo == null || bpm >= lo) && (hi == null || bpm <= hi), "bpm $bpm upper=${z.upperInclusive}")
+        }
     }
 
     @Test

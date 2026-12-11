@@ -117,6 +117,13 @@ sealed interface Route {
     data object Load : Route
     data object Tests : Route
     data class TestEntry(val kind: String) : Route
+    data object Days : Route
+    data object Benchmarks : Route
+    data class BenchmarkDetail(val id: String) : Route
+
+    /** [id] empty: a new benchmark. */
+    data class BenchmarkEdit(val id: String) : Route
+    data object SimilarHr : Route
 
     fun encode(): String = when (this) {
         is Main -> "main:${tab.name}"
@@ -157,6 +164,11 @@ sealed interface Route {
         Load -> "load"
         Tests -> "tests"
         is TestEntry -> "test-entry:$kind"
+        Days -> "days"
+        Benchmarks -> "benchmarks"
+        is BenchmarkDetail -> "benchmark:$id"
+        is BenchmarkEdit -> "benchmark-edit:$id"
+        SimilarHr -> "similar-hr"
     }
 
     companion object {
@@ -199,6 +211,11 @@ sealed interface Route {
             s == "load" -> Load
             s == "tests" -> Tests
             s.startsWith("test-entry:") -> TestEntry(s.removePrefix("test-entry:"))
+            s == "days" -> Days
+            s == "benchmarks" -> Benchmarks
+            s.startsWith("benchmark:") -> BenchmarkDetail(s.removePrefix("benchmark:"))
+            s.startsWith("benchmark-edit:") -> BenchmarkEdit(s.removePrefix("benchmark-edit:"))
+            s == "similar-hr" -> SimilarHr
             else -> Main(Tab.TODAY)
         }
 
@@ -364,6 +381,11 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                 Route.Load -> malteish.athlete.ui.training.LoadScreen(viewModel())
                 Route.Tests -> malteish.athlete.ui.training.TestsScreen(viewModel(), navigator)
                 is Route.TestEntry -> malteish.athlete.ui.training.TestEntryScreen(route.kind, viewModel(), navigator)
+                Route.Days -> malteish.athlete.ui.training.DaysScreen(viewModel(), viewModel())
+                Route.Benchmarks -> malteish.athlete.ui.training.BenchmarksScreen(viewModel(), navigator)
+                is Route.BenchmarkDetail -> malteish.athlete.ui.training.BenchmarkDetailScreen(route.id, viewModel(), navigator)
+                is Route.BenchmarkEdit -> malteish.athlete.ui.training.BenchmarkEditScreen(route.id, viewModel(), viewModel(), navigator)
+                Route.SimilarHr -> malteish.athlete.ui.training.SimilarHrScreen(viewModel(), viewModel())
             }
         }
     }
@@ -408,6 +430,11 @@ private fun titleOf(route: Route): Int = when (route) {
     Route.Load -> R.string.load_title
     Route.Tests -> R.string.tests_title
     is Route.TestEntry -> R.string.tests_title
+    Route.Days -> R.string.days_title
+    Route.Benchmarks -> R.string.benchmarks_title
+    is Route.BenchmarkDetail -> R.string.benchmark_title
+    is Route.BenchmarkEdit -> R.string.benchmark_edit
+    Route.SimilarHr -> R.string.similar_title
 }
 
 /** The running session is one tap away from every area (spec 6). */

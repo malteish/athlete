@@ -22,16 +22,23 @@ import malteish.athlete.plan.Activity
 import malteish.athlete.plan.KIND_ENDURANCE
 import malteish.athlete.recording.SessionDetails
 import malteish.athlete.recording.SessionSummaries
+import malteish.athlete.recording.Sport
 import malteish.athlete.strength.StrengthRepository
+import malteish.athlete.training.DerivedCache
+import malteish.athlete.training.HrBand
 import malteish.athlete.training.HrZones
 import malteish.athlete.training.LoadSettings
 import malteish.athlete.training.MaxSource
 import malteish.athlete.training.RestingHrOffer
 import malteish.athlete.training.RestingHrOffers
+import malteish.athlete.training.SimilarHr
+import malteish.athlete.training.SimilarHrKey
+import malteish.athlete.training.SimilarHrResult
 import malteish.athlete.training.StoredTest
 import malteish.athlete.training.TestKind
 import malteish.athlete.training.TrainingRepository
 import malteish.athlete.training.Trimp
+import malteish.athlete.training.TrimpKey
 import malteish.athlete.training.TrimpResult
 import malteish.athlete.training.ZoneSet
 
@@ -103,16 +110,51 @@ class TrainingViewModel @Inject constructor(
 
     suspend fun details(sessionId: String): SessionDetails? = withContext(Dispatchers.IO) { summaries.details(sessionId) }
 
-    /** Uses the full history through [until] so both averages start at the first day with data. */
+    /**
+     * Uses the full history through [until] so both averages start at the first day with data. Each session's TRIMP
+     * is cached per session, recording sequence, durations, resting and maximum value, coefficients and method version
+     * ([TrimpKey]), so opening the load view again only reads sessions that are new or changed; and only heart rate
+     * and events are read, not the whole session detail.
+     */
     suspend fun computeTrimp(acts: List<Activity>, sets: List<ZoneSet>, settings: LoadSettings, until: LocalDate): Map<String, TrimpResult> {
         val coefficients = settings.trimp ?: return emptyMap()
-        return withContext(Dispatchers.Default) {
+        return withContext(Dispatchers.IO) {
             acts.filter { it.kind == KIND_ENDURANCE && it.sport != null && !it.localDate.isAfter(until) }.mapNotNull { a ->
                 val set = HrZones.validOn(sets, a.sport!!, a.localDate)
                 if (!HrZones.reservePlausible(set?.restBpm, set?.maxBpm) || set?.maxSource == MaxSource.TANAKA) return@mapNotNull null
-                val d = summaries.details(a.id)
-                a.id to Trimp.banister(d?.hr.orEmpty(), d?.active.orEmpty(), set?.restBpm, set?.maxBpm, set?.maxSource == MaxSource.TANAKA, coefficients)
+                val sequence = a.lastRecordedSequence ?: return@mapNotNull null
+                val key = TrimpKey(a.id, sequence, a.activeMs, a.elapsedMs, set!!.restBpm!!, set.maxBpm!!, coefficients)
+                val r = trimpCache.getOrCompute(key) {
+                    val d = summaries.light(a.id) ?: return@getOrCompute null
+                    if (d.session.lastSeq != sequence) return@getOrCompute null
+                    Trimp.banister(d.hr, d.active, set.restBpm, set.maxBpm, false, coefficients)
+                } ?: return@mapNotNull null
+                a.id to r
             }.toMap()
         }
+    }
+
+    /**
+     * Speed at similar heart rate (docs/methods/speed-at-similar-hr.md) for every finished outdoor session of [sport]
+     * with sensor data, oldest first; cached per session, band and method version like TRIMP.
+     */
+    suspend fun computeSimilarHr(acts: List<Activity>, sport: Sport, band: HrBand): List<Pair<Activity, SimilarHrResult>> = withContext(Dispatchers.IO) {
+        acts.filter { it.kind == KIND_ENDURANCE && it.sport == sport && it.outdoor == true && it.finished && !it.manual }
+            .sortedBy { it.startUtcMs }
+            .mapNotNull { a ->
+                val sequence = a.lastRecordedSequence ?: return@mapNotNull null
+                val r = similarHrCache.getOrCompute(SimilarHrKey(a.id, sequence, a.activeMs, a.elapsedMs, band)) {
+                    val d = summaries.light(a.id, withTrack = true) ?: return@getOrCompute null
+                    if (d.session.lastSeq != sequence) return@getOrCompute null
+                    SimilarHr.session(d.hr, d.active, d.track?.segments.orEmpty(), band)
+                } ?: return@mapNotNull null
+                a to r
+            }
+    }
+
+    companion object {
+        /** Lives as long as the process; see [DerivedCache]. */
+        private val trimpCache = DerivedCache<TrimpKey, TrimpResult>()
+        private val similarHrCache = DerivedCache<SimilarHrKey, SimilarHrResult>()
     }
 }

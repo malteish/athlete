@@ -36,6 +36,7 @@ data class EnduranceRow(
     val distanceM: Double?,
     val avgHr: Double?,
     val maxHr: Int?,
+    val lastSeq: Long,
 )
 
 @Dao
@@ -45,7 +46,7 @@ interface PlanDao {
         SELECT s.id AS id, s.sport AS sport, s.outdoor AS outdoor, s.state AS state, s.start_utc_ms AS startUtcMs,
                s.end_utc_ms AS endUtcMs, s.time_zone AS timeZone, s.local_date AS localDate, s.manual AS manual,
                s.program AS program, m.active_ms AS activeMs, m.elapsed_ms AS elapsedMs, m.distance_m AS distanceM,
-               m.avg_hr AS avgHr, m.max_hr AS maxHr
+               m.avg_hr AS avgHr, m.max_hr AS maxHr, s.last_seq AS lastSeq
         FROM session s LEFT JOIN session_summary m ON m.session_id = s.id
         ORDER BY s.start_utc_ms
         """,

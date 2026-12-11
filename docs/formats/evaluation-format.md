@@ -71,3 +71,5 @@ Weekly volumes are always included.
 - `planned.comparison` compares with the plan version pinned when the workout started (or when it was linked), not
   with today's plan. `planRevision` names that version.
 - Activities are ordered by start time.
+- A plan week counts sessions on days marked as a pause (sick, travel, pause; spec 3.4) apart: they are listed under
+  `paused` (only when there are any) and are not part of `planned` or `open`.

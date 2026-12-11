@@ -87,4 +87,14 @@ class LoadTest {
         val expected = 0.5 * 0.5 * 0.86 * Math.exp(1.67 * 0.5) + 25.0 / 60 * 0.75 * 0.86 * Math.exp(1.67 * 0.75)
         assertEquals(expected, r.trimp, 1e-9)
     }
+
+    @Test
+    fun workedExample_strengthWorkout() {
+        // 17:00 to 17:50 with rests between sets, rated 7 (a correction of an earlier 6): 7 × 50 min = 350 AU.
+        val ratedAt = 1_796_090_000_000L
+        val load = SubjectiveLoads.of(7, 50 * 60_000L, ratedAt)!!
+        assertEquals(50.0, load.minutes)
+        assertEquals(350.0, load.au)
+        assertEquals(ratedAt, load.ratedUtcMs)
+    }
 }

@@ -128,6 +128,19 @@ class RecoveryTest {
     }
 
     @Test
+    fun openSessionWithinTheSixtySecondsIsStillRunningNotEndedEarly() {
+        val points = listOf(s(98, 152), s(100, 154), s(130, 130))
+        val running = RecoveryHr.compute(points, 100_000, emptyList(), 130_000, sessionOpen = true)
+        assertEquals(RecoveryProblem.STILL_RUNNING, assertIs<RecoveryResult.NotAvailable>(running).problem)
+        // Resumed within the 60 s: ended early even while the session is still open.
+        val resumed = RecoveryHr.compute(points, 100_000, listOf(TimedEvent(EventType.RESUME, 120_000)), 130_000, sessionOpen = true)
+        assertEquals(RecoveryProblem.ENDED_EARLY, assertIs<RecoveryResult.NotAvailable>(resumed).problem)
+        // Once the 60 s have passed the open session gives a result like a finished one.
+        val done = RecoveryHr.compute(points + listOf(s(156, 120), s(158, 118)), 100_000, emptyList(), 161_000, sessionOpen = true)
+        assertEquals(34.0, assertIs<RecoveryResult.Ok>(done).dropBpm)
+    }
+
+    @Test
     fun markRoundTrip() {
         val m = RecoveryMark(5, RecoveryPosture.STANDING, RecoveryMode.PASSIVE)
         assertEquals(m, RecoveryMark.decode(5, m.encode()))

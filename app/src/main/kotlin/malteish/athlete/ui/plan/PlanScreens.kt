@@ -121,6 +121,7 @@ fun weekOf(info: PlanInfo, date: LocalDate): Pair<LocalDate, Week?> {
 @Composable
 fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
     val data by vm.data.collectAsStateWithLifecycle()
+    val paused by vm.pausedDays.collectAsStateWithLifecycle()
     val d = data ?: return
     val info = d.plan(planId) ?: run {
         Muted(stringResource(R.string.plan_gone), Modifier.padding(16.dp))
@@ -143,7 +144,7 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
             info.plan.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             if (info.plan.goals.isNotEmpty()) Muted(stringResource(R.string.plan_serves, info.plan.goals.joinToString { d.goalTitle(it) }))
         }
-        val balance = d.tracker.weeklyBalance(planId, weekStart)
+        val balance = d.tracker.weeklyBalance(planId, weekStart, paused)
         SectionCard(stringResource(R.string.plan_week_of, dateText(weekStart))) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { weekText = weekStart.minusDays(7).toString() }) { Text(stringResource(R.string.plan_week_prev)) }
@@ -153,14 +154,14 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
                 Muted(stringResource(R.string.plan_week_type, weekTypeText(w.type.name), w.phase?.let { p -> info.plan.phases.firstOrNull { it.key == p }?.name } ?: "–"))
                 if (w.targets.isNotEmpty()) Muted(w.targets.entries.joinToString { "${it.key}: ${malteish.athlete.plan.TableCsv.number(it.value)}" })
             }
-            Text(stringResource(R.string.plan_balance, balance.completed, balance.planned), style = MaterialTheme.typography.titleSmall)
+            Text(balanceText(balance), style = MaterialTheme.typography.titleSmall)
             if (balance.entries.isEmpty()) Muted(stringResource(R.string.plan_week_empty))
             balance.entries.forEach { e ->
                 val current = e.current
                 SessionRow(
                     title = (current ?: e.target).title,
                     date = if (e.status == BalanceStatus.COMPLETED) e.localDate else (current?.localDate ?: e.localDate),
-                    status = stringResource(if (e.status == BalanceStatus.COMPLETED) R.string.plan_status_done else R.string.plan_status_open),
+                    status = statusText(e.status),
                     detail = when {
                         e.status == BalanceStatus.COMPLETED && current == null -> stringResource(R.string.plan_done_archived)
                         e.currentTargetDiffers -> stringResource(R.string.plan_done_changed)

@@ -3,6 +3,7 @@ package malteish.athlete.data
 import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.Query
+import androidx.room3.Transaction
 import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -38,4 +39,66 @@ interface TrainingDao {
 
     @Query("DELETE FROM field_test WHERE id = :id")
     suspend fun deleteFieldTest(id: String)
+}
+
+/** Day entries and benchmarks (version 9). */
+@Dao
+interface DayDao {
+    @Query("SELECT * FROM day_entry ORDER BY local_date")
+    fun observeDays(): Flow<List<DayEntryEntity>>
+
+    @Query("SELECT local_date FROM day_entry WHERE pause IN ('sick', 'travel', 'pause')")
+    suspend fun pausedDates(): List<String>
+
+    @Upsert
+    suspend fun putDay(row: DayEntryEntity)
+
+    @Query("DELETE FROM day_entry WHERE local_date = :date")
+    suspend fun deleteDay(date: String)
+
+    @Query("SELECT * FROM day_entry WHERE local_date = :date")
+    suspend fun day(date: String): DayEntryEntity?
+
+    @Transaction
+    suspend fun setPause(dates: List<String>, pause: String?, now: Long) {
+        for (date in dates) {
+            val note = day(date)?.note
+            if (pause == null && note == null) deleteDay(date)
+            else putDay(DayEntryEntity(date, pause, note, now))
+        }
+    }
+
+    @Query("SELECT * FROM benchmark ORDER BY name, id")
+    fun observeBenchmarks(): Flow<List<BenchmarkEntity>>
+
+    @Query("SELECT * FROM benchmark_version ORDER BY benchmark_id, version")
+    fun observeBenchmarkVersions(): Flow<List<BenchmarkVersionEntity>>
+
+    @Query("SELECT * FROM benchmark_result ORDER BY local_date, created_utc_ms")
+    fun observeBenchmarkResults(): Flow<List<BenchmarkResultEntity>>
+
+    @Upsert
+    suspend fun putBenchmark(row: BenchmarkEntity)
+
+    @Insert
+    suspend fun insertBenchmarkVersion(row: BenchmarkVersionEntity)
+
+    @Query("SELECT * FROM benchmark_version WHERE benchmark_id = :id ORDER BY version DESC LIMIT 1")
+    suspend fun latestBenchmarkVersion(id: String): BenchmarkVersionEntity?
+
+    @Transaction
+    suspend fun saveBenchmark(row: BenchmarkEntity, protocol: BenchmarkVersionEntity) {
+        val latest = latestBenchmarkVersion(row.id)
+        putBenchmark(row)
+        val next = protocol.copy(version = (latest?.version ?: 0) + 1)
+        if (latest == null || latest != protocol.copy(version = latest.version, createdUtcMs = latest.createdUtcMs)) {
+            insertBenchmarkVersion(next)
+        }
+    }
+
+    @Insert
+    suspend fun insertBenchmarkResult(row: BenchmarkResultEntity)
+
+    @Query("DELETE FROM benchmark_result WHERE id = :id")
+    suspend fun deleteBenchmarkResult(id: String)
 }

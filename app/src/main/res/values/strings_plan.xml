@@ -23,6 +23,8 @@
     <string name="plan_balance">%1$d of %2$d planned sessions done</string>
     <string name="plan_week_empty">No sessions planned in this period.</string>
     <string name="plan_status_done">done</string>
+    <string name="plan_balance_paused">%1$d of %2$d planned sessions done, %3$d paused</string>
+    <string name="plan_status_paused">paused</string>
     <string name="plan_status_open">open</string>
     <string name="plan_done_archived">removed from the plan since</string>
     <string name="plan_done_changed">plan changed since</string>

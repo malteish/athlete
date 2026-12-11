@@ -201,6 +201,30 @@ class MigrationTest {
     }
 
     @Test
+    fun migration8To9KeepsTrainingRowsAndMatchesExportedSchema() = withConnection { connection ->
+        createFromSchema(connection, version = 8)
+        connection.execSQL("INSERT INTO rest_day VALUES ('2027-01-02', 1)")
+        connection.execSQL("INSERT INTO field_test VALUES ('t', 'TALK', 1, '2027-01-03', 1, NULL, 'stages=120:C', NULL)")
+
+        AppDatabase.MIGRATION_8_9.migrate(connection)
+
+        assertSchema(connection, version = 9)
+        connection.prepare("SELECT (SELECT COUNT(*) FROM rest_day) + (SELECT COUNT(*) FROM field_test)").use { row ->
+            check(row.step())
+            assertEquals(2, row.getLong(0))
+        }
+        // The new tables take a paused day with a note, a benchmark with a protocol version and a result.
+        connection.execSQL("INSERT INTO day_entry VALUES ('2027-01-11', 'sick', 'Erkältung', 1)")
+        connection.execSQL("INSERT INTO benchmark (id, name, unit, direction, abilities, created_utc_ms) VALUES ('b', 'Hang', 's', 'higher', 'athlete:grip', 1)")
+        connection.execSQL("INSERT INTO benchmark_version VALUES ('b', 1, 'Stange 3 cm', NULL, 'Kreide', 'Griff löst sich', 1)")
+        connection.execSQL("INSERT INTO benchmark_result VALUES ('r', 'b', 1, '2027-01-12', 41.5, NULL, 1)")
+        connection.prepare("SELECT archived FROM benchmark WHERE id = 'b'").use { row ->
+            check(row.step())
+            assertEquals(0, row.getLong(0), "archived defaults to 0")
+        }
+    }
+
+    @Test
     fun fullChainFromVersion1() = withConnection { connection ->
         createFromSchema(connection, version = 1)
         AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }

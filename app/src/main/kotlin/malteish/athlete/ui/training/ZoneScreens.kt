@@ -24,7 +24,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
-import java.util.Locale
 import malteish.athlete.R
 import malteish.athlete.recording.Sport
 import malteish.athlete.training.FiveZoneScheme
@@ -45,26 +44,21 @@ import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.plan.DateField
 import malteish.athlete.ui.plan.PlanTextField
 import malteish.athlete.ui.plan.dateText
+import malteish.athlete.ui.plan.decimal
 
-/** A bpm boundary: whole numbers without decimals, others with one. */
-fun bpmText(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else String.format(Locale.ROOT, "%.1f", v).replace('.', ',')
-
-/** Range of zone [i] in words, honouring whether boundaries are lower or upper limits. */
+/**
+ * Range of zone [i] in whole bpm, as heart rate is recorded. The first and last value are both inside the zone, so
+ * the text is the same whether boundaries are lower or upper limits (a boundary of 143.99 as an upper limit reads
+ * "bis 143", the next zone "144–…"); see [Zones.wholeBpmRange].
+ */
 @Composable
 fun zoneRangeText(zones: Zones, i: Int): String {
-    val (lo, hi) = zones.range(i)
-    return if (!zones.upperInclusive) {
-        when {
-            lo == null -> stringResource(R.string.zone_below, bpmText(hi!!))
-            hi == null -> stringResource(R.string.zone_from, bpmText(lo))
-            else -> stringResource(R.string.zone_from_below, bpmText(lo), bpmText(hi))
-        }
-    } else {
-        when {
-            lo == null -> stringResource(R.string.zone_up_to, bpmText(hi!!))
-            hi == null -> stringResource(R.string.zone_above, bpmText(lo))
-            else -> stringResource(R.string.zone_above_up_to, bpmText(lo), bpmText(hi))
-        }
+    val (lo, hi) = zones.wholeBpmRange(i)
+    return when {
+        lo != null && hi != null && lo > hi -> stringResource(R.string.zone_empty_range)
+        lo == null -> stringResource(R.string.zone_up_to, hi!!.toString())
+        hi == null -> stringResource(R.string.zone_from, lo.toString())
+        else -> stringResource(R.string.zone_range, lo.toString(), hi.toString())
     }
 }
 
@@ -79,6 +73,7 @@ fun zoneProblemText(p: ZoneProblem): String = stringResource(
         ZoneProblem.RESERVE_TOO_SMALL -> R.string.zone_problem_reserve
         ZoneProblem.MAX_ESTIMATED_FOR_RESERVE -> R.string.zone_problem_estimated
         ZoneProblem.NO_PERCENTS -> R.string.zone_problem_no_percents
+        ZoneProblem.TOO_MANY_PERCENTS -> R.string.zone_problem_too_many_percents
         ZoneProblem.PERCENTS_NOT_ASCENDING -> R.string.zone_problem_percents
         ZoneProblem.SCHEME_ANCHOR_MISMATCH -> R.string.zone_problem_scheme
         ZoneProblem.AGE_OUTSIDE_TANAKA -> R.string.zone_problem_age
@@ -212,6 +207,8 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
     var tanaka by rememberSaveable(key) { mutableStateOf(change?.offer != ZoneOffer.MAXIMUM && base?.maxSource == MaxSource.TANAKA) }
     var age by rememberSaveable(key) { mutableStateOf(base?.ageYears?.toString().orEmpty()) }
     var scheme by rememberSaveable(key) { mutableStateOf(base?.scheme) }
+    var percent1 by rememberSaveable(key) { mutableStateOf(base?.percents?.getOrNull(0)?.toString().orEmpty()) }
+    var percent2 by rememberSaveable(key) { mutableStateOf(base?.percents?.getOrNull(1)?.toString().orEmpty()) }
     var upperInclusive by rememberSaveable(key) { mutableStateOf(base?.upperInclusive ?: false) }
     var source by rememberSaveable(key) { mutableStateOf(change?.source ?: base?.source.orEmpty()) }
     var protocol by rememberSaveable(key) { mutableStateOf(if (change != null) "" else base?.protocol.orEmpty()) }
@@ -219,15 +216,21 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
     val date = runCatching { LocalDate.parse(validFrom.trim()) }.getOrNull()
     val tanakaMax = if (tanaka) intOrNull(age)?.let(HrZones::tanakaMax) else null
     val effectiveScheme = scheme?.takeIf { it.anchor == anchor }
+    val ownPercentages = anchor != ZoneAnchor.THRESHOLDS && effectiveScheme == null
+    val p1 = decimal(percent1)
+    val p2 = decimal(percent2)
+    val badP1 = ownPercentages && percent1.isNotBlank() && p1 == null
+    val badP2 = ownPercentages && percent2.isNotBlank() && p2 == null
     val draft = ZoneSet(
         id = "", sport = sport, validFrom = date ?: vm.today(), anchor = anchor,
         threshold1Bpm = intOrNull(t1), threshold2Bpm = intOrNull(t2), restBpm = intOrNull(rest),
         maxBpm = if (tanaka) tanakaMax else intOrNull(max),
         maxSource = if (tanaka) MaxSource.TANAKA else intOrNull(max)?.let { MaxSource.ENTERED },
         ageYears = if (tanaka) intOrNull(age) else null,
-        scheme = effectiveScheme, upperInclusive = upperInclusive, source = source.trim(), protocol = protocol.trim().ifEmpty { null },
+        scheme = effectiveScheme, percents = if (ownPercentages) listOfNotNull(p1, p2) else emptyList(),
+        upperInclusive = upperInclusive, source = source.trim(), protocol = protocol.trim().ifEmpty { null },
     )
-    val result = HrZones.zones(draft)
+    val result = if (badP1 || badP2) ZoneResult.NotAvailable(ZoneProblem.PERCENTS_NOT_ASCENDING) else HrZones.zones(draft)
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (change != null) {
@@ -263,11 +266,16 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
             ZoneAnchor.HEART_RATE_RESERVE, ZoneAnchor.PERCENT_MAX -> {
                 Text(stringResource(R.string.zone_scheme), style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(ownPercentages, onClick = { scheme = null }, label = { Text(stringResource(R.string.zone_own_percents)) })
                     FiveZoneScheme.entries.filter { it.anchor == anchor }.forEach { s ->
                         FilterChip(effectiveScheme == s, onClick = { scheme = s }, label = { Text(schemeName(s)) })
                     }
                 }
                 effectiveScheme?.let { Muted(it.citation) }
+                if (ownPercentages) {
+                    PlanTextField(stringResource(R.string.zone_percent_1), percent1, { percent1 = it.take(16) }, number = true, isError = badP1)
+                    PlanTextField(stringResource(R.string.zone_percent_2), percent2, { percent2 = it.take(16) }, number = true, isError = badP2)
+                }
             }
         }
         Text(stringResource(R.string.zone_rest_max), style = MaterialTheme.typography.titleSmall)

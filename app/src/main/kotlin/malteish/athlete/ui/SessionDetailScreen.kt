@@ -46,6 +46,8 @@ import malteish.athlete.recording.SessionState
 import malteish.athlete.recording.TrackFilterParams
 import malteish.athlete.recording.paceSecondsPerKm
 import malteish.athlete.ui.chart.rememberChartViewport
+import malteish.athlete.ui.training.SessionRecoveryCard
+import malteish.athlete.ui.training.SessionTrainingCard
 
 /** Session detail (spec 3.1, 3.3, 3.8): figures with their origin, heart-rate curve, track, export and delete. */
 @Composable
@@ -130,7 +132,8 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
 
         SessionEntriesCard(sessionId)
 
-        if (!isLive) malteish.athlete.ui.training.SessionTrainingCard(d)
+        if (!isLive) SessionTrainingCard(d)
+        SessionRecoveryCard(d)
 
         val navigator = LocalNavigator.current
         if (!isLive && navigator != null) {

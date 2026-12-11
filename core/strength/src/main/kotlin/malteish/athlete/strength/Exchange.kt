@@ -134,6 +134,7 @@ private fun workoutJson(w: Workout, catalogue: Catalogue): JsonObject {
         w.note?.let { put("note", it) }
         w.bodyWeightG?.let { put("bodyWeight", loadJson(it, "kg")) }
         if (w.manual) put("manual", true)
+        corrections.forTarget(w.id).takeIf { it.isNotEmpty() }?.let { put("corrections", JsonArray(it.map(::correctionJson))) }
         put("exercises", JsonArray(w.entries.map { e ->
             val profile = profileOf(e.exerciseRef, catalogue)
             val o = linkedMapOf<String, JsonElement>("id" to JsonPrimitive(e.id), "exercise" to JsonPrimitive(e.exerciseRef))
@@ -248,7 +249,7 @@ private val TOP_FIELDS = listOf("format", "schemaVersion", "exported", "exercise
 private val EXERCISE_FIELDS = listOf("ref", "name", "profile", "loadConvention", "primaryMuscles", "secondaryMuscles", "equipment", "variantOf", "instructions", "archived", "created")
 private val TEMPLATE_FIELDS = listOf("id", "name", "note", "archived", "created", "exercises")
 private val ITEM_FIELDS = listOf("exercise", "superset", "sets", "load", "reps", "durationSeconds", "distanceMeters", "note")
-private val WORKOUT_FIELDS = listOf("id", "state", "start", "end", "timeZone", "localDate", "template", "note", "bodyWeight", "manual", "exercises")
+private val WORKOUT_FIELDS = listOf("id", "state", "start", "end", "timeZone", "localDate", "template", "note", "bodyWeight", "manual", "corrections", "exercises")
 private val ENTRY_FIELDS = listOf("id", "exercise", "superset", "note", "sets", "corrections")
 private val SET_FIELDS = listOf("id", "confirmed", "load", "reps", "durationSeconds", "distanceMeters", "rir", "warmup", "drop", "failure", "addedLater", "corrections")
 private val CORRECTION_FIELDS = listOf("id", "field", "value", "created", "revoked")
@@ -504,14 +505,14 @@ fun importStrength(text: String, existing: StrengthData, nowUtcMs: Long): Streng
     fun unique(seen: MutableSet<String>, id: String?, path: String, element: JsonElement?) {
         if (id != null && !seen.add(id)) errors += PlanError(path, ErrorCode.DUPLICATE_ID, "The id '$id' is used twice.", element, expected = "an id not used before in this document")
     }
-    fun corrections(p: String, element: JsonElement?, targetId: String?, onEntry: Boolean, profile: MeasurementProfile?): List<StrengthCorrection> =
+    fun corrections(p: String, element: JsonElement?, targetId: String?, onEntry: Boolean, profile: MeasurementProfile?, onWorkout: Boolean = false): List<StrengthCorrection> =
         r.array(p, element)?.mapIndexedNotNull { k, cEl ->
             val cp = "$p/$k"
             val co = r.obj(cp, cEl, CORRECTION_FIELDS, listOf("id", "field", "created")) ?: return@mapIndexedNotNull null
             if (co["value"] == null) errors += PlanError(cp, ErrorCode.MISSING_FIELD, "The field 'value' is required; write null to remove a value.", expected = "value")
             val id = r.key("$cp/id", co["id"])
             unique(seenCorrections, id, "$cp/id", co["id"])
-            val allowed = StrengthField.entries.filter { it.onEntry == onEntry }.map { it.id }
+            val allowed = StrengthField.entries.filter { it.onEntry == onEntry && it.onWorkout == onWorkout }.map { it.id }
             val field = r.enumValue("$cp/field", co["field"], allowed)?.let(StrengthField::byId)
             val raw = co["value"].takeIf { it !is JsonNull }
             val value = raw?.let { r.string("$cp/value", it, TEXT_MAX, allowBlank = true) }
@@ -545,6 +546,7 @@ fun importStrength(text: String, existing: StrengthData, nowUtcMs: Long): Streng
         }
         val manual = r.bool("$p/manual", o["manual"])
         val corrections = mutableListOf<StrengthCorrection>()
+        corrections += corrections("$p/corrections", o["corrections"], id, onEntry = false, profile = null, onWorkout = true)
         val entries = r.array("$p/exercises", o["exercises"])?.mapIndexedNotNull { j, eEl ->
             val ep = "$p/exercises/$j"
             val eo = r.obj(ep, eEl, ENTRY_FIELDS, listOf("id", "exercise")) ?: return@mapIndexedNotNull null
@@ -643,6 +645,7 @@ private fun validCorrectionValue(field: StrengthField, value: String, profile: M
     StrengthField.FLAGS -> SetFlags.decode(value)?.encode() == value
     StrengthField.WITHDRAWN -> value == "true" || value == "false"
     StrengthField.EXERCISE -> catalogue[value]?.let { profile == null || it.profile == profile } == true
+    StrengthField.RPE -> value.toIntOrNull()?.let { it in 0..10 && it.toString() == value } == true
 }
 
 private fun correctionExpectation(field: StrengthField): String = when (field) {
@@ -652,4 +655,5 @@ private fun correctionExpectation(field: StrengthField): String = when (field) {
     StrengthField.FLAGS -> "comma-separated list of warmup, drop, failure in this order, or \"\""
     StrengthField.WITHDRAWN -> "\"true\" or \"false\""
     StrengthField.EXERCISE -> "reference of an exercise with the same measurement profile"
+    StrengthField.RPE -> "whole number from 0 to 10 as text, e.g. \"6\""
 }

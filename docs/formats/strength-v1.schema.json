@@ -85,10 +85,25 @@
       "additionalProperties": false,
       "properties": {
         "id": {"$ref": "#/$defs/key"},
-        "field": {"enum": ["load", "reps", "durationSeconds", "distanceMeters", "rir", "flags", "withdrawn", "exercise"]},
+        "field": {"type": "string"},
         "value": {"type": ["string", "null"]},
         "created": {"$ref": "#/$defs/instant"},
         "revoked": {"$ref": "#/$defs/instant"}
+      }
+    },
+    "setCorrection": {
+      "$ref": "#/$defs/correction",
+      "properties": {"field": {"enum": ["load", "reps", "durationSeconds", "distanceMeters", "rir", "flags", "withdrawn"]}}
+    },
+    "entryCorrection": {
+      "$ref": "#/$defs/correction",
+      "properties": {"field": {"const": "exercise"}}
+    },
+    "workoutCorrection": {
+      "$ref": "#/$defs/correction",
+      "properties": {
+        "field": {"const": "rpe"},
+        "value": {"type": ["string", "null"], "pattern": "^(?:[0-9]|10)$"}
       }
     },
     "set": {
@@ -107,7 +122,7 @@
         "drop": {"type": "boolean"},
         "failure": {"type": "boolean"},
         "addedLater": {"type": "boolean"},
-        "corrections": {"type": "array", "items": {"$ref": "#/$defs/correction"}}
+        "corrections": {"type": "array", "items": {"$ref": "#/$defs/setCorrection"}}
       }
     },
     "workout": {
@@ -125,6 +140,7 @@
         "note": {"$ref": "#/$defs/text"},
         "bodyWeight": {"$ref": "#/$defs/load"},
         "manual": {"type": "boolean"},
+        "corrections": {"type": "array", "items": {"$ref": "#/$defs/workoutCorrection"}},
         "exercises": {
           "type": "array",
           "items": {
@@ -137,7 +153,7 @@
               "superset": {"type": "integer", "minimum": 1, "maximum": 1000},
               "note": {"$ref": "#/$defs/text"},
               "sets": {"type": "array", "items": {"$ref": "#/$defs/set"}},
-              "corrections": {"type": "array", "items": {"$ref": "#/$defs/correction"}}
+              "corrections": {"type": "array", "items": {"$ref": "#/$defs/entryCorrection"}}
             }
           }
         }

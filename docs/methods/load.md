@@ -18,7 +18,7 @@ series.
 | Input | Unit | Allowed |
 |---|---|---|
 | Rating of perceived exertion (Belastungsempfinden) | 0–10, whole, labelled anchors | as entered after the session or later |
-| Duration | minutes | the session's active time |
+| Duration | minutes | endurance: the session's active time; strength: start to end of the finished workout |
 | Time of rating | UTC | stored with the correction row that holds the rating |
 
 **Subjective load = rating × minutes**, in arbitrary units (AU), once per session (Foster et al. 2001,
@@ -27,7 +27,14 @@ sections, so it is the session's active time. A session without a rating has no 
 rating was entered is shown next to the value ("bewertet am …"), because a rating given days later is a different
 measurement from one given 30 minutes after the session.
 
-This stage computes it for endurance sessions; strength sessions have no rating yet (see "Not yet covered").
+**Strength workouts** have a rating too: after finishing (or later) the workout screen offers the same 0–10 scale.
+It is stored as a correction row on the workout (field `rpe` in the strength format), so its time is the time of
+rating and a change can be revoked. The duration is the time from start to end of the finished workout: it includes
+the rests between sets, and a strength workout has no explicit pause to take out (spec 3.9). A workout still active
+has no subjective load. Example (`LoadTest.workedExample_strengthWorkout`; storage and exchange in `StrengthTest.workoutRatingIsACorrectionOnTheWorkoutAndSurvivesTheExchange`): a
+workout from 17:00 to 17:50, rated 6 and later corrected to 7, gives 7 × 50 = **350 AU**, with the time of the
+second rating shown. Endurance and strength loads of one day add up in the subjective series, since both are the
+same measure (rating × minutes). TRIMP needs heart rate and stays an endurance series.
 
 ## TRIMP (Banister), optional
 
@@ -49,6 +56,10 @@ TRIMP = Σ Δt · HRr · a · e^(b · HRr), Δt in minutes, HRr = (HR − rest) 
 - **Coverage:** TRIMP is given only when valid heart rate covers **at least 90 %** of active time (product
   convention); otherwise it says "zu wenig Herzfrequenz" with the coverage.
 - The exponential weighting comes from a generic lactate curve of a small group, not from the person.
+- **Cache.** Each session's TRIMP is kept in memory by session ID, last recorded sequence, active and elapsed time,
+  resting and maximum heart rate, coefficients and method version (`TrimpKey`). The zone set selected for a session
+  is checked each time, so changed anchors use a new key and ineligible anchors give no TRIMP. Correcting a note,
+  distance or effort rating leaves TRIMP's inputs the same (`CacheTest`).
 
 ## Short and long average
 
@@ -102,5 +113,4 @@ TRIMP = **1.262**, coverage 55 s / 60 s = 92 % (the last value holds no time). W
 
 ## Not yet covered
 
-- A rating and so a subjective load for strength sessions (strength workouts have no rating field yet).
 - Edwards and Lucia TRIMP, hrTSS scaling, monotony and strain (research report 01) are not part of the spec.

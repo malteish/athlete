@@ -16,7 +16,10 @@ import malteish.athlete.strength.StrengthData
 import malteish.athlete.strength.Workout
 import malteish.athlete.strength.WorkoutState
 import malteish.athlete.strength.effectiveEntries
+import malteish.athlete.strength.loadDurationMs
 import malteish.athlete.strength.loadUnit
+import malteish.athlete.strength.rating
+import malteish.athlete.strength.rpe
 
 const val KIND_ENDURANCE = "endurance"
 const val KIND_STRENGTH = "strength"
@@ -43,7 +46,14 @@ data class Activity(
     val rpeRatedUtcMs: Long? = null,
     val note: String? = null,
     val workout: Workout? = null,
+    val lastRecordedSequence: Long? = null,
 ) {
+    /**
+     * Duration for the subjective load (spec 3.9): active time of an endurance session (explicit pauses out, rests
+     * between steps in); start to end of a finished strength workout (rests between sets in). Null if unknown.
+     */
+    val loadDurationMs: Long? get() = if (kind == KIND_STRENGTH) workout?.loadDurationMs() else activeMs
+
     /** Run, walk and aerobic time; null for strength workouts. */
     val time: ActiveTime? get() = if (kind == KIND_ENDURANCE && sport != null) Volumes.activeTime(sport, program, activeMs ?: 0) else null
 
@@ -94,6 +104,7 @@ data class Activity(
                     program = r.program?.let { runCatching { IntervalProgram.decode(it) }.getOrNull() },
                     activeMs = r.activeMs ?: if (r.manual && r.endUtcMs != null) r.endUtcMs - r.startUtcMs else null,
                     elapsedMs = r.elapsedMs, distanceM = layer.distanceM(r.distanceM), avgHr = r.avgHr, maxHr = r.maxHr,
+                    lastRecordedSequence = r.lastSeq,
                     rpe = layer.rpe(), rpeRatedUtcMs = layer.active(malteish.athlete.recording.CorrectionField.RPE)?.createdUtcMs, note = layer.note(),
                 )
             }
@@ -102,6 +113,7 @@ data class Activity(
                     id = w.id, kind = KIND_STRENGTH, localDate = LocalDate.parse(w.localDate), timeZone = w.timeZone, startUtcMs = w.startUtcMs,
                     finished = w.state == WorkoutState.FINISHED, manual = w.manual,
                     elapsedMs = w.endUtcMs?.let { it - w.startUtcMs }, note = w.note, workout = w,
+                    rpe = w.rpe(), rpeRatedUtcMs = w.rating()?.createdUtcMs,
                 )
             }
             return (e + s).sortedBy { it.startUtcMs }

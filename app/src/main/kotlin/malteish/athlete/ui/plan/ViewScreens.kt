@@ -157,6 +157,7 @@ fun WeeklyVolumesScreen(vm: PlanViewModel) {
 @Composable
 fun PlanVsActualScreen(vm: PlanViewModel, navigator: Navigator) {
     val data by vm.data.collectAsStateWithLifecycle()
+    val paused by vm.pausedDays.collectAsStateWithLifecycle()
     val d = data ?: return
     var planId by rememberSaveable { mutableStateOf(d.plans.firstOrNull()?.planId.orEmpty()) }
     val info = d.plan(planId) ?: d.plans.firstOrNull()
@@ -172,14 +173,14 @@ fun PlanVsActualScreen(vm: PlanViewModel, navigator: Navigator) {
             d.repository.completions(info.planId).mapNotNull { runCatching { LocalDate.parse(it.target.localDate) }.getOrNull() }
         val balances = if (dates.isEmpty()) emptyList() else
             generateSequence(Volumes.weekStart(dates.min())) { it.plusWeeks(1) }.takeWhile { !it.isAfter(dates.max()) }
-                .map { d.tracker.weeklyBalance(info.planId, it) }.filter { it.planned > 0 }.toList()
+                .map { d.tracker.weeklyBalance(info.planId, it, paused) }.filter { it.entries.isNotEmpty() }.toList()
         SectionCard(info.plan.name) {
             Muted(stringResource(R.string.plan_vs_actual_hint))
             if (balances.isEmpty()) Muted(stringResource(R.string.plan_week_empty))
             balances.forEach { b ->
-                Text(stringResource(R.string.plan_week_of, dateText(b.weekStart)) + " · " + stringResource(R.string.plan_balance, b.completed, b.planned), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.plan_week_of, dateText(b.weekStart)) + " · " + balanceText(b), style = MaterialTheme.typography.titleSmall)
                 b.entries.forEach { e ->
-                    val status = stringResource(if (e.status == BalanceStatus.COMPLETED) R.string.plan_status_done else R.string.plan_status_open)
+                    val status = statusText(e.status)
                     val changed = if (e.currentTargetDiffers) " · " + stringResource(R.string.plan_done_changed) else if (e.current == null) " · " + stringResource(R.string.plan_done_archived) else ""
                     Text(
                         "${dateText(e.localDate)} · ${e.target.title} · $status$changed",

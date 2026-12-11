@@ -1,8 +1,16 @@
 package malteish.athlete.plan
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
-enum class BalanceStatus { COMPLETED, OPEN }
+enum class BalanceStatus {
+    COMPLETED,
+    OPEN,
+
+    /** Open, on a day the user marked as a pause (sick, travel, pause): counted as paused, not as left out (spec 3.4). */
+    PAUSED,
+}
 
 data class BalanceEntry(
     val sessionKey: String,
@@ -18,10 +26,13 @@ data class BalanceEntry(
 
 data class WeeklyBalance(val weekStart: String, val entries: List<BalanceEntry>) {
     val completed: Int get() = entries.count { it.status == BalanceStatus.COMPLETED }
-    val planned: Int get() = entries.size
 
-    /** Neutral wording, e.g. "4 of 5 planned sessions". */
-    val summary: String get() = "$completed of $planned planned sessions"
+    /** Planned sessions that count: open and completed ones; sessions on paused days are counted apart in [paused]. */
+    val planned: Int get() = entries.count { it.status != BalanceStatus.PAUSED }
+    val paused: Int get() = entries.count { it.status == BalanceStatus.PAUSED }
+
+    /** Neutral wording, e.g. "4 of 5 planned sessions" or "1 of 3 planned sessions, 2 paused". */
+    val summary: String get() = "$completed of $planned planned sessions" + if (paused > 0) ", $paused paused" else ""
 }
 
 /** Pins targets when a workout starts and scores weeks against them. */
@@ -58,6 +69,26 @@ class PlanTracker(
         )
     }
 
+    /** Keys of the sessions of the current plan that are completed (they never move and never count as open). */
+    fun completedKeys(planId: String): Set<String> {
+        val state = repository.head(planId)?.state ?: return emptySet()
+        val done = repository.completions(planId).map { it.sessionInternalId }.toSet()
+        return state.entities.keys.filter { it.kind == EntityKind.SESSION && repository.internalId(planId, it) in done }.map { it.key }.toSet()
+    }
+
+    /** The pause shift proposal for the current plan; see [PauseShift.propose]. */
+    fun pauseShift(planId: String, paused: Set<LocalDate>, notBefore: LocalDate? = null): List<ShiftLine> {
+        val state = repository.head(planId)?.state ?: return emptyList()
+        return PauseShift.propose(state, completedKeys(planId), paused, notBefore)
+    }
+
+    /** Uses the plan's local day, including when the device is in a different time zone. */
+    fun pauseShiftAt(planId: String, paused: Set<LocalDate>, now: Instant): List<ShiftLine> {
+        val state = repository.head(planId)?.state ?: return emptyList()
+        val today = now.atZone(ZoneId.of(state.toPlan().timeZone)).toLocalDate()
+        return PauseShift.propose(state, completedKeys(planId), paused, today)
+    }
+
     /** Records that the workout started against [target] was completed. A session is completed at most once. */
     fun complete(target: TargetVersion): Completion {
         repository.completions(target.planId).firstOrNull { it.sessionInternalId == target.sessionInternalId }?.let { return it }
@@ -67,9 +98,10 @@ class PlanTracker(
     /**
      * Planned against done for the week starting at [weekStart]. Completed sessions count in the
      * week and against the target they were pinned with, whatever the plan says today; a completed
-     * session never shows up as open again.
+     * session never shows up as open again. An open session on one of the [pausedDays] (ISO dates) is
+     * [BalanceStatus.PAUSED] (spec 3.4: "markierte Tage zählen im Soll-Ist als pausiert statt als ausgelassen").
      */
-    fun weeklyBalance(planId: String, weekStart: LocalDate): WeeklyBalance {
+    fun weeklyBalance(planId: String, weekStart: LocalDate, pausedDays: Set<String> = emptySet()): WeeklyBalance {
         val state = repository.head(planId)?.state ?: PlanState.EMPTY
         val days = weekStart.toString()..weekStart.plusDays(6).toString()
         val completions = repository.completions(planId)
@@ -87,7 +119,8 @@ class PlanTracker(
         val open = currentByInternalId.filter { (internalId, id) -> internalId !in completedIds && state.string(id, "localDate")!! in days }
             .values.map { id ->
                 val session = state.toSession(id)
-                BalanceEntry(id.key, session.localDate, BalanceStatus.OPEN, session, session, currentTargetDiffers = false)
+                val status = if (session.localDate in pausedDays) BalanceStatus.PAUSED else BalanceStatus.OPEN
+                BalanceEntry(id.key, session.localDate, status, session, session, currentTargetDiffers = false)
             }
         return WeeklyBalance(weekStart.toString(), (done + open).sortedWith(compareBy({ it.localDate }, { it.sessionKey })))
     }
