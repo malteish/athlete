@@ -59,9 +59,8 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
     val details by vm.details.collectAsStateWithLifecycle()
     val missing by vm.missing.collectAsStateWithLifecycle()
     val live by app.live.collectAsStateWithLifecycle()
+    // Collecting details keeps them current while this session records, and final once it has ended.
     LaunchedEffect(sessionId) { vm.load(sessionId) }
-    // Reload once the session is no longer recording, so the figures are final.
-    LaunchedEffect(live.sessionId) { if (live.sessionId == null) vm.load(sessionId, force = true) }
 
     val d = details
     if (d == null) {
