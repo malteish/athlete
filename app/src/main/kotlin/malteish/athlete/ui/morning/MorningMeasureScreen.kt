@@ -231,7 +231,7 @@ private fun Running(vm: MorningViewModel, live: MorningLive) {
             Text(
                 when {
                     q == null || pct == null -> stringResource(R.string.morning_quality_waiting)
-                    else -> stringResource(R.string.morning_quality, q.corrected, q.analysed, String.format(locale, "%.1f", pct))
+                    else -> stringResource(R.string.morning_quality, q.corrected, q.analysed, Format.share(pct, locale))
                 },
                 style = MaterialTheme.typography.bodyMedium.tabular(),
             )

@@ -13,7 +13,14 @@ class MorningTrendTest {
     private val zone: ZoneId = ZoneId.of("Europe/Berlin")
     private val day0: LocalDate = LocalDate.of(2027, 3, 1)
 
-    private fun row(day: Long, ln: Double?, protocol: Int = 1, hour: Int = 7, validity: String = if (ln != null) "VALID" else "TOO_MANY_ARTIFACTS") =
+    private fun row(
+        day: Long,
+        ln: Double?,
+        protocol: Int = 1,
+        hour: Int = 7,
+        validity: String = if (ln != null) "VALID" else "TOO_MANY_ARTIFACTS",
+        restingHrValid: Boolean = ln != null,
+    ) =
         day0.plusDays(day).let { d ->
             MorningListRow(
                 id = "m$day-$hour",
@@ -24,12 +31,32 @@ class MorningTrendTest {
                 timeZone = zone.id,
                 localDate = d.toString(),
                 validity = validity,
-                restingHrBpm = ln?.let { 50.0 },
-                rmssdMs = ln?.let { kotlin.math.exp(it) },
+                restingHrValid = restingHrValid,
+                restingHrBpm = 50.0,
+                rmssdMs = ln?.let { kotlin.math.exp(it) } ?: 80.0,
                 lnRmssd = ln,
                 artifactPercent = 1.0,
             )
         }
+
+    @Test
+    fun restingHrIsShownDespiteTooManyArtefactsButNotWhenTooShort() {
+        val rows = listOf(
+            row(0, 4.0),
+            // Too many artefacts for RMSSD, but complete with a minute in one piece: resting HR counts.
+            row(1, null, restingHrValid = true),
+            // No uninterrupted minute: neither.
+            row(2, null, validity = "TOO_SHORT", restingHrValid = false),
+        )
+        val hr = buildTrend(rows, TrendMetric.RESTING_HR, zone, day0.plusDays(2))
+        assertEquals(listOf("m0-7", "m1-7"), hr.valueRows.map { it.id })
+        assertEquals(1, hr.invalidDays.size)
+        val ln = buildTrend(rows, TrendMetric.LN_RMSSD, zone, day0.plusDays(2))
+        assertEquals(listOf("m0-7"), ln.valueRows.map { it.id })
+        assertEquals(2, ln.invalidDays.size)
+        val rmssd = buildTrend(rows, TrendMetric.RMSSD, zone, day0.plusDays(2))
+        assertEquals(1, rmssd.values.size, "a stored RMSSD of an invalid measurement is not drawn")
+    }
 
     @Test
     fun invalidDaysAreShadedOnlyWithoutAnyValidMeasurement() {

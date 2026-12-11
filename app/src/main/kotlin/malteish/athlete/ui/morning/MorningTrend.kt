@@ -21,11 +21,11 @@ enum class TrendMetric { RESTING_HR, LN_RMSSD, RMSSD }
 
 /** Everything the trend chart draws for one metric. */
 class TrendData(
-    /** Valid measurements, at their start time. */
+    /** Measurements whose value of the metric is shown (see [value]), at their start time. */
     val values: List<ChartPoint>,
     /** The rows behind [values], same order. */
     val valueRows: List<MorningListRow>,
-    /** Days on which no measurement was valid, but at least one was taken. */
+    /** Days on which at least one measurement was taken, but none has a value of the metric. */
     val invalidDays: List<ChartBand>,
     /** Start times of the first measurement after each protocol change. */
     val protocolChanges: List<Long>,
@@ -38,12 +38,17 @@ class TrendData(
     val lastX: Long,
 )
 
+/** Whether the HRV figures of the measurement are valid. */
 fun MorningListRow.isValid(): Boolean = validity == MorningValidity.VALID.name
 
-fun MorningListRow.value(metric: TrendMetric): Double? = if (!isValid()) null else when (metric) {
-    TrendMetric.RESTING_HR -> restingHrBpm
-    TrendMetric.LN_RMSSD -> lnRmssd
-    TrendMetric.RMSSD -> rmssdMs
+/** Whether the resting heart rate is shown: a looser rule than [isValid] (complete window, one minute in one piece). */
+fun MorningListRow.restingHrShown(): Boolean = restingHrValid == true && restingHrBpm != null
+
+/** The value the course shows for [metric], or null if the measurement has none under its validity rule. */
+fun MorningListRow.value(metric: TrendMetric): Double? = when (metric) {
+    TrendMetric.RESTING_HR -> restingHrBpm.takeIf { restingHrShown() }
+    TrendMetric.LN_RMSSD -> lnRmssd.takeIf { isValid() }
+    TrendMetric.RMSSD -> rmssdMs.takeIf { isValid() }
 }
 
 private const val DAY_MS = 86_400_000L
@@ -61,7 +66,7 @@ fun buildTrend(
     val sorted = rows.sortedBy { it.startUtcMs }
     val valid = sorted.filter { it.value(metric) != null }
     val byDay = sorted.groupBy { LocalDate.parse(it.localDate) }
-    val invalidDays = byDay.filter { (_, list) -> list.none { it.isValid() } }.keys.sorted().map { d ->
+    val invalidDays = byDay.filter { (_, list) -> list.none { it.value(metric) != null } }.keys.sorted().map { d ->
         val start = d.atStartOfDay(zone).toInstant().toEpochMilli()
         ChartBand(start, d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
     }

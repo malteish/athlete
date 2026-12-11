@@ -167,6 +167,14 @@ private fun TrendChart(trend: TrendData, metric: TrendMetric, rows: List<Morning
     Muted(stringResource(if (metric == TrendMetric.LN_RMSSD) R.string.morning_chart_legend_ln else R.string.morning_chart_legend))
 }
 
+/** One line for a measurement whose HRV figures are not valid; with the resting heart rate if that is shown. */
+internal fun invalidSummary(res: android.content.res.Resources, row: MorningListRow, locale: java.util.Locale): String =
+    if (row.restingHrShown()) {
+        res.getString(R.string.morning_resting_hr_only, "${fmt(locale, row.restingHrBpm!!, 0)} bpm", shortReasonText(res, row.validity))
+    } else {
+        res.getString(R.string.morning_tip_invalid, shortReasonText(res, row.validity))
+    }
+
 internal fun shortReasonText(res: android.content.res.Resources, validity: String?): String = res.getString(
     when (validity) {
         MorningValidity.INTERRUPTED.name -> R.string.morning_short_interrupted
@@ -255,13 +263,13 @@ private fun TableRow(row: MorningListRow, locale: Locale, modifier: Modifier) {
                     row.restingHrBpm?.let { "${fmt(locale, it, 0)} bpm" },
                     row.rmssdMs?.let { "RMSSD ${fmt(locale, it, 0)} ms" },
                     row.lnRmssd?.let { "ln ${fmt(locale, it, 2)}" },
-                    row.artifactPercent?.let { stringResource(R.string.morning_table_artifacts, fmt(locale, it, 1)) },
+                    row.artifactPercent?.let { stringResource(R.string.morning_table_artifacts, Format.share(it, locale)) },
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium.tabular(),
             )
         } else {
             Text(
-                stringResource(R.string.morning_tip_invalid, shortReasonText(res, row.validity)),
+                invalidSummary(res, row, locale),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

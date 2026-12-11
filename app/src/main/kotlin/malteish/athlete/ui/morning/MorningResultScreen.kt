@@ -77,14 +77,14 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
         Text(Format.dateTime(d.measurement.startUtcMs, zone), style = MaterialTheme.typography.titleLarge)
         SectionCard(stringResource(R.string.morning_figures)) {
             if (!r.isValid) {
-                Text(stringResource(R.string.morning_not_valid_title), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(if (r.restingHrValid) R.string.morning_hrv_not_valid_title else R.string.morning_not_valid_title), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
                 Text(validityReason(r.validity, maxPct, c.artifactPercent, minStretchS, locale), style = MaterialTheme.typography.bodyMedium)
             }
             MetricRow(
                 stringResource(R.string.morning_resting_hr),
-                if (r.isValid) r.restingHrBpm?.let { "${fmt(locale, it, 0)} bpm" } ?: "–" else invalid,
+                if (r.restingHrValid) r.restingHrBpm?.let { "${fmt(locale, it, 0)} bpm" } ?: "–" else invalid,
                 stringResource(R.string.origin_calculated_rr),
-                stringResource(R.string.explain_morning_resting_hr, d.protocol.protocol.measurementS),
+                stringResource(R.string.explain_morning_resting_hr, d.protocol.protocol.measurementS, minStretchS),
             )
             MetricRow(
                 stringResource(R.string.metric_rmssd),
@@ -102,7 +102,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
         SectionCard(stringResource(R.string.morning_quality_title)) {
             MetricRow(
                 stringResource(R.string.metric_rr_corrections),
-                stringResource(R.string.hrv_corrections_value, c.correctedRawCount, c.analysedRawCount, fmt(locale, c.artifactPercent ?: 0.0, 1)),
+                stringResource(R.string.hrv_corrections_value, c.artifactRawCount, c.consideredRawCount, Format.share(c.artifactPercent ?: 0.0, locale)),
                 null,
                 stringResource(
                     R.string.explain_rr_corrections,
@@ -178,7 +178,7 @@ fun validityReason(v: MorningValidity, maxPct: Int, artifactPercent: Double?, mi
     MorningValidity.VALID -> ""
     MorningValidity.INTERRUPTED -> stringResource(R.string.morning_reason_interrupted)
     MorningValidity.NO_RR -> stringResource(R.string.morning_reason_no_rr)
-    MorningValidity.TOO_MANY_ARTIFACTS -> stringResource(R.string.hrv_reason_artifacts, maxPct, fmt(locale, artifactPercent ?: 0.0, 1))
+    MorningValidity.TOO_MANY_ARTIFACTS -> stringResource(R.string.morning_reason_artifacts, maxPct, Format.share(artifactPercent ?: 0.0, locale), minStretchS)
     MorningValidity.TOO_SHORT -> stringResource(R.string.morning_reason_short, minStretchS)
 }
 

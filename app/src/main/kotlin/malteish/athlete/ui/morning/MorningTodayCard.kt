@@ -49,7 +49,7 @@ fun MorningTodayCard(navigator: Navigator, vm: MorningViewModel = viewModel()) {
                     last.rmssdMs?.let { "RMSSD ${fmt(locale, it, 0)} ms" },
                 ).joinToString(" · ")
             } else {
-                res.getString(R.string.morning_tip_invalid, shortReasonText(res, last.validity))
+                invalidSummary(res, last, locale)
             }
             Text(
                 "${Format.dateTime(last.startUtcMs, zone)} · $what",
