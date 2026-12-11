@@ -23,4 +23,5 @@ rootProject.name = "athlete"
 include(":app")
 include(":core:plan")
 include(":core:recording")
+include(":core:hrv")
 include(":core:backup")

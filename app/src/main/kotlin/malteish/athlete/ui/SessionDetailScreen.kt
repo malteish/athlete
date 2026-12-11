@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,10 +34,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,8 +44,8 @@ import malteish.athlete.R
 import malteish.athlete.recording.SessionDetails
 import malteish.athlete.recording.SessionState
 import malteish.athlete.recording.TrackFilterParams
-import malteish.athlete.recording.minMaxRuns
 import malteish.athlete.recording.paceSecondsPerKm
+import malteish.athlete.ui.chart.rememberChartViewport
 
 /** Session detail (spec 3.1, 3.3, 3.8): figures with their origin, heart-rate curve, track, export and delete. */
 @Composable
@@ -77,6 +72,8 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
         if (uri != null) scope.launch { message = if (vm.saveGpx(d, uri)) R.string.export_saved else R.string.export_failed }
     }
     val zone = runCatching { ZoneId.of(d.session.timeZone) }.getOrDefault(ZoneId.systemDefault())
+    // One time axis for all session charts: zooming one zooms them all (spec 3.8).
+    val viewport = rememberChartViewport(d.session.startUtcMs, chartEndMs(d), minSpan = MIN_VISIBLE_MS)
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -111,11 +108,19 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
                 )
             }
             val hr = d.hrStats
+            val bpm = stringResource(R.string.unit_bpm)
             MetricRow(
-                stringResource(R.string.metric_avg_hr), hr.averageBpm?.let { "${it.toInt()} bpm" } ?: "–",
+                stringResource(R.string.metric_avg_hr), hr.averageBpm?.let { "${it.toInt()} $bpm" } ?: "–",
                 stringResource(R.string.origin_measured_avg), stringResource(R.string.explain_avg_hr),
             )
-            MetricRow(stringResource(R.string.metric_max_hr), hr.maxBpm?.let { "$it bpm" } ?: "–", stringResource(R.string.origin_measured))
+            MetricRow(
+                stringResource(R.string.metric_max_hr), hr.maxBpm?.let { "$it $bpm" } ?: "–",
+                stringResource(R.string.origin_measured), stringResource(R.string.explain_max_hr),
+            )
+            MetricRow(
+                stringResource(R.string.metric_min_hr), hr.minBpm?.let { "$it $bpm" } ?: "–",
+                stringResource(R.string.origin_measured), stringResource(R.string.explain_min_hr),
+            )
             MetricRow(
                 stringResource(R.string.metric_hr_valid), Format.duration(hr.validMs),
                 stringResource(R.string.origin_calculated), stringResource(R.string.explain_hr_valid),
@@ -125,7 +130,12 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
 
         SessionEntriesCard(sessionId)
 
-        SectionCard(stringResource(R.string.detail_hr_curve)) { HrChart(d) }
+        SectionCard(stringResource(R.string.detail_hr_curve)) { HrChart(d, viewport, zone) }
+
+        SectionCard(stringResource(R.string.detail_hrv)) {
+            val hrv = d.hrv
+            if (hrv == null) Muted(stringResource(R.string.detail_no_rr)) else HrvSection(d, hrv, viewport, zone)
+        }
 
         d.track?.let { t ->
             SectionCard(stringResource(R.string.detail_track)) {
@@ -218,70 +228,6 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
     }
 }
 
-/**
- * Heart rate over session time. Long series are reduced to min/max per pixel bucket so spikes stay visible;
- * gaps are drawn as gaps and paused time is shaded (spec 3.8).
- */
-@Composable
-private fun HrChart(d: SessionDetails) {
-    val runs = remember(d) { minMaxRuns(d.hr, bucketCount = 400) }
-    if (runs.isEmpty()) {
-        Muted(stringResource(R.string.detail_no_hr))
-        return
-    }
-    val all = runs.flatten()
-    val lo = ((all.minOf { it.min } - 5) / 10) * 10
-    val hi = ((all.maxOf { it.max } + 14) / 10) * 10
-    val start = d.session.startUtcMs
-    val end = maxOf(d.endUtcMs, all.last().startMs + 1)
-    val line = MaterialTheme.colorScheme.onSurface
-    val grid = MaterialTheme.colorScheme.onSurfaceVariant
-    val shade = MaterialTheme.colorScheme.surfaceVariant
-    val measurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = grid)
-    val summary = stringResource(R.string.chart_hr_description, lo, hi, Format.duration(end - start))
-    Canvas(
-        Modifier
-            .fillMaxWidth()
-            .height(200.dp)
-            .semantics { contentDescription = summary },
-    ) {
-        val left = 36.dp.toPx()
-        val bottom = size.height - 16.dp.toPx()
-        val w = size.width - left
-        fun x(t: Long) = left + (t - start).toFloat() / (end - start) * w
-        fun y(v: Int) = bottom - (v - lo).toFloat() / (hi - lo) * bottom
-        // Paused or interrupted time: everything between active intervals.
-        var cursor = start
-        for (iv in d.active + listOf(malteish.athlete.recording.Interval(end, end))) {
-            if (iv.startMs > cursor) drawRect(shade, Offset(x(cursor), 0f), Size(x(iv.startMs) - x(cursor), bottom))
-            cursor = maxOf(cursor, iv.endMs)
-        }
-        var v = lo
-        while (v <= hi) {
-            drawLine(grid.copy(alpha = 0.3f), Offset(left, y(v)), Offset(size.width, y(v)), 1f)
-            drawText(measurer, v.toString(), Offset(0f, y(v) - 7.dp.toPx()), labelStyle)
-            v += if (hi - lo > 60) 20 else 10
-        }
-        drawText(measurer, "0:00", Offset(left, bottom + 2.dp.toPx()), labelStyle)
-        val endLabel = Format.duration(end - start)
-        drawText(measurer, endLabel, Offset(size.width - measurer.measure(endLabel, labelStyle).size.width, bottom + 2.dp.toPx()), labelStyle)
-        for (run in runs) {
-            val path = Path()
-            run.forEachIndexed { i, b ->
-                if (i == 0) path.moveTo(x(b.startMs), y(b.max)) else path.lineTo(x(b.startMs), y(b.max))
-                if (b.min != b.max) path.lineTo(x(b.startMs), y(b.min))
-            }
-            if (run.size == 1) {
-                drawCircle(line, 2.dp.toPx(), Offset(x(run[0].startMs), y(run[0].max)))
-            } else {
-                drawPath(path, line, style = Stroke(width = 1.5.dp.toPx()))
-            }
-        }
-    }
-    Muted(stringResource(R.string.chart_hr_legend))
-}
-
 /** The track line without a map background (spec 3.1); maps are OsmAnd's job. Start is a circle, end a square. */
 @Composable
 private fun TrackLine(d: SessionDetails) {
@@ -317,3 +263,6 @@ private fun TrackLine(d: SessionDetails) {
     }
     Muted(stringResource(R.string.track_legend))
 }
+
+/** The narrowest time span the session charts zoom to. */
+private const val MIN_VISIBLE_MS = 10_000L
