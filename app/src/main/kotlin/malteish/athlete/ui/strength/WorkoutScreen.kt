@@ -61,6 +61,7 @@ import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.tabular
+import malteish.athlete.ui.rememberKeepAboveKeyboard
 
 /**
  * One strength workout (spec 3.2, 6 "Kraft live"). While it is active, every exercise shows its sets with last
@@ -373,7 +374,7 @@ fun NoteField(stored: String, label: String, onSave: (String) -> Unit) {
             onSave(text)
         }
     }
-    OutlinedTextField(text, { text = it.take(10_000) }, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), minLines = 1)
+    OutlinedTextField(text, { text = it.take(10_000) }, label = { Text(label) }, modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard()), minLines = 1)
 }
 
 @Composable
@@ -393,7 +394,7 @@ private fun BodyWeightField(workout: Workout, onSave: (Long?) -> Unit) {
         isError = text.isNotBlank() && (parsed == null || parsed <= 0),
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard()),
     )
 }
 
