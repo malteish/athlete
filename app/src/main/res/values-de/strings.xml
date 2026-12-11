@@ -54,7 +54,6 @@
     <string name="today_last_session">Letzte Einheit</string>
     <string name="today_no_session">Noch keine Einheit aufgezeichnet.</string>
     <string name="today_week">Diese Woche</string>
-    <string name="today_week_not_yet">Wochenplan, Soll-Ist, Wochenumfänge und Ziele kommen mit den Plänen (Etappe 3).</string>
     <string name="interrupted_title">Aufzeichnung unterbrochen</string>
     <string name="interrupted_text">%1$s vom %2$s wurde unerwartet beendet. Zuletzt gesichert: %3$s. Alles bis dahin bleibt erhalten; die Zeit danach ist eine Lücke.</string>
     <string name="interrupted_hint">Fortsetzen zeichnet nach der Lücke in derselben Einheit weiter. Abschließen beendet sie zum zuletzt gesicherten Zeitpunkt.</string>
@@ -129,7 +128,7 @@
     <string name="insights_timeline">Alle Einheiten</string>
     <string name="insights_empty">Noch keine Einheiten.</string>
     <string name="insights_more">Weitere Ansichten</string>
-    <string name="insights_more_not_yet">Benchmarks, Körpermaße und Wochenumfänge folgen in späteren Etappen.</string>
+    <string name="insights_more_not_yet">Benchmarks und Körpermaße folgen in späteren Etappen.</string>
     <string name="detail_missing">Diese Einheit gibt es nicht mehr.</string>
     <string name="detail_live">Diese Einheit wird noch aufgezeichnet; die Zahlen sind vorläufig.</string>
     <string name="detail_figures">Kennzahlen</string>
@@ -182,7 +181,6 @@
 
     <!-- Plan -->
     <string name="plan_title">Pläne</string>
-    <string name="plan_not_yet">Pläne mit Phasen, Wochen und Zielen sowie der Planimport kommen in Etappe 3. Das Austauschformat ist bereits festgelegt (docs/formats/plan-format.md im Repository).</string>
 
     <!-- Profile -->
     <string name="profile_permissions">Berechtigungen</string>

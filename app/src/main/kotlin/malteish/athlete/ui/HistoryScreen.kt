@@ -33,6 +33,10 @@ fun HistoryScreen(app: AppViewModel, navigator: Navigator, strength: StrengthVie
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
                 OutlinedButton(onClick = { navigator.push(Route.MorningTrend) }) { Text(stringResource(R.string.morning_open_trend)) }
                 OutlinedButton(onClick = { navigator.push(Route.StrengthInsights) }) { Text(stringResource(R.string.strength_insights_title)) }
+                OutlinedButton(onClick = { navigator.push(Route.WeeklyVolumes) }) { Text(stringResource(R.string.volumes_title)) }
+                OutlinedButton(onClick = { navigator.push(Route.PlanVsActual) }) { Text(stringResource(R.string.plan_vs_actual)) }
+                OutlinedButton(onClick = { navigator.push(Route.PlanCalendar) }) { Text(stringResource(R.string.plan_calendar)) }
+                OutlinedButton(onClick = { navigator.push(Route.EvaluationExport) }) { Text(stringResource(R.string.eval_title)) }
             }
         }
         item { Text(stringResource(R.string.insights_timeline), style = MaterialTheme.typography.titleMedium) }

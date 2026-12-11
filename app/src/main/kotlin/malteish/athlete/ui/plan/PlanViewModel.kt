@@ -1,0 +1,349 @@
+package malteish.athlete.ui.plan
+
+import android.content.Context
+import android.net.Uri
+import android.widget.Toast
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import malteish.athlete.R
+import malteish.athlete.backup.RestoreSwitch
+import malteish.athlete.data.PlanDao
+import java.util.Locale
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import malteish.athlete.plan.Activity
+import malteish.athlete.plan.BalanceStatus
+import malteish.athlete.plan.EvalActivity
+import malteish.athlete.plan.EvalExercise
+import malteish.athlete.plan.EvalPlanned
+import malteish.athlete.plan.EvalSet
+import malteish.athlete.plan.EvalVolume
+import malteish.athlete.plan.EvalWeek
+import malteish.athlete.plan.Evaluation
+import malteish.athlete.plan.EvaluationOptions
+import malteish.athlete.plan.KIND_ENDURANCE
+import malteish.athlete.recording.Volumes
+import malteish.athlete.strength.Catalogue
+import malteish.athlete.strength.effectiveEntries
+import malteish.athlete.strength.loadUnit
+import malteish.athlete.plan.ApplyResult
+import malteish.athlete.plan.Choice
+import malteish.athlete.plan.EditOperations
+import malteish.athlete.plan.EditResult
+import malteish.athlete.plan.Goal
+import malteish.athlete.plan.ImportPreview
+import malteish.athlete.plan.KIND_STRENGTH
+import malteish.athlete.plan.Milestone
+import malteish.athlete.plan.PlanData
+import malteish.athlete.plan.PlanEdits
+import malteish.athlete.plan.PlanError
+import malteish.athlete.plan.PlanStore
+import malteish.athlete.plan.PreviewResult
+import malteish.athlete.plan.TargetVersion
+import malteish.athlete.plan.toTemplate
+import malteish.athlete.strength.StrengthRepository
+import malteish.athlete.strength.WorkoutState
+
+/** State of a plan import as the import screen shows it. */
+sealed interface PlanImportUi {
+    data object Idle : PlanImportUi
+    data object Working : PlanImportUi
+    data class Preview(val preview: ImportPreview) : PlanImportUi
+    data class Rejected(val errors: List<PlanError>, val report: String) : PlanImportUi
+    data class Done(val result: ApplyResult) : PlanImportUi
+    data class Failed(val message: String?) : PlanImportUi
+}
+
+@HiltViewModel
+class PlanViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val store: PlanStore,
+    private val strength: StrengthRepository,
+    private val planDao: PlanDao,
+) : ViewModel() {
+    val data: StateFlow<PlanData?> = store.data.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Every logged workout with corrections applied. */
+    val activities: StateFlow<List<Activity>?> = combine(planDao.observeEndurance(), planDao.observeSessionCorrections(), strength.data) { e, c, s ->
+        Activity.build(e, c, s)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val strengthData = strength.data.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _import = MutableStateFlow<PlanImportUi>(PlanImportUi.Idle)
+    val import: StateFlow<PlanImportUi> = _import.asStateFlow()
+
+    fun now(): Long = store.now()
+    fun today(): LocalDate = LocalDate.now(ZoneId.systemDefault())
+
+    private fun report(result: ApplyResult) {
+        val message = when (result) {
+            is ApplyResult.Applied, ApplyResult.NoChange -> null
+            is ApplyResult.Invalid -> context.getString(R.string.plan_edit_invalid, result.errors.firstOrNull()?.message.orEmpty())
+            ApplyResult.Stale -> context.getString(R.string.plan_edit_stale)
+            is ApplyResult.Undecided -> context.getString(R.string.plan_import_undecided, result.changeIds.size)
+        }
+        message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+    }
+
+    private fun refused(reason: String) {
+        val text = when (reason) {
+            PlanEdits.REFUSED_FIXED_DATE -> R.string.plan_refused_fixed
+            PlanEdits.REFUSED_KEY_TAKEN -> R.string.plan_refused_key
+            else -> R.string.plan_refused_unknown
+        }
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    }
+
+    /** Applies a local edit; [onDone] gets true if a revision was stored. */
+    fun edit(planId: String, result: EditResult, onDone: (Boolean) -> Unit = {}) {
+        when (result) {
+            is EditResult.Refused -> {
+                refused(result.reason)
+                onDone(false)
+            }
+            is EditResult.Ok -> edit(planId, result.operations, onDone)
+        }
+    }
+
+    fun edit(planId: String, operations: EditOperations, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val r = store.edit(planId, operations)
+            report(r)
+            onDone(r is ApplyResult.Applied || r == ApplyResult.NoChange)
+        }
+    }
+
+    fun create(name: String, timeZone: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val existing = data.value?.plans?.map { it.planId }.orEmpty().toSet()
+            val id = PlanEdits.uniqueKey(name, existing)
+            val r = store.create(id, name, timeZone)
+            report(r)
+            onDone(id.takeIf { r is ApplyResult.Applied })
+        }
+    }
+
+    fun copy(planId: String, name: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val existing = data.value?.plans?.map { it.planId }.orEmpty().toSet()
+            val id = PlanEdits.uniqueKey(name, existing)
+            val r = store.copy(planId, id, name)
+            report(r)
+            onDone(id.takeIf { r is ApplyResult.Applied })
+        }
+    }
+
+    fun delete(planId: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            store.deletePlan(planId)
+            onDone()
+        }
+    }
+
+    fun revert(planId: String) {
+        viewModelScope.launch { report(store.revert(planId)) }
+    }
+
+    // ------------------------------------------------------------ import and export
+
+    fun importFrom(uri: Uri) {
+        _import.value = PlanImportUi.Working
+        viewModelScope.launch {
+            _import.value = try {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)!!.use { input ->
+                        val bytes = input.readNBytes(MAX_IMPORT_BYTES + 1)
+                        require(bytes.size <= MAX_IMPORT_BYTES) { "file larger than ${MAX_IMPORT_BYTES / 1_000_000} MB" }
+                        bytes.toString(Charsets.UTF_8)
+                    }
+                }
+                when (val p = store.preview(text)) {
+                    is PreviewResult.Ready -> PlanImportUi.Preview(p.preview)
+                    is PreviewResult.Rejected -> PlanImportUi.Rejected(p.errors, store.errorReport(p.errors))
+                }
+            } catch (e: Exception) {
+                PlanImportUi.Failed(e.message)
+            }
+        }
+    }
+
+    fun applyImport(preview: ImportPreview, choices: Map<String, Choice>) {
+        _import.value = PlanImportUi.Working
+        viewModelScope.launch {
+            _import.value = when (val r = store.apply(preview, choices)) {
+                is ApplyResult.Invalid -> PlanImportUi.Rejected(r.errors, store.errorReport(r.errors))
+                else -> PlanImportUi.Done(r)
+            }
+        }
+    }
+
+    fun clearImport() {
+        _import.value = PlanImportUi.Idle
+    }
+
+    fun export(planId: String, uri: Uri, onDone: (Boolean) -> Unit) = write(uri, onDone) { store.export(planId) ?: error("no plan") }
+
+    /** Writes [content] to [uri] (a document the user picked). */
+    fun write(uri: Uri, onDone: (Boolean) -> Unit, content: suspend () -> String) {
+        viewModelScope.launch {
+            val ok = runCatching {
+                val text = content()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }
+            }.isSuccess
+            Toast.makeText(context, if (ok) R.string.plan_file_saved else R.string.plan_file_failed, Toast.LENGTH_SHORT).show()
+            onDone(ok)
+        }
+    }
+
+    // ------------------------------------------------------------ start from the plan and links
+
+    /** Pins the target of a planned session for starting it now (spec 3.4). */
+    fun pin(planId: String, sessionKey: String, onPinned: (TargetVersion?) -> Unit) {
+        viewModelScope.launch { onPinned(store.pin(planId, sessionKey)) }
+    }
+
+    /** Starts a strength workout from a planned session, linked to its pinned target. */
+    fun startStrength(planId: String, sessionKey: String, onStarted: (String) -> Unit) {
+        viewModelScope.launch {
+            if (strength.snapshot().workouts.any { it.state == WorkoutState.ACTIVE }) {
+                Toast.makeText(context, R.string.plan_start_strength_active, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (RestoreSwitch.pending(context.filesDir)) {
+                Toast.makeText(context, R.string.restore_pending_blocks_recording, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val target = store.pin(planId, sessionKey) ?: return@launch
+            val id = strength.start(target.session.toTemplate("plan", now()), keepTemplateId = false)
+            store.link(id, KIND_STRENGTH, target)
+            onStarted(id)
+        }
+    }
+
+    fun link(activityId: String, kind: String, planId: String, sessionKey: String) {
+        viewModelScope.launch {
+            val target = store.pin(planId, sessionKey) ?: return@launch
+            store.link(activityId, kind, target)
+        }
+    }
+
+    fun unlink(activityId: String) {
+        viewModelScope.launch { store.unlink(activityId) }
+    }
+
+    // ------------------------------------------------------------ abilities and goals
+
+    fun addAbility(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { store.addAbility(name) }
+    }
+
+    fun saveGoal(goal: Goal, isNew: Boolean, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val key = if (isNew) store.newGoalKey(goal.title) else goal.key
+            store.saveGoal(goal.copy(key = key), if (isNew) null else store.goalCreated(key))
+            onDone(key)
+        }
+    }
+
+    fun deleteGoal(key: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            store.deleteGoal(key)
+            onDone()
+        }
+    }
+
+    fun saveMilestone(goalKey: String, milestone: Milestone) {
+        viewModelScope.launch { store.saveMilestone(goalKey, milestone) }
+    }
+
+    fun deleteMilestone(id: String) {
+        viewModelScope.launch { store.deleteMilestone(id) }
+    }
+
+    fun addEntry(goalKey: String, date: LocalDate, value: Double, note: String?) {
+        viewModelScope.launch { store.addEntry(goalKey, date, value, note) }
+    }
+
+    fun deleteEntry(id: String) {
+        viewModelScope.launch { store.deleteEntry(id) }
+    }
+
+    fun newId(): String = store.newId()
+
+    // ------------------------------------------------------------ evaluation export
+
+    /** The evaluation export for [o] (spec 3.5; docs/formats/evaluation-format.md). */
+    suspend fun evaluation(o: EvaluationOptions): String {
+        val d = data.filterNotNull().first()
+        val acts = activities.filterNotNull().first()
+        val strengthNow = strength.snapshot()
+        val catalogue = Catalogue(strengthNow.exercises)
+        val language = Locale.getDefault().language
+        val list = acts.filter { it.finished && o.contains(it.localDate) }.map { a ->
+            val link = d.links[a.id]
+            val planned = link?.let { l ->
+                EvalPlanned(
+                    l.target.planId, l.target.sessionKey, l.target.planRevision, l.target.session.title, l.target.localDate,
+                    comparisonOf(l.target.session, a, catalogue),
+                )
+            }
+            val fix = if (o.location && a.kind == KIND_ENDURANCE && a.outdoor == true) planDao.firstFix(a.id) else null
+            val exercises = a.workout?.effectiveEntries().orEmpty().map { e ->
+                val ex = catalogue[e.exerciseRef]
+                val unit = ex?.profile?.let(::loadUnit)
+                EvalExercise(
+                    e.exerciseRef, ex?.name(language) ?: e.exerciseRef, e.entry.note,
+                    e.sets.filter { !it.withdrawn }.map { s ->
+                        EvalSet(
+                            s.values.reps, s.values.durationS, s.values.distanceM, s.values.loadMilli?.let { it / 1000.0 }, unit,
+                            s.flags.warmup, s.flags.drop, s.flags.failure, corrected = s.corrected.isNotEmpty(),
+                        )
+                    },
+                )
+            }
+            EvalActivity(
+                id = a.id, kind = a.kind, localDate = a.localDate, timeZone = a.timeZone, startUtcMs = a.startUtcMs,
+                sport = a.sport?.name?.lowercase(), outdoor = a.outdoor, manual = a.manual,
+                activeSeconds = a.activeMs?.let { it / 1000 }, elapsedSeconds = a.elapsedMs?.let { it / 1000 },
+                distanceMeters = a.distanceM, avgHeartRate = a.avgHr, maxHeartRate = a.maxHr, rpe = a.rpe, note = a.note,
+                program = a.program?.encode(), movementSeconds = a.actualEndurance()?.movementSeconds.orEmpty(),
+                exercises = exercises, startLatitude = fix?.latitude, startLongitude = fix?.longitude, planned = planned,
+            )
+        }
+        val weekStarts = generateSequence(Volumes.weekStart(o.from)) { it.plusWeeks(1) }.takeWhile { !it.isAfter(o.to) }.toList()
+        val weeks = d.plans.flatMap { p ->
+            weekStarts.map { w -> d.tracker.weeklyBalance(p.planId, w) }.filter { it.planned > 0 }.map { b ->
+                EvalWeek(
+                    p.planId, LocalDate.parse(b.weekStart), b.completed, b.planned,
+                    b.entries.filter { it.status == BalanceStatus.OPEN }.map { Triple(it.sessionKey, it.localDate, it.target.title) },
+                )
+            }
+        }
+        val volumes = Volumes.weekly(acts.mapNotNull { a -> a.time?.let { Volumes.Item(a.localDate, it) } }, o.from, o.to).map { v ->
+            EvalVolume(v.weekStart, v.time.runMs / 1000, v.time.walkMs / 1000, v.time.aerobicMs / 1000, v.sessions)
+        }
+        return Evaluation.write(o, list, weeks, volumes, now())
+    }
+
+    companion object {
+        const val MAX_IMPORT_BYTES = 10_000_000
+    }
+}

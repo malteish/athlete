@@ -130,6 +130,13 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
 
         SessionEntriesCard(sessionId)
 
+        val navigator = LocalNavigator.current
+        if (!isLive && navigator != null) {
+            runCatching { java.time.LocalDate.parse(d.session.localDate) }.getOrNull()?.let { date ->
+                malteish.athlete.ui.plan.PlanLinkCard(sessionId, malteish.athlete.plan.KIND_ENDURANCE, date, androidx.lifecycle.viewmodel.compose.viewModel(), navigator)
+            }
+        }
+
         SectionCard(stringResource(R.string.detail_hr_curve)) { HrChart(d, viewport, zone) }
 
         SectionCard(stringResource(R.string.detail_hrv)) {

@@ -1,0 +1,370 @@
+package malteish.athlete.ui.plan
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
+import java.time.ZoneId
+import malteish.athlete.R
+import malteish.athlete.plan.BalanceStatus
+import malteish.athlete.plan.PlanData
+import malteish.athlete.plan.PlanEdits
+import malteish.athlete.plan.PlanInfo
+import malteish.athlete.plan.Priority
+import malteish.athlete.plan.RevisionSource
+import malteish.athlete.plan.Session
+import malteish.athlete.plan.SessionKind
+import malteish.athlete.plan.Week
+import malteish.athlete.ui.Muted
+import malteish.athlete.ui.Navigator
+import malteish.athlete.ui.Route
+import malteish.athlete.ui.SectionCard
+import malteish.athlete.ui.rememberKeepAboveKeyboard
+
+/** The Plan area (spec 6): plans, import, goals and the views that compare plan and log. */
+@Composable
+fun PlanHomeScreen(vm: PlanViewModel, navigator: Navigator) {
+    val data by vm.data.collectAsStateWithLifecycle()
+    var creating by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionCard(stringResource(R.string.plan_plans)) {
+            val d = data
+            if (d == null) {
+                Muted(stringResource(R.string.plan_loading))
+            } else if (d.plans.isEmpty()) {
+                Muted(stringResource(R.string.plan_none))
+            }
+            d?.plans?.forEach { p ->
+                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanDetail(p.planId)) }.padding(vertical = 6.dp)) {
+                    Text(p.plan.name, style = MaterialTheme.typography.titleSmall)
+                    Muted(stringResource(R.string.plan_line, p.sessions.size, p.head.id))
+                }
+            }
+            Button(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_create)) }
+            OutlinedButton(onClick = { navigator.push(Route.PlanImport) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_import)) }
+            Muted(stringResource(R.string.plan_tool_hint))
+        }
+        GoalsCard(vm, navigator)
+        SectionCard(stringResource(R.string.plan_views)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { navigator.push(Route.PlanCalendar) }) { Text(stringResource(R.string.plan_calendar)) }
+                OutlinedButton(onClick = { navigator.push(Route.PlanVsActual) }) { Text(stringResource(R.string.plan_vs_actual)) }
+                OutlinedButton(onClick = { navigator.push(Route.WeeklyVolumes) }) { Text(stringResource(R.string.volumes_title)) }
+                OutlinedButton(onClick = { navigator.push(Route.EvaluationExport) }) { Text(stringResource(R.string.eval_title)) }
+                OutlinedButton(onClick = { navigator.push(Route.Abilities) }) { Text(stringResource(R.string.abilities_title)) }
+            }
+        }
+    }
+    if (creating) {
+        NameDialog(stringResource(R.string.plan_create), "", onDismiss = { creating = false }) { name ->
+            creating = false
+            vm.create(name, ZoneId.systemDefault().id) { id -> if (id != null) navigator.push(Route.PlanDetail(id)) }
+        }
+    }
+}
+
+@Composable
+fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                name, { name = it.take(200) }, label = { Text(stringResource(R.string.plan_name)) }, singleLine = true,
+                modifier = rememberKeepAboveKeyboard(),
+            )
+        },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim()) }) { Text(stringResource(R.string.action_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/** Monday-based week of [date], or the plan week that contains it. */
+fun weekOf(info: PlanInfo, date: LocalDate): Pair<LocalDate, Week?> {
+    val week = info.plan.weeks.lastOrNull { w ->
+        val start = LocalDate.parse(w.startDate)
+        !date.isBefore(start) && date.isBefore(start.plusDays(7))
+    }
+    return (week?.let { LocalDate.parse(it.startDate) } ?: malteish.athlete.plan.GoalProgress.weekStart(date)) to week
+}
+
+/** One plan: its weeks with planned sessions and their state, and everything that changes the plan. */
+@Composable
+fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
+    val data by vm.data.collectAsStateWithLifecycle()
+    val d = data ?: return
+    val info = d.plan(planId) ?: run {
+        Muted(stringResource(R.string.plan_gone), Modifier.padding(16.dp))
+        return
+    }
+    var weekText by rememberSaveable(planId) { mutableStateOf<String?>(null) }
+    val firstDate = info.sessions.firstOrNull()?.localDate?.let(LocalDate::parse)
+    val today = vm.today()
+    val anchor = weekText?.let(LocalDate::parse) ?: if (firstDate != null && firstDate.isAfter(today)) firstDate else today
+    val (weekStart, week) = weekOf(info, anchor)
+    var copying by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) vm.export(planId, uri) {}
+    }
+
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionCard(info.plan.name) {
+            Muted(stringResource(R.string.plan_header, info.plan.timeZone, info.head.id))
+            info.plan.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            if (info.plan.goals.isNotEmpty()) Muted(stringResource(R.string.plan_serves, info.plan.goals.joinToString { d.goalTitle(it) }))
+        }
+        val balance = d.tracker.weeklyBalance(planId, weekStart)
+        SectionCard(stringResource(R.string.plan_week_of, dateText(weekStart))) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { weekText = weekStart.minusDays(7).toString() }) { Text(stringResource(R.string.plan_week_prev)) }
+                TextButton(onClick = { weekText = weekStart.plusDays(7).toString() }) { Text(stringResource(R.string.plan_week_next)) }
+            }
+            week?.let { w ->
+                Muted(stringResource(R.string.plan_week_type, weekTypeText(w.type.name), w.phase?.let { p -> info.plan.phases.firstOrNull { it.key == p }?.name } ?: "–"))
+                if (w.targets.isNotEmpty()) Muted(w.targets.entries.joinToString { "${it.key}: ${malteish.athlete.plan.TableCsv.number(it.value)}" })
+            }
+            Text(stringResource(R.string.plan_balance, balance.completed, balance.planned), style = MaterialTheme.typography.titleSmall)
+            if (balance.entries.isEmpty()) Muted(stringResource(R.string.plan_week_empty))
+            balance.entries.forEach { e ->
+                val current = e.current
+                SessionRow(
+                    title = (current ?: e.target).title,
+                    date = if (e.status == BalanceStatus.COMPLETED) e.localDate else (current?.localDate ?: e.localDate),
+                    status = stringResource(if (e.status == BalanceStatus.COMPLETED) R.string.plan_status_done else R.string.plan_status_open),
+                    detail = when {
+                        e.status == BalanceStatus.COMPLETED && current == null -> stringResource(R.string.plan_done_archived)
+                        e.currentTargetDiffers -> stringResource(R.string.plan_done_changed)
+                        else -> null
+                    },
+                    priority = (current ?: e.target).priority,
+                ) { navigator.push(Route.PlannedSession(planId, e.sessionKey)) }
+            }
+            OutlinedButton(onClick = { navigator.push(Route.PlanSessionEdit(planId, "", weekStart.toString())) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.plan_add_session))
+            }
+        }
+        SectionCard(stringResource(R.string.plan_all_sessions)) {
+            info.sessions.groupBy { weekOf(info, LocalDate.parse(it.localDate)).first }.forEach { (start, list) ->
+                TextButton(onClick = { weekText = start.toString() }) { Text(stringResource(R.string.plan_week_of, dateText(start)) + " · " + list.size) }
+            }
+        }
+        SectionCard(stringResource(R.string.plan_change)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { navigator.push(Route.PlanStructure(planId)) }) { Text(stringResource(R.string.plan_structure)) }
+                OutlinedButton(onClick = { navigator.push(Route.PlanHistory(planId)) }) { Text(stringResource(R.string.plan_history)) }
+                OutlinedButton(onClick = { exporter.launch("$planId.plan.json") }) { Text(stringResource(R.string.plan_export)) }
+                OutlinedButton(onClick = { navigator.push(Route.PlanImport) }) { Text(stringResource(R.string.plan_import)) }
+                OutlinedButton(onClick = { copying = true }) { Text(stringResource(R.string.plan_copy)) }
+                OutlinedButton(onClick = { deleting = true }) { Text(stringResource(R.string.plan_delete)) }
+            }
+            Muted(stringResource(R.string.plan_export_hint))
+        }
+    }
+    if (copying) {
+        NameDialog(stringResource(R.string.plan_copy), stringResource(R.string.plan_copy_name, info.plan.name), onDismiss = { copying = false }) { name ->
+            copying = false
+            vm.copy(planId, name) { id -> if (id != null) navigator.replaceTop(Route.PlanDetail(id)) }
+        }
+    }
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text(stringResource(R.string.plan_delete)) },
+            text = { Text(stringResource(R.string.plan_delete_text, info.plan.name)) },
+            confirmButton = { TextButton(onClick = { deleting = false; vm.delete(planId) { navigator.back() } }) { Text(stringResource(R.string.plan_delete_confirm)) } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+@Composable
+fun weekTypeText(name: String): String = stringResource(
+    when (name) {
+        "RECOVERY" -> R.string.week_recovery
+        "TAPER" -> R.string.week_taper
+        "RACE" -> R.string.week_race
+        else -> R.string.week_load
+    },
+)
+
+@Composable
+fun kindText(kind: SessionKind): String = stringResource(
+    when (kind) {
+        SessionKind.ENDURANCE -> R.string.kind_endurance
+        SessionKind.STRENGTH -> R.string.kind_strength
+        SessionKind.EVENT -> R.string.kind_event
+        SessionKind.OTHER -> R.string.kind_other
+    },
+)
+
+@Composable
+fun priorityText(priority: Priority?): String? = priority?.let {
+    stringResource(
+        when (it) {
+            Priority.KEY -> R.string.priority_key
+            Priority.NORMAL -> R.string.priority_normal
+            Priority.OPTIONAL -> R.string.priority_optional
+        },
+    )
+}
+
+/** One planned session in a list; the state is written out, not only coloured (spec 6). */
+@Composable
+fun SessionRow(title: String, date: String, status: String, detail: String?, priority: Priority?, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(status, style = MaterialTheme.typography.labelLarge)
+        }
+        Muted(listOfNotNull(dateText(date), priorityText(priority)).joinToString(" · "))
+        detail?.let { Muted(it) }
+    }
+    HorizontalDivider()
+}
+
+/** Revisions with time and origin (spec 3.4: "Änderungsprotokoll"); the newest can be taken back. */
+@Composable
+fun PlanHistoryScreen(planId: String, vm: PlanViewModel) {
+    val data by vm.data.collectAsStateWithLifecycle()
+    val info = data?.plan(planId) ?: return
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionCard(stringResource(R.string.plan_history)) {
+            Muted(stringResource(R.string.plan_history_hint))
+            info.revisions.reversed().forEach { r ->
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Text("${r.id} · ${sourceText(r.source)}", style = MaterialTheme.typography.titleSmall)
+                    Muted(malteish.athlete.ui.Format.dateTime(r.createdAtUtcMs))
+                }
+            }
+            if (info.revisions.size > 1) {
+                OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_undo_last)) }
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.plan_undo_last)) },
+            text = { Text(stringResource(R.string.plan_undo_text, info.head.id, sourceText(info.head.source))) },
+            confirmButton = { TextButton(onClick = { confirm = false; vm.revert(planId) }) { Text(stringResource(R.string.plan_undo_confirm)) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+@Composable
+fun sourceText(source: RevisionSource): String = stringResource(
+    when (source) {
+        RevisionSource.LOCAL -> R.string.source_local
+        RevisionSource.IMPORT -> R.string.source_import
+        RevisionSource.REVERT -> R.string.source_revert
+    },
+)
+
+/** Planned sessions near [date] from every plan, open ones first, for linking a workout afterwards. */
+fun candidates(d: PlanData, date: LocalDate, days: Long = 7): List<Pair<PlanInfo, Session>> =
+    d.plans.flatMap { p -> p.sessions.map { p to it } }
+        .filter { (_, s) -> LocalDate.parse(s.localDate).let { !it.isBefore(date.minusDays(days)) && !it.isAfter(date.plusDays(days)) } }
+        .sortedBy { (_, s) -> Math.abs(LocalDate.parse(s.localDate).toEpochDay() - date.toEpochDay()) }
+
+/** Shows and changes which planned session a workout counts for (spec 3.4: "Nachträglich zuordnen"). */
+@Composable
+fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: PlanViewModel, navigator: Navigator) {
+    val data by vm.data.collectAsStateWithLifecycle()
+    val d = data ?: return
+    val link = d.links[activityId]
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var confirmKey by rememberSaveable { mutableStateOf<String?>(null) }
+    SectionCard(stringResource(R.string.plan_link_title)) {
+        if (link == null) {
+            Muted(stringResource(R.string.plan_link_none))
+            OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_link_assign)) }
+        } else {
+            val t = link.target
+            Text(t.session.title, style = MaterialTheme.typography.titleSmall)
+            Muted(stringResource(R.string.plan_link_target, dateText(t.localDate), t.planRevision))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { navigator.push(Route.PlannedSession(t.planId, t.sessionKey)) }) { Text(stringResource(R.string.plan_link_open)) }
+                OutlinedButton(onClick = { vm.unlink(activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
+            }
+            Muted(stringResource(R.string.plan_link_undo_hint))
+        }
+    }
+    if (choosing) {
+        val list = candidates(d, localDate)
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text(stringResource(R.string.plan_link_assign)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (list.isEmpty()) Muted(stringResource(R.string.plan_link_no_candidates))
+                    list.forEach { (p, s) ->
+                        val taken = d.internalId(p.planId, s.key)?.let { d.activityFor(p.planId, it) } != null
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable(enabled = !taken, role = Role.Button) { confirmKey = "${p.planId}|${s.key}"; choosing = false }
+                                .padding(vertical = 6.dp),
+                        ) {
+                            Text("${s.title} · ${dateText(s.localDate)}")
+                            Muted(p.plan.name + if (taken) " · " + stringResource(R.string.plan_status_done) else "")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosing = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+    confirmKey?.let { pk ->
+        val (planId, key) = pk.split('|', limit = 2).let { it[0] to it[1] }
+        val session = d.plan(planId)?.sessions?.firstOrNull { it.key == key }
+        AlertDialog(
+            onDismissRequest = { confirmKey = null },
+            title = { Text(stringResource(R.string.plan_link_confirm_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.plan_link_confirm_text))
+                    session?.let {
+                        Text(it.title, style = MaterialTheme.typography.titleSmall)
+                        Text(dateText(it.localDate) + " · " + sessionContent(it, d))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { confirmKey = null; vm.link(activityId, kind, planId, key) }) { Text(stringResource(R.string.plan_link_assign)) } },
+            dismissButton = { TextButton(onClick = { confirmKey = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+/** A key for a new object, unique among all keys of the plan. */
+fun newKey(info: PlanInfo, base: String): String = PlanEdits.uniqueKey(base, info.head.state.entities.keys.map { it.key }.toSet())

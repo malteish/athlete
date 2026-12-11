@@ -41,6 +41,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
 import malteish.athlete.ui.morning.MorningMeasureScreen
+import malteish.athlete.ui.plan.AbilitiesScreen
+import malteish.athlete.ui.plan.CalendarScreen
+import malteish.athlete.ui.plan.EvaluationExportScreen
+import malteish.athlete.ui.plan.GoalDetailScreen
+import malteish.athlete.ui.plan.GoalEditScreen
+import malteish.athlete.ui.plan.PlanDetailScreen
+import malteish.athlete.ui.plan.PlanHistoryScreen
+import malteish.athlete.ui.plan.PlanHomeScreen
+import malteish.athlete.ui.plan.PlanImportScreen
+import malteish.athlete.ui.plan.PlanSessionEditScreen
+import malteish.athlete.ui.plan.PlanStructureScreen
+import malteish.athlete.ui.plan.PlanVsActualScreen
+import malteish.athlete.ui.plan.PlannedSessionScreen
+import malteish.athlete.ui.plan.WeeklyVolumesScreen
 import malteish.athlete.ui.morning.MorningProtocolScreen
 import malteish.athlete.ui.morning.MorningResultScreen
 import malteish.athlete.ui.morning.MorningTrendScreen
@@ -82,6 +96,21 @@ sealed interface Route {
     data class TemplateEdit(val id: String) : Route
     data object StrengthInsights : Route
     data object StrengthData : Route
+    data class PlanDetail(val planId: String) : Route
+    data object PlanImport : Route
+    data class PlannedSession(val planId: String, val key: String) : Route
+    /** [key] empty: a new session in the week starting [weekStart]. */
+    data class PlanSessionEdit(val planId: String, val key: String, val weekStart: String) : Route
+    data class PlanStructure(val planId: String) : Route
+    data class PlanHistory(val planId: String) : Route
+    data object PlanCalendar : Route
+    data object PlanVsActual : Route
+    data object WeeklyVolumes : Route
+    data object EvaluationExport : Route
+    data object Abilities : Route
+    data class GoalDetail(val key: String) : Route
+    /** [key] empty: a new goal. */
+    data class GoalEdit(val key: String) : Route
 
     fun encode(): String = when (this) {
         is Main -> "main:${tab.name}"
@@ -104,6 +133,19 @@ sealed interface Route {
         is TemplateEdit -> "template:$id"
         StrengthInsights -> "strength-insights"
         StrengthData -> "strength-data"
+        is PlanDetail -> "plan:$planId"
+        PlanImport -> "plan-import"
+        is PlannedSession -> "planned:${join(planId, key)}"
+        is PlanSessionEdit -> "plan-session-edit:${join(planId, key, weekStart)}"
+        is PlanStructure -> "plan-structure:$planId"
+        is PlanHistory -> "plan-history:$planId"
+        PlanCalendar -> "plan-calendar"
+        PlanVsActual -> "plan-vs-actual"
+        WeeklyVolumes -> "weekly-volumes"
+        EvaluationExport -> "evaluation-export"
+        Abilities -> "abilities"
+        is GoalDetail -> "goal:$key"
+        is GoalEdit -> "goal-edit:$key"
     }
 
     companion object {
@@ -128,8 +170,25 @@ sealed interface Route {
             s.startsWith("template:") -> TemplateEdit(s.removePrefix("template:"))
             s == "strength-insights" -> StrengthInsights
             s == "strength-data" -> StrengthData
+            s.startsWith("plan:") -> PlanDetail(s.removePrefix("plan:"))
+            s == "plan-import" -> PlanImport
+            s.startsWith("planned:") -> split(s.removePrefix("planned:"), 2).let { PlannedSession(it[0], it[1]) }
+            s.startsWith("plan-session-edit:") -> split(s.removePrefix("plan-session-edit:"), 3).let { PlanSessionEdit(it[0], it[1], it[2]) }
+            s.startsWith("plan-structure:") -> PlanStructure(s.removePrefix("plan-structure:"))
+            s.startsWith("plan-history:") -> PlanHistory(s.removePrefix("plan-history:"))
+            s == "plan-calendar" -> PlanCalendar
+            s == "plan-vs-actual" -> PlanVsActual
+            s == "weekly-volumes" -> WeeklyVolumes
+            s == "evaluation-export" -> EvaluationExport
+            s == "abilities" -> Abilities
+            s.startsWith("goal:") -> GoalDetail(s.removePrefix("goal:"))
+            s.startsWith("goal-edit:") -> GoalEdit(s.removePrefix("goal-edit:"))
             else -> Main(Tab.TODAY)
         }
+
+        /** Plan ids and keys never contain '|' (plan-format: [a-z0-9-]). */
+        private fun join(vararg parts: String) = parts.joinToString("|")
+        private fun split(s: String, n: Int): List<String> = s.split('|').let { p -> List(n) { p.getOrElse(it) { "" } } }
     }
 }
 
@@ -245,7 +304,7 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                     Tab.TODAY -> TodayScreen(app, navigator)
                     Tab.TRAINING -> TrainingScreen(app, navigator)
                     Tab.INSIGHTS -> HistoryScreen(app, navigator)
-                    Tab.PLAN -> PlanScreen()
+                    Tab.PLAN -> PlanHomeScreen(viewModel(), navigator)
                 }
                 is Route.Detail -> SessionDetailScreen(route.sessionId, app, onDeleted = { navigator.back() })
                 Route.Profile -> ProfileScreen(app, navigator)
@@ -271,6 +330,19 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                 is Route.TemplateEdit -> TemplateEditScreen(route.id, viewModel(), navigator)
                 Route.StrengthInsights -> StrengthInsightsScreen(viewModel(), navigator)
                 Route.StrengthData -> StrengthDataScreen(viewModel())
+                is Route.PlanDetail -> PlanDetailScreen(route.planId, viewModel(), navigator)
+                Route.PlanImport -> PlanImportScreen(viewModel(), navigator)
+                is Route.PlannedSession -> PlannedSessionScreen(route.planId, route.key, viewModel(), app, navigator)
+                is Route.PlanSessionEdit -> PlanSessionEditScreen(route.planId, route.key, route.weekStart, viewModel(), navigator)
+                is Route.PlanStructure -> PlanStructureScreen(route.planId, viewModel())
+                is Route.PlanHistory -> PlanHistoryScreen(route.planId, viewModel())
+                Route.PlanCalendar -> CalendarScreen(viewModel(), navigator)
+                Route.PlanVsActual -> PlanVsActualScreen(viewModel(), navigator)
+                Route.WeeklyVolumes -> WeeklyVolumesScreen(viewModel())
+                Route.EvaluationExport -> EvaluationExportScreen(viewModel())
+                Route.Abilities -> AbilitiesScreen(viewModel())
+                is Route.GoalDetail -> GoalDetailScreen(route.key, viewModel(), navigator)
+                is Route.GoalEdit -> GoalEditScreen(route.key, viewModel(), navigator)
             }
         }
     }
@@ -297,6 +369,19 @@ private fun titleOf(route: Route): Int = when (route) {
     is Route.TemplateEdit -> R.string.strength_template_title
     Route.StrengthInsights -> R.string.strength_insights_title
     Route.StrengthData -> R.string.strength_data_title
+    is Route.PlanDetail -> R.string.plan_title
+    Route.PlanImport -> R.string.plan_import
+    is Route.PlannedSession -> R.string.plan_session_title
+    is Route.PlanSessionEdit -> R.string.plan_edit
+    is Route.PlanStructure -> R.string.plan_structure
+    is Route.PlanHistory -> R.string.plan_history
+    Route.PlanCalendar -> R.string.plan_calendar
+    Route.PlanVsActual -> R.string.plan_vs_actual
+    Route.WeeklyVolumes -> R.string.volumes_title
+    Route.EvaluationExport -> R.string.eval_title
+    Route.Abilities -> R.string.abilities_title
+    is Route.GoalDetail -> R.string.goals_title
+    is Route.GoalEdit -> R.string.goal_edit
 }
 
 /** The running session is one tap away from every area (spec 6). */
@@ -320,16 +405,6 @@ private fun RunningBanner(app: AppViewModel, onOpen: () -> Unit) {
             Text(Format.duration(live.activeMs(now)), style = MaterialTheme.typography.titleMedium.tabular())
             Text(stringResource(R.string.action_open), style = MaterialTheme.typography.labelLarge)
         }
-    }
-}
-
-@Composable
-fun PlanScreen() {
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SectionCard(stringResource(R.string.plan_title)) { NotYet(stringResource(R.string.plan_not_yet)) }
     }
 }
 

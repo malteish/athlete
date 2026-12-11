@@ -56,7 +56,6 @@
     <string name="today_last_session">Last session</string>
     <string name="today_no_session">No session recorded yet.</string>
     <string name="today_week">This week</string>
-    <string name="today_week_not_yet">Weekly plan, planned versus done, weekly volumes and goals come with plans (stage 3).</string>
     <string name="interrupted_title">Recording interrupted</string>
     <string name="interrupted_text">%1$s from %2$s stopped unexpectedly. Last saved: %3$s. Everything up to then is kept; the time since is a gap.</string>
     <string name="interrupted_hint">Continue adds to the same session after the gap. Finish ends it at the last saved time.</string>
@@ -131,7 +130,7 @@
     <string name="insights_timeline">All sessions</string>
     <string name="insights_empty">No sessions yet.</string>
     <string name="insights_more">More views</string>
-    <string name="insights_more_not_yet">Benchmarks, body measures and weekly volumes follow in later stages.</string>
+    <string name="insights_more_not_yet">Benchmarks and body measures follow in later stages.</string>
     <string name="detail_missing">This session no longer exists.</string>
     <string name="detail_live">This session is still recording; figures are preliminary.</string>
     <string name="detail_figures">Figures</string>
@@ -184,7 +183,6 @@
 
     <!-- Plan -->
     <string name="plan_title">Plans</string>
-    <string name="plan_not_yet">Plans with phases, weeks and goals, and plan import, come in stage 3. The exchange format is already defined (docs/formats/plan-format.md in the repository).</string>
 
     <!-- Profile -->
     <string name="profile_permissions">Permissions</string>

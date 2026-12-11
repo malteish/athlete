@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import kotlinx.coroutines.delay
+import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
 import malteish.athlete.strength.Catalogue
 import malteish.athlete.strength.EffectiveEntry
@@ -53,6 +54,10 @@ import malteish.athlete.strength.effectiveEntries
 import malteish.athlete.strength.lastTime
 import malteish.athlete.strength.parseMilli
 import malteish.athlete.strength.prefill
+import malteish.athlete.plan.KIND_STRENGTH
+import malteish.athlete.plan.toTemplate
+import malteish.athlete.ui.plan.PlanLinkCard
+import malteish.athlete.ui.plan.PlanViewModel
 import malteish.athlete.strength.sinceLastSetMs
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.MetricRow
@@ -91,6 +96,11 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
     var askDelete by rememberSaveable { mutableStateOf(false) }
     var askTemplate by rememberSaveable { mutableStateOf(false) }
     val template = workout.templateId?.let { id -> d.templates.firstOrNull { it.id == id } }
+    // A workout started from a planned session prefills from the target pinned at its start (spec 3.4).
+    val planVm: PlanViewModel = viewModel()
+    val planData by planVm.data.collectAsStateWithLifecycle()
+    val planTarget = planData?.links?.get(workout.id)?.target
+    val prefillTemplate = template ?: remember(planTarget) { planTarget?.session?.toTemplate("plan", 0) }
     // The set that was confirmed last in this screen: it gets a prominent "take back" (spec 3.3).
     var lastConfirmed by rememberSaveable { mutableStateOf<String?>(null) }
     val loc = locale()
@@ -114,6 +124,11 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
                 } else workout.endUtcMs?.let { MetricRow(stringResource(R.string.strength_duration), Format.duration(it - workout.startUtcMs)) }
             }
         }
+        item {
+            runCatching { java.time.LocalDate.parse(workout.localDate) }.getOrNull()?.let { date ->
+                PlanLinkCard(workout.id, KIND_STRENGTH, date, planVm, navigator)
+            }
+        }
         itemsIndexed(entries, key = { _, e -> e.entry.id }) { index, e ->
             val exercise = catalogue[e.exerciseRef]
             if (exercise == null) {
@@ -121,7 +136,7 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
                 return@itemsIndexed
             }
             val last = remember(d, e.exerciseRef) { lastTime(e.exerciseRef, d.workouts, workout.id) }
-            val templateItem = template?.items?.getOrNull(index)?.takeIf { it.exerciseRef == e.entry.exerciseRef }
+            val templateItem = prefillTemplate?.items?.getOrNull(index)?.takeIf { it.exerciseRef == e.entry.exerciseRef }
             val counted = e.sets.filter { it.counts }
             val draft = drafts[e.entry.id] ?: SetDraft.of(prefill(counted.size, last, templateItem, e.sets), loc)
             val inputOpen = live || addingLater == e.entry.id
