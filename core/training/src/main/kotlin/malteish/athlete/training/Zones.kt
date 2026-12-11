@@ -4,6 +4,8 @@ import java.time.LocalDate
 import malteish.athlete.recording.HrPoint
 import malteish.athlete.recording.Interval
 import malteish.athlete.recording.Sport
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /*
@@ -15,8 +17,8 @@ import kotlin.math.roundToInt
  */
 
 object ZoneParams {
-    /** Version of the rules on this sheet (anchors, plausibility, time in zones). */
-    const val VERSION = 1
+    /** Version of the rules on this sheet (anchors, plausibility, time in zones). 2: own percentages at most two. */
+    const val VERSION = 2
 
     /** Plausible resting heart rate, bpm (product convention, see the sheet). */
     val REST_RANGE = 30..100
@@ -38,6 +40,12 @@ object ZoneParams {
 
     /** Valid values further apart than this leave a gap (same rule as the heart-rate statistics). */
     const val MAX_SPACING_MS = 5_000L
+
+    /**
+     * Own percentages (without a named scheme) may give at most this many boundaries, i.e. three zones, like two
+     * thresholds (spec 3.9: five zones only through a named, published scheme).
+     */
+    const val MAX_OWN_PERCENTS = 2
 }
 
 /** What the zone boundaries are anchored to. Stored by name; do not rename. */
@@ -116,6 +124,7 @@ enum class ZoneProblem {
     RESERVE_TOO_SMALL,
     MAX_ESTIMATED_FOR_RESERVE,
     NO_PERCENTS,
+    TOO_MANY_PERCENTS,
     PERCENTS_NOT_ASCENDING,
     SCHEME_ANCHOR_MISMATCH,
     AGE_OUTSIDE_TANAKA,
@@ -130,6 +139,23 @@ data class Zones(val boundsBpm: List<Double>, val upperInclusive: Boolean) {
 
     /** Lower and upper limit of zone [i] in bpm (null: open). */
     fun range(i: Int): Pair<Double?, Double?> = boundsBpm.getOrNull(i - 1) to boundsBpm.getOrNull(i)
+
+    /**
+     * The lowest whole bpm that falls above boundary [b], i.e. into the next zone: with lower limits a value equal to
+     * the boundary belongs to the upper zone (ceil), with upper limits it belongs to the lower zone (floor + 1).
+     * Heart rate is recorded in whole bpm, so this is where the next zone really starts.
+     */
+    fun firstWholeBpmAbove(b: Double): Int = if (upperInclusive) floor(b).toInt() + 1 else ceil(b).toInt()
+
+    /**
+     * Zone [i] as whole bpm, first and last value inclusive (null: open). Shown instead of the raw boundaries so that a
+     * boundary of 143.99 with upper limits reads "bis 143" and the next zone "ab 144", consistent with [zoneOf].
+     * A zone between two boundaries inside the same whole bpm holds no whole value: then first > last.
+     */
+    fun wholeBpmRange(i: Int): Pair<Int?, Int?> {
+        val (lo, hi) = range(i)
+        return lo?.let(::firstWholeBpmAbove) to hi?.let { firstWholeBpmAbove(it) - 1 }
+    }
 }
 
 sealed interface ZoneResult {
@@ -183,7 +209,8 @@ object HrZones {
 
     private fun percentBounds(set: ZoneSet, toBpm: (Double) -> Double): ZoneResult {
         val percents = set.scheme?.cutsPercent ?: set.percents
-        if (percents.isEmpty() || (set.scheme == null && percents.size == 4)) return ZoneResult.NotAvailable(ZoneProblem.NO_PERCENTS)
+        if (percents.isEmpty()) return ZoneResult.NotAvailable(ZoneProblem.NO_PERCENTS)
+        if (set.scheme == null && percents.size > ZoneParams.MAX_OWN_PERCENTS) return ZoneResult.NotAvailable(ZoneProblem.TOO_MANY_PERCENTS)
         if (percents.zipWithNext().any { (a, b) -> a >= b } || percents.any { !it.isFinite() || it <= 0 || it > 100 }) {
             return ZoneResult.NotAvailable(ZoneProblem.PERCENTS_NOT_ASCENDING)
         }

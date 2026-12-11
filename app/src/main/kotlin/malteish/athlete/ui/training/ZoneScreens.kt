@@ -24,7 +24,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
-import java.util.Locale
 import malteish.athlete.R
 import malteish.athlete.recording.Sport
 import malteish.athlete.training.FiveZoneScheme
@@ -46,25 +45,19 @@ import malteish.athlete.ui.plan.DateField
 import malteish.athlete.ui.plan.PlanTextField
 import malteish.athlete.ui.plan.dateText
 
-/** A bpm boundary: whole numbers without decimals, others with one. */
-fun bpmText(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else String.format(Locale.ROOT, "%.1f", v).replace('.', ',')
-
-/** Range of zone [i] in words, honouring whether boundaries are lower or upper limits. */
+/**
+ * Range of zone [i] in whole bpm, as heart rate is recorded. The first and last value are both inside the zone, so
+ * the text is the same whether boundaries are lower or upper limits (a boundary of 143.99 as an upper limit reads
+ * "bis 143", the next zone "144–…"); see [Zones.wholeBpmRange].
+ */
 @Composable
 fun zoneRangeText(zones: Zones, i: Int): String {
-    val (lo, hi) = zones.range(i)
-    return if (!zones.upperInclusive) {
-        when {
-            lo == null -> stringResource(R.string.zone_below, bpmText(hi!!))
-            hi == null -> stringResource(R.string.zone_from, bpmText(lo))
-            else -> stringResource(R.string.zone_from_below, bpmText(lo), bpmText(hi))
-        }
-    } else {
-        when {
-            lo == null -> stringResource(R.string.zone_up_to, bpmText(hi!!))
-            hi == null -> stringResource(R.string.zone_above, bpmText(lo))
-            else -> stringResource(R.string.zone_above_up_to, bpmText(lo), bpmText(hi))
-        }
+    val (lo, hi) = zones.wholeBpmRange(i)
+    return when {
+        lo != null && hi != null && lo > hi -> stringResource(R.string.zone_empty_range)
+        lo == null -> stringResource(R.string.zone_up_to, hi!!.toString())
+        hi == null -> stringResource(R.string.zone_from, lo.toString())
+        else -> stringResource(R.string.zone_range, lo.toString(), hi.toString())
     }
 }
 
@@ -79,6 +72,7 @@ fun zoneProblemText(p: ZoneProblem): String = stringResource(
         ZoneProblem.RESERVE_TOO_SMALL -> R.string.zone_problem_reserve
         ZoneProblem.MAX_ESTIMATED_FOR_RESERVE -> R.string.zone_problem_estimated
         ZoneProblem.NO_PERCENTS -> R.string.zone_problem_no_percents
+        ZoneProblem.TOO_MANY_PERCENTS -> R.string.zone_problem_too_many_percents
         ZoneProblem.PERCENTS_NOT_ASCENDING -> R.string.zone_problem_percents
         ZoneProblem.SCHEME_ANCHOR_MISMATCH -> R.string.zone_problem_scheme
         ZoneProblem.AGE_OUTSIDE_TANAKA -> R.string.zone_problem_age

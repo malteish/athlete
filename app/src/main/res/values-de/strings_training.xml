@@ -60,12 +60,11 @@
     <string name="zone_only_one_threshold">Nur eine Schwelle ist bekannt.</string>
     <string name="zone_estimated">Beruht auf einem geschätzten Maximum.</string>
     <string name="zone_line">Bereich %1$d: %2$s</string>
-    <string name="zone_below">unter %1$s</string>
-    <string name="zone_from">ab %1$s</string>
-    <string name="zone_from_below">%1$s bis unter %2$s</string>
+    <string name="zone_range">%1$s–%2$s</string>
     <string name="zone_up_to">bis %1$s</string>
-    <string name="zone_above">über %1$s</string>
-    <string name="zone_above_up_to">über %1$s bis %2$s</string>
+    <string name="zone_from">ab %1$s</string>
+    <string name="zone_empty_range">kein ganzer Wert (Grenzen innerhalb eines Schlags)</string>
+    <string name="zone_problem_too_many_percents">eigene Prozentwerte ergeben höchstens zwei Grenzen (drei Bereiche); fünf Bereiche nur mit benanntem Schema</string>
     <string name="zone_without_hr">Ohne Herzfrequenz</string>
     <string name="zone_problem_no_threshold">keine Schwelle eingetragen</string>
     <string name="zone_problem_threshold">eine Schwelle liegt außerhalb 60–230</string>
@@ -149,6 +148,7 @@
     <string name="recovery_origin">berechnet · %1$s am Ende, %2$s 60 s später</string>
     <string name="explain_recovery">Herzfrequenz am Belastungsende (Mittel der letzten 5 s) minus Herzfrequenz 60 s später (Mittel aus 55–60 s), je mindestens zwei Werte. Hängt stark von Belastung, Haltung und Erholung ab; nur Gleiches vergleichen. Methodenblatt recovery-hr.</string>
     <string name="recovery_no_end">keine Werte am Belastungsende</string>
+    <string name="recovery_still_running">Die 60 s laufen noch; das Ergebnis folgt nach Ablauf</string>
     <string name="recovery_ended_early">Die Erholungsmessung endete vor Ablauf der 60 s</string>
     <string name="recovery_no_after">keine Werte 60 s später: kein Messpaar</string>
     <string name="recovery_offer">Erholungspuls messen (60 s)</string>

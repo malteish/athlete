@@ -42,7 +42,13 @@ data class RecoveryMark(val endUtcMs: Long, val posture: RecoveryPosture, val mo
     }
 }
 
-enum class RecoveryProblem { ENDED_EARLY, NO_VALUES_AT_END, NO_VALUES_AFTER_60_S }
+enum class RecoveryProblem {
+    /** The session is still open and the 60 s have not passed yet: no result *yet*, nothing went wrong. */
+    STILL_RUNNING,
+    ENDED_EARLY,
+    NO_VALUES_AT_END,
+    NO_VALUES_AFTER_60_S,
+}
 
 sealed interface RecoveryResult {
     data class Ok(val atEndBpm: Double, val after60Bpm: Double, val endCount: Int, val afterCount: Int) : RecoveryResult {
@@ -56,21 +62,27 @@ object RecoveryHr {
     /**
      * HR at the end = mean of the valid values received in [end − 5 s, end]; HR 60 s later = mean of the valid values
      * in [end + 55 s, end + 60 s]. Each needs at least two values.
+     *
+     * [sessionOpen] says the session is still recording or paused (the screen may be open during the 60 s): then a
+     * measurement whose 60 s have not passed yet and that nothing ended is [RecoveryProblem.STILL_RUNNING], not
+     * [RecoveryProblem.ENDED_EARLY].
      */
     fun compute(
         points: List<HrPoint>,
         endUtcMs: Long,
         events: List<TimedEvent>,
         observedUntilUtcMs: Long,
+        sessionOpen: Boolean = false,
     ): RecoveryResult {
         val later = endUtcMs + RecoveryParams.AFTER_MS
-        val endedEarly = observedUntilUtcMs < later || events.any {
+        val ended = events.any {
             it.utcMs in endUtcMs..<later && when (it.type) {
                 EventType.RESUME, EventType.STOP, EventType.INTERRUPTED, EventType.CONTINUE -> true
                 else -> false
             }
         }
-        if (endedEarly) return RecoveryResult.NotAvailable(RecoveryProblem.ENDED_EARLY)
+        if (!ended && sessionOpen && observedUntilUtcMs < later) return RecoveryResult.NotAvailable(RecoveryProblem.STILL_RUNNING)
+        if (ended || observedUntilUtcMs < later) return RecoveryResult.NotAvailable(RecoveryProblem.ENDED_EARLY)
         fun window(from: Long, to: Long) = points.filter { it.valid && it.utcMs in from..to }.map { it.bpm }
         val atEnd = window(endUtcMs - RecoveryParams.WINDOW_MS, endUtcMs)
         if (atEnd.size < RecoveryParams.MIN_VALUES) return RecoveryResult.NotAvailable(RecoveryProblem.NO_VALUES_AT_END)

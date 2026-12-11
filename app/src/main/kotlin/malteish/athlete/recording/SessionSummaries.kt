@@ -42,6 +42,11 @@ class SessionDetails(
     val state: SessionState get() = SessionState.valueOf(session.state)
 }
 
+/** See [SessionSummaries.light]. */
+class LightDetails(val session: SessionEntity, val active: List<Interval>, val hr: List<HrPoint>, val track: TrackSummary?) {
+    val sport: Sport get() = Sport.valueOf(session.sport)
+}
+
 @Singleton
 class SessionSummaries @Inject constructor(
     private val dao: SessionDao,
@@ -79,6 +84,26 @@ class SessionSummaries @Inject constructor(
             rawBytes = raw.sessionBytes(id),
             hrv = hrvOf(hrRows, active),
         )
+    }
+
+    /**
+     * Only what figures across many sessions need (TRIMP, speed at similar heart rate): heart rate, active intervals
+     * and, if [withTrack], the track. Skips raw files and the HRV analysis that [details] does. Null if the session
+     * is gone.
+     */
+    suspend fun light(id: String, withTrack: Boolean = false, nowUtcMs: Long = System.currentTimeMillis()): LightDetails? {
+        val session = dao.session(id) ?: return null
+        val timed = dao.events(id).mapNotNull { e -> runCatching { TimedEvent(EventType.valueOf(e.type), e.utcMs) }.getOrNull() }
+        val state = SessionState.valueOf(session.state)
+        val end = session.endUtcMs ?: if (SessionStateMachine.isLive(state)) nowUtcMs else (session.lastPersistedUtcMs ?: session.startUtcMs)
+        val active = activeIntervals(timed, openEndMs = if (SessionStateMachine.isLive(state)) end else null)
+        val hr = dao.hrSamples(id).map { it.toPoint() }
+        val track = if (withTrack && session.outdoor) {
+            TrackBuilder.fromStored(Sport.valueOf(session.sport), dao.locationFixes(id).map { it.toFix() }, active).summary()
+        } else {
+            null
+        }
+        return LightDetails(session, active, hr, track)
     }
 
     /** Stores the derived figures used by the session list; called when a session is finished. */

@@ -60,12 +60,11 @@
     <string name="zone_only_one_threshold">Only one threshold is known.</string>
     <string name="zone_estimated">Based on an estimated maximum.</string>
     <string name="zone_line">Zone %1$d: %2$s</string>
-    <string name="zone_below">below %1$s</string>
-    <string name="zone_from">from %1$s</string>
-    <string name="zone_from_below">%1$s to below %2$s</string>
+    <string name="zone_range">%1$s–%2$s</string>
     <string name="zone_up_to">up to %1$s</string>
-    <string name="zone_above">above %1$s</string>
-    <string name="zone_above_up_to">above %1$s up to %2$s</string>
+    <string name="zone_from">from %1$s</string>
+    <string name="zone_empty_range">no whole bpm (boundaries within one bpm)</string>
+    <string name="zone_problem_too_many_percents">own percentages give at most two boundaries (three zones); five zones only with a named scheme</string>
     <string name="zone_without_hr">Without heart rate</string>
     <string name="zone_problem_no_threshold">no threshold entered</string>
     <string name="zone_problem_threshold">a threshold is outside 60–230 bpm</string>
@@ -149,6 +148,7 @@
     <string name="recovery_origin">calculated · %1$s at the end, %2$s 60 s later</string>
     <string name="explain_recovery">Heart rate at the end of load (mean of the last 5 s) minus heart rate 60 s later (mean of 55–60 s), at least two values each. Depends strongly on effort, posture and recovery; compare like with like. Method sheet recovery-hr.</string>
     <string name="recovery_no_end">no values at the end of load</string>
+    <string name="recovery_still_running">The 60 s are still running; the result follows when they have passed</string>
     <string name="recovery_ended_early">The recovery measurement ended before 60 s</string>
     <string name="recovery_no_after">no values 60 s later: no pair</string>
     <string name="recovery_offer">Measure recovery heart rate (60 s)</string>

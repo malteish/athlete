@@ -17,6 +17,7 @@ import malteish.athlete.R
 import malteish.athlete.recording.CorrectionField
 import malteish.athlete.recording.EventType
 import malteish.athlete.recording.SessionDetails
+import malteish.athlete.recording.SessionStateMachine
 import malteish.athlete.recording.TimedEvent
 import malteish.athlete.training.Efficiency
 import malteish.athlete.training.EfficiencyParams
@@ -194,7 +195,7 @@ fun SessionTrainingCard(d: SessionDetails) {
                     val events = d.events.filter { it.seq > seq }.mapNotNull { e ->
                         runCatching { TimedEvent(EventType.valueOf(e.type), e.utcMs) }.getOrNull()
                     }
-                    RecoveryHr.compute(d.hr, m.endUtcMs, events, d.endUtcMs)
+                    RecoveryHr.compute(d.hr, m.endUtcMs, events, d.endUtcMs, sessionOpen = SessionStateMachine.isLive(d.state))
                 }) {
                     is RecoveryResult.Ok -> MetricRow(
                         label, stringResource(R.string.recovery_value, f(locale, r.dropBpm, 0)),
@@ -205,6 +206,7 @@ fun SessionTrainingCard(d: SessionDetails) {
                         label, stringResource(R.string.not_given),
                         stringResource(
                             when (r.problem) {
+                                RecoveryProblem.STILL_RUNNING -> R.string.recovery_still_running
                                 RecoveryProblem.ENDED_EARLY -> R.string.recovery_ended_early
                                 RecoveryProblem.NO_VALUES_AT_END -> R.string.recovery_no_end
                                 RecoveryProblem.NO_VALUES_AFTER_60_S -> R.string.recovery_no_after
