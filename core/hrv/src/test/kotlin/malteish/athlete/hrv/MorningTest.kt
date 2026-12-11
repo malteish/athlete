@@ -119,21 +119,20 @@ class MorningTest {
     }
 
     @Test
-    fun aCleanSixtySecondWindowIsValidWhateverThePacketTiming() {
-        // Clean rhythm through settling, window and a little beyond; only the phase of the receipts moves. Before
-        // version 3 the stretch was 59 or 60 s depending on that phase, and the result flipped between valid and not.
-        // At 1062.5 ms per beat a 60 s window holds 56 or 57 receipts: 59.5 s or 60.6 s of intervals. With two beats
-        // per notification (a low heart rate), up to two beats fall outside.
+    fun aCleanSixtySecondWindowToleratesPacketPhaseAndJitter() {
+        // Sweep across one packet interval. Alternate receipt times early and late to add jitter.
         var short = 0
-        for (perNotification in 1..2) {
-            for (phase in 0L until 2_125L step 53) {
-                val beats = List(130) { 1062.5 }
-                val notifications = beats.chunked(perNotification).mapIndexed { i, chunk ->
-                    RrNotification(phase + ((i + 1) * perNotification * 1062.5).toLong(), chunk.map { ms1024(it) }.toIntArray(), true)
+        for ((beatsPerPacket, rrMs) in listOf(1 to 1062.5, 2 to 1062.5, 3 to 1562.5)) {
+            val packetMs = beatsPerPacket * rrMs
+            for (phase in 0L until packetMs.toLong() step 53) {
+                val notifications = List(130) { i ->
+                    val jitter = if (i % 2 == 0) 275 else -275
+                    val receiptMs = phase + ((i + 1) * packetMs).toLong() + jitter
+                    RrNotification(receiptMs, IntArray(beatsPerPacket) { ms1024(rrMs) }, true)
                 }
                 val r = analyseMorning(notifications, 60_000, 120_000, completed = true)
                 if (r.correction.longestSegmentMs < 60_000) short++
-                assertEquals(MorningValidity.VALID, r.validity, "$perNotification per notification, phase $phase, stretch ${r.correction.longestSegmentMs}")
+                assertEquals(MorningValidity.VALID, r.validity, "$beatsPerPacket beats per packet, phase $phase, stretch ${r.correction.longestSegmentMs}")
                 assertTrue(r.restingHrValid)
             }
         }
@@ -157,6 +156,26 @@ class MorningTest {
         assertEquals(60_000, p.requiredStretchMs(65_000))
         assertEquals(60_000, p.requiredStretchMs(120_000))
         assertEquals(60_000, p.requiredStretchMs(300_000))
+    }
+
+    @Test
+    fun acceptsTheExactStretchAtTheSixtySixtyFiveAndOneHundredTwentySecondBoundaries() {
+        for ((windowS, stretchS) in listOf(60 to 55, 65 to 60, 120 to 60)) {
+            val s = Stream(nowMs = 60_000).beats(List(stretchS) { 1000.0 })
+            val r = analyseMorning(s.notifications, 60_000, 60_000L + windowS * 1000, completed = true)
+            assertEquals(stretchS * 1000.0, r.correction.longestSegmentMs)
+            assertEquals(MorningValidity.VALID, r.validity)
+            assertTrue(r.restingHrValid)
+        }
+    }
+
+    @Test
+    fun applyingTheEdgeDoesNotLowerAnIndependentHrvMinimumInTheDefaultWindow() {
+        val s = Stream(nowMs = 60_000).beats(List(70) { 1000.0 })
+        val params = MorningParams(hrv = HrvParams(minValidMs = 80_000))
+        val r = analyseMorning(s.notifications, 60_000, 180_000, completed = true, params = params)
+        assertEquals(MorningValidity.TOO_SHORT, r.validity)
+        assertTrue(r.restingHrValid)
     }
 
     @Test

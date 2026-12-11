@@ -65,21 +65,23 @@ data class MorningProtocol(
  */
 data class MorningParams(
     val minLongestStretchMs: Long = 60_000,
+    val correction: RrCorrectionParams = RrCorrectionParams(),
+    val hrv: HrvParams = HrvParams(),
     /**
      * Time a window can lose at its edges although nothing is missing (version 3). Beats are assigned to the window
      * by their notification's receipt time, so the beats of a clean window cover its length only up to about one
      * notification, which can carry two or three beats at a low heart rate.
      */
     val windowEdgeMs: Long = 5_000,
-    val correction: RrCorrectionParams = RrCorrectionParams(),
-    val hrv: HrvParams = HrvParams(),
 ) {
     /**
      * The uninterrupted stretch a window of [windowMs] must hold: [minLongestStretchMs], but never more than the
-     * window minus [windowEdgeMs]. Windows of 65 s and more need the full minute; a 60 s window needs 55 s, so a clean
-     * recording passes whatever the packet timing (version 3).
+     * window minus [windowEdgeMs]. Windows of 65 s and more need the full minute. A 60 s window needs 55 s
+     * to allow for packet timing at its edges (version 3).
      */
-    fun requiredStretchMs(windowMs: Long): Long = minOf(minLongestStretchMs, maxOf(0L, windowMs - windowEdgeMs))
+    fun requiredStretchMs(windowMs: Long): Long = minOf(minLongestStretchMs, usableWindowMs(windowMs))
+
+    internal fun usableWindowMs(windowMs: Long): Long = maxOf(0L, windowMs - windowEdgeMs)
 
     companion object {
         /** Bump whenever a default above, the window rule or the resting-HR definition changes. */
@@ -144,9 +146,9 @@ fun analyseMorning(
     params: MorningParams = MorningParams(),
 ): MorningResult {
     val input = RrInput(notifications, active = listOf(Span(windowStartMs, windowEndMs)))
-    val required = params.requiredStretchMs(windowEndMs - windowStartMs)
-    // The HRV rule's own minimum of corrected series follows the same window edge, so a short window is judged alike.
-    val hrvParams = params.hrv.copy(minValidMs = minOf(params.hrv.minValidMs, required))
+    val windowMs = windowEndMs - windowStartMs
+    val required = params.requiredStretchMs(windowMs)
+    val hrvParams = params.hrv.copy(minValidMs = minOf(params.hrv.minValidMs, params.usableWindowMs(windowMs)))
     val hrv = analyseHrv(correctRr(input, params.correction), hrvParams)
     val validity = when {
         !completed -> MorningValidity.INTERRUPTED

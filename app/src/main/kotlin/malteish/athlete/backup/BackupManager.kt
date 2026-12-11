@@ -247,19 +247,27 @@ class BackupManager @Inject constructor(
             null
         }
 
-        // 1. Consistent database snapshot in the cache.
         val work = File(context.cacheDir, "backup").apply { deleteRecursively(); mkdirs() }
+        try {
+            return writeBackup(work, tree, passphrase)
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    private suspend fun writeBackup(work: File, tree: Uri, passphrase: CharArray?): BackupFailure? {
+        // 1. Consistent database and raw stream snapshot.
         val snapshot = File(work, "snapshot.db")
         val dbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
         val dbBytes = listOf("", "-wal").sumOf { File(dbFile.path + it).takeIf(File::exists)?.length() ?: 0L }
         if (work.usableSpace < dbBytes * 2 + MARGIN_BYTES) return fail(BackupFailure.LOCAL_SPACE, null)
-        // The recording check, the snapshot and the raw file lengths happen under the start lock, so no session can
-        // start or continue in between. Raw files are append-only: copying each only up to the length measured here
-        // gives the files as they were at the snapshot, even if a session continues while the archive is written.
+        // Wait for starts and continuations, then capture immutable raw prefixes before letting either proceed.
         val raw = RestoreSwitch.recordingStart.withLock {
             if (recording()) return fail(BackupFailure.RECORDING, null)
             database.useWriterConnection { c -> c.usePrepared("VACUUM INTO ?") { st -> st.bindText(1, snapshot.path); st.step() } }
-            RawSnapshot.measure(context.filesDir)
+            BundledSQLiteDriver().open(snapshot.path).use { conn ->
+                RawSnapshot.capture(context.filesDir, DatabaseDump.sessionIds(conn), DatabaseDump.rawFileLengths(conn))
+            }
         }
 
         val resolver = context.contentResolver
@@ -276,15 +284,7 @@ class BackupManager @Inject constructor(
                 val out = resolver.openOutputStream(doc, "wt") ?: throw FileNotFoundException("no output stream")
                 BackupArchiveWriter(out, passphrase).use { w ->
                     val db = DatabaseDump.dump(conn, w)
-                    for (id in DatabaseDump.sessionIds(conn).sorted()) {
-                        for (path in raw.paths(id)) raw.open(context.filesDir, path)?.use { w.add(path, it) }
-                    }
-                    // A restore refuses a backup whose database names a raw file it lacks (e.g. a session deleted
-                    // while this run copied files), so such a file must not count as a good backup.
-                    val added = w.entries().mapTo(HashSet()) { it.path }
-                    DatabaseDump.rawFileReferences(conn).firstOrNull { it !in added }?.let {
-                        throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $it")
-                    }
+                    for (path in raw.paths) raw.open(context.filesDir, path).use { w.add(path, it) }
                     written = w.finish(manifestFor(db))
                 }
             }
@@ -312,7 +312,6 @@ class BackupManager @Inject constructor(
             return null
         } finally {
             if (!keep) runCatching { DocumentsContract.deleteDocument(resolver, doc) }
-            work.deleteRecursively()
         }
     }
 

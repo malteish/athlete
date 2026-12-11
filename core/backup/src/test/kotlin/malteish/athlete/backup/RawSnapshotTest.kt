@@ -2,83 +2,107 @@ package malteish.athlete.backup
 
 import java.io.File
 import java.io.RandomAccessFile
-import java.nio.file.Files
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import malteish.athlete.recording.RawFrame
+import malteish.athlete.recording.RawStreamCodec
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 
 class RawSnapshotTest {
+    @get:Rule val temp = TemporaryFolder()
+
     private val session = "0194f7a0-0000-7000-8000-000000000001"
+    private val ecg = "raw/$session/ecg.athraw"
+    private val acc = "raw/$session/acc.athraw"
+    private val header = RawStreamCodec.encodeHeader(mapOf("channel" to "ecg", "codec" to RawStreamCodec.CODEC))
 
-    private fun filesDir(): File = Files.createTempDirectory("raw-snapshot").toFile().also { it.deleteOnExit() }
+    private fun frame(seq: Long) =
+        RawStreamCodec.encodeFrame(RawFrame(seq, seq, seq, longArrayOf(123), listOf(intArrayOf(12))))
 
-    private fun write(dir: File, path: String, bytes: ByteArray) = File(dir, path).apply { parentFile.mkdirs(); writeBytes(bytes) }
-
-    @Test
-    fun framesAppendedAfterTheSnapshotAreLeftOut() {
-        val dir = filesDir()
-        val before = Random(1).nextBytes(200_000)
-        val f = write(dir, "raw/$session/ecg.athraw", before)
-        val snap = RawSnapshot.measure(dir)
-
-        // A session continued after the snapshot appends more frames while the backup copies.
-        f.appendBytes(Random(2).nextBytes(50_000))
-
-        val copied = snap.open(dir, "raw/$session/ecg.athraw")!!.use { it.readBytes() }
-        assertContentEquals(before, copied)
+    private fun write(path: String, bytes: ByteArray) = File(temp.root, path).apply {
+        parentFile.mkdirs()
+        writeBytes(bytes)
     }
 
-    @Test
-    fun filesCreatedAfterTheSnapshotAreNotCopied() {
-        val dir = filesDir()
-        write(dir, "raw/$session/ecg.athraw", ByteArray(10) { 1 })
-        val snap = RawSnapshot.measure(dir)
-        write(dir, "raw/$session/acc.athraw", ByteArray(10) { 2 })
-        write(dir, "raw/other/ecg.athraw", ByteArray(10) { 3 })
+    private fun capture(vararg committed: Pair<String, Long>) =
+        RawSnapshot.capture(temp.root, setOf(session), mapOf(*committed))
 
-        assertEquals(listOf("raw/$session/ecg.athraw"), snap.paths(session))
-        assertEquals(emptyList(), snap.paths("other"))
-        assertNull(snap.open(dir, "raw/$session/acc.athraw"))
-    }
+    private fun RawSnapshot.copy(path: String) = open(temp.root, path).use { it.readBytes() }
 
     @Test
-    fun onlyRawFilesOfTheSessionAreListedInNameOrder() {
-        val dir = filesDir()
-        write(dir, "raw/$session/ecg.athraw", ByteArray(3))
-        write(dir, "raw/$session/acc.athraw", ByteArray(4))
-        write(dir, "raw/$session/notes.txt", ByteArray(5))
-        write(dir, "raw/${session}x/ecg.athraw", ByteArray(6))
-        val snap = RawSnapshot.measure(dir)
+    fun framesAndFilesAppendedAfterCaptureAreLeftOut() {
+        val before = header + frame(1)
+        val file = write(ecg, before)
+        val snapshot = capture(ecg to before.size.toLong())
 
-        assertEquals(listOf("raw/$session/acc.athraw", "raw/$session/ecg.athraw"), snap.paths(session))
-        assertEquals(4L, snap.length("raw/$session/acc.athraw"))
-    }
+        file.appendBytes(frame(2))
+        write(acc, header + frame(3))
 
-    @Test
-    fun aFileCutBackOrDeletedSinceYieldsWhatIsLeft() {
-        val dir = filesDir()
-        val bytes = Random(3).nextBytes(1_000)
-        val f = write(dir, "raw/$session/ecg.athraw", bytes)
-        write(dir, "raw/$session/acc.athraw", bytes)
-        val snap = RawSnapshot.measure(dir)
-
-        RandomAccessFile(f, "rw").use { it.setLength(600) }
-        assertContentEquals(bytes.copyOf(600), snap.open(dir, "raw/$session/ecg.athraw")!!.use { it.readBytes() })
-
-        File(dir, "raw/$session/acc.athraw").delete()
-        assertNull(snap.open(dir, "raw/$session/acc.athraw"))
-    }
-
-    @Test
-    fun smallReadsStopAtTheLimit() {
-        val dir = filesDir()
-        val f = write(dir, "raw/$session/ecg.athraw", byteArrayOf(1, 2, 3))
-        val snap = RawSnapshot.measure(dir)
-        f.appendBytes(byteArrayOf(4, 5))
-        snap.open(dir, "raw/$session/ecg.athraw")!!.use { input ->
-            assertEquals(listOf(1, 2, 3, -1), List(4) { input.read() })
+        assertEquals(listOf(ecg), snapshot.paths)
+        assertContentEquals(before, snapshot.copy(ecg))
+        snapshot.open(temp.root, ecg).use { input ->
+            assertContentEquals(before.map { it.toInt() and 0xff }, List(before.size) { input.read() })
+            assertEquals(-1, input.read())
         }
+    }
+
+    @Test
+    fun continuationCanReplaceATornTailWithoutChangingTheSnapshot() {
+        val committed = header + frame(1)
+        val recoveryFrame = frame(2)
+        val valid = committed + recoveryFrame
+        val file = write(ecg, valid + frame(3).dropLast(2).toByteArray())
+        val snapshot = capture(ecg to committed.size.toLong())
+
+        // Resume repairs the tail before appending. The new frame occupies some of the old torn frame's bytes.
+        RandomAccessFile(file, "rw").use { it.setLength(valid.size.toLong()) }
+        file.appendBytes(frame(4))
+
+        val copied = snapshot.copy(ecg)
+        assertContentEquals(valid, copied)
+        val decoded = RawStreamCodec.read(copied)
+        assertFalse(decoded.tornTail)
+        assertEquals(listOf(1L, 2L), decoded.frames.map { it.seq })
+    }
+
+    @Test
+    fun keepsCompleteRawOnlyDataAndIgnoresIncompleteHeadersAndOtherSessions() {
+        val before = header + frame(1)
+        write(ecg, before)
+        write(acc, header.dropLast(1).toByteArray())
+        write("raw/$session/notes.txt", before)
+        write("raw/${session}x/ecg.athraw", before)
+
+        val snapshot = capture()
+
+        assertEquals(listOf(ecg), snapshot.paths)
+        assertContentEquals(before, snapshot.copy(ecg))
+    }
+
+    @Test
+    fun rejectsAFailedWriteThatLeavesTheDatabasePointingPastTheValidFrames() {
+        val committed = header + frame(1)
+        val second = frame(2)
+        write(ecg, committed + second.dropLast(2).toByteArray() + frame(3))
+
+        val error = assertFailsWith<BackupException> { capture(ecg to (committed.size + second.size).toLong()) }
+        assertEquals(BackupException.Kind.CORRUPT, error.kind)
+    }
+
+    @Test
+    fun rejectsFilesShortenedOrDeletedAfterCapture() {
+        val before = header + frame(1)
+        val file = write(ecg, before)
+        val snapshot = capture(ecg to before.size.toLong())
+
+        RandomAccessFile(file, "rw").use { it.setLength(before.size.toLong() - 1) }
+        assertEquals(BackupException.Kind.CORRUPT, assertFailsWith<BackupException> { snapshot.copy(ecg) }.kind)
+
+        file.delete()
+        assertEquals(BackupException.Kind.CORRUPT, assertFailsWith<BackupException> { snapshot.copy(ecg) }.kind)
     }
 }

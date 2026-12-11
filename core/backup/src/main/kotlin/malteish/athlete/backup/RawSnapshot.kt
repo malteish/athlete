@@ -2,73 +2,82 @@ package malteish.athlete.backup
 
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.FilterInputStream
 import java.io.InputStream
+import malteish.athlete.recording.RawStreamCodec
 
 /**
- * The raw sensor files as they stood when the database snapshot was taken. Raw files are append-only, so a prefix
- * of the recorded length is exactly the file at that moment: frames a session appends afterwards (one continued
- * or started while the backup copies) are left out, and the raw copy matches the database snapshot.
+ * The complete raw frames present at snapshot time. A continuation can cut a torn tail and append new frames,
+ * so a captured prefix must end before the part of the file that can be rewritten.
  */
 class RawSnapshot private constructor(private val lengths: Map<String, Long>) {
-    /** Relative paths (`raw/<session>/<file>`) of [sessionId]'s files at snapshot time, sorted by name. */
-    fun paths(sessionId: String): List<String> = lengths.keys.filter { it.startsWith("raw/$sessionId/") }.sorted()
-
-    fun length(path: String): Long? = lengths[path]
+    val paths: List<String> = lengths.keys.sorted()
 
     /**
-     * Opens [path] below [filesDir], limited to its length at snapshot time; null when it was not there then.
-     * A file that has since become shorter (a torn tail cut back) yields what is left; one deleted since (its
-     * session was deleted) yields null, like a file that was never there.
+     * Opens a captured prefix. If a session is deleted during the backup, fail instead of archiving missing bytes.
      */
-    fun open(filesDir: File, path: String): InputStream? {
-        val limit = lengths[path] ?: return null
-        val input = try {
-            File(filesDir, path).inputStream()
-        } catch (_: FileNotFoundException) {
-            return null
-        }
-        return Limited(input, limit)
+    fun open(filesDir: File, path: String): InputStream {
+        val limit = lengths.getValue(path)
+        return Prefix(openRawFile(File(filesDir, path), path), limit, path)
     }
 
-    private class Limited(input: InputStream, private var left: Long) : FilterInputStream(input) {
+    private class Prefix(private val input: InputStream, private var left: Long, private val path: String) : InputStream() {
         override fun read(): Int {
-            if (left <= 0) return -1
-            val b = super.read()
-            if (b >= 0) left--
-            return b
+            if (left == 0L) return -1
+            val byte = input.read()
+            if (byte < 0) truncated()
+            left--
+            return byte
         }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
-            if (left <= 0) return -1
-            val n = super.read(b, off, minOf(len.toLong(), left).toInt())
-            if (n > 0) left -= n
-            return n
+            if (len == 0) return 0
+            if (left == 0L) return -1
+            val count = input.read(b, off, minOf(len.toLong(), left).toInt())
+            if (count < 0) truncated()
+            left -= count
+            return count
         }
 
-        override fun skip(n: Long): Long {
-            val s = super.skip(minOf(n, left))
-            left -= s
-            return s
-        }
-
-        override fun available(): Int = minOf(super.available().toLong(), left).toInt()
-
-        override fun markSupported(): Boolean = false
+        override fun close() = input.close()
+        private fun truncated(): Nothing = throw BackupException(BackupException.Kind.CORRUPT, "raw file shortened: $path")
     }
 
     companion object {
-        const val SUFFIX = ".athraw"
-
-        /** Records the length of every raw file under `filesDir/raw/<session>/`. Cheap: no file is read. */
-        fun measure(filesDir: File): RawSnapshot {
+        /**
+         * Call while recording starts are blocked and no recording is active. The journal appends complete frames
+         * before committing byte counts. Scan files that differ from that count to retain any complete recovery
+         * frames and to exclude a torn tail or header.
+         */
+        fun capture(filesDir: File, sessionIds: Set<String>, committedLengths: Map<String, Long>): RawSnapshot {
             val lengths = HashMap<String, Long>()
-            File(filesDir, "raw").listFiles()?.filter { it.isDirectory }?.forEach { dir ->
-                dir.listFiles()?.filter { it.isFile && it.name.endsWith(SUFFIX) }?.forEach { f ->
-                    lengths["raw/${dir.name}/${f.name}"] = f.length()
+            for (dir in File(filesDir, "raw").listFiles().orEmpty()) {
+                if (dir.name !in sessionIds || !dir.isDirectory) continue
+                for (file in dir.listFiles().orEmpty()) {
+                    if (!file.name.endsWith(".athraw") || !file.isFile) continue
+                    val path = "raw/${dir.name}/${file.name}"
+                    val size = file.length()
+                    val committed = committedLengths[path]
+                    val valid = when {
+                        size == committed -> size
+                        committed != null && size < committed -> size
+                        else -> openRawFile(file, path).buffered().use { RawStreamCodec.validPrefixLength(it, size) }
+                    }
+                    if (committed != null && valid < committed) {
+                        throw BackupException(BackupException.Kind.CORRUPT, "raw file shorter than database snapshot: $path")
+                    }
+                    if (valid > 0) lengths[path] = valid
                 }
             }
+            for (path in committedLengths.keys) {
+                if (path !in lengths) throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $path")
+            }
             return RawSnapshot(lengths)
+        }
+
+        private fun openRawFile(file: File, path: String): InputStream = try {
+            file.inputStream()
+        } catch (e: FileNotFoundException) {
+            throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $path", e)
         }
     }
 }

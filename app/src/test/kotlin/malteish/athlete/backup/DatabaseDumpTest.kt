@@ -181,6 +181,7 @@ class DatabaseDumpTest {
             assertEquals(AppDatabase.VERSION, DatabaseDump.userVersion(target))
             assertNull(DatabaseDump.referenceProblem(target))
             assertEquals(listOf("raw/$sid/ecg.athraw"), DatabaseDump.rawFileReferences(target))
+            assertEquals(mapOf("raw/$sid/ecg.athraw" to 400L), DatabaseDump.rawFileLengths(target))
             assertEquals(true, File(extracted, "raw/$sid/ecg.athraw").isFile)
             source.close()
             target.close()
