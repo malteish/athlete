@@ -33,6 +33,8 @@ import malteish.athlete.R
 import malteish.athlete.recording.Sport
 import malteish.athlete.recording.StartRequest
 import malteish.athlete.sensor.SensorStatus
+import malteish.athlete.ui.strength.StrengthStartCard
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 /**
  * Training (spec 6): start an endurance session with the sensor state visible right at the start.
@@ -121,7 +123,7 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
                 Text(stringResource(R.string.action_add_manual))
             }
         }
-        SectionCard(stringResource(R.string.training_strength)) { NotYet(stringResource(R.string.training_strength_not_yet)) }
+        StrengthStartCard(viewModel(), navigator, blocked = morning.measurementId != null)
     }
 
     if (askNoLocation) {

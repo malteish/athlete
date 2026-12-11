@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/malteish/athlete/docs/formats/strength-v1.schema.json",
+  "title": "Athlete strength data, version 1",
+  "description": "Structure of the strength data exchange (docs/formats/strength-format.md). The app additionally checks references, ids, units and measurement profiles.",
+  "type": "object",
+  "required": ["format", "schemaVersion"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "athlete-strength"},
+    "schemaVersion": {"const": 1},
+    "exported": {"$ref": "#/$defs/instant", "description": "When the app wrote the file. Ignored on import."},
+    "exercises": {"type": "array", "items": {"$ref": "#/$defs/exercise"}},
+    "templates": {"type": "array", "items": {"$ref": "#/$defs/template"}},
+    "workouts": {"type": "array", "items": {"$ref": "#/$defs/workout"}},
+    "catalog": {"type": "object", "description": "Written by the app on export: every exercise with profile, units and text sources. Ignored on import."}
+  },
+  "$defs": {
+    "key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
+    "ref": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,31}:[a-z0-9][a-z0-9._-]{0,63}$", "description": "Exercise reference namespace:id from the catalog."},
+    "instant": {"type": "string", "description": "UTC time, e.g. 2026-12-01T17:30:00Z; milliseconds allowed."},
+    "text": {"type": "string", "minLength": 1, "maxLength": 10000},
+    "name": {"type": "string", "minLength": 1, "maxLength": 200},
+    "muscle": {"enum": ["chest", "back", "shoulders", "biceps", "triceps", "forearms", "core", "lower_back", "glutes", "quadriceps", "hamstrings", "calves"]},
+    "load": {
+      "type": "object",
+      "required": ["value", "unit"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {"type": "number", "description": "At most three decimals. Negative only for bodyweight_reps (assistance)."},
+        "unit": {"enum": ["kg", "lb", "level"]}
+      }
+    },
+    "exercise": {
+      "type": "object",
+      "required": ["ref", "name", "profile"],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {"type": "string", "pattern": "^local:[a-z0-9][a-z0-9._-]{0,63}$"},
+        "name": {"$ref": "#/$defs/name"},
+        "profile": {"enum": ["weight_reps", "bodyweight_reps", "reps", "time", "weight_time", "distance_weight", "distance_time", "machine_level"]},
+        "loadConvention": {"enum": ["total", "per_side"], "default": "total"},
+        "primaryMuscles": {"type": "array", "items": {"$ref": "#/$defs/muscle"}},
+        "secondaryMuscles": {"type": "array", "items": {"$ref": "#/$defs/muscle"}},
+        "equipment": {"$ref": "#/$defs/name"},
+        "variantOf": {"$ref": "#/$defs/ref"},
+        "instructions": {"$ref": "#/$defs/text"},
+        "archived": {"type": "boolean"},
+        "created": {"$ref": "#/$defs/instant"}
+      }
+    },
+    "template": {
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/key"},
+        "name": {"$ref": "#/$defs/name"},
+        "note": {"$ref": "#/$defs/text"},
+        "archived": {"type": "boolean"},
+        "created": {"$ref": "#/$defs/instant"},
+        "exercises": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["exercise", "sets"],
+            "additionalProperties": false,
+            "properties": {
+              "exercise": {"$ref": "#/$defs/ref"},
+              "superset": {"type": "integer", "minimum": 1, "maximum": 1000},
+              "sets": {"type": "integer", "minimum": 1, "maximum": 50},
+              "load": {"$ref": "#/$defs/load"},
+              "reps": {"type": "integer", "minimum": 0, "maximum": 1000},
+              "durationSeconds": {"type": "integer", "minimum": 0, "maximum": 86400},
+              "distanceMeters": {"type": "integer", "minimum": 0, "maximum": 1000000},
+              "note": {"$ref": "#/$defs/text"}
+            }
+          }
+        }
+      }
+    },
+    "correction": {
+      "type": "object",
+      "required": ["id", "field", "value", "created"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/key"},
+        "field": {"enum": ["load", "reps", "durationSeconds", "distanceMeters", "rir", "flags", "withdrawn", "exercise"]},
+        "value": {"type": ["string", "null"]},
+        "created": {"$ref": "#/$defs/instant"},
+        "revoked": {"$ref": "#/$defs/instant"}
+      }
+    },
+    "set": {
+      "type": "object",
+      "required": ["id", "confirmed"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/key"},
+        "confirmed": {"$ref": "#/$defs/instant"},
+        "load": {"$ref": "#/$defs/load"},
+        "reps": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "durationSeconds": {"type": "integer", "minimum": 0, "maximum": 86400},
+        "distanceMeters": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "rir": {"type": "number", "minimum": 0, "maximum": 10, "multipleOf": 0.5},
+        "warmup": {"type": "boolean"},
+        "drop": {"type": "boolean"},
+        "failure": {"type": "boolean"},
+        "addedLater": {"type": "boolean"},
+        "corrections": {"type": "array", "items": {"$ref": "#/$defs/correction"}}
+      }
+    },
+    "workout": {
+      "type": "object",
+      "required": ["id", "start", "timeZone", "localDate"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/key"},
+        "state": {"enum": ["active", "finished"], "default": "finished"},
+        "start": {"$ref": "#/$defs/instant"},
+        "end": {"$ref": "#/$defs/instant"},
+        "timeZone": {"type": "string", "description": "IANA zone, e.g. Europe/Berlin."},
+        "localDate": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "template": {"$ref": "#/$defs/key"},
+        "note": {"$ref": "#/$defs/text"},
+        "bodyWeight": {"$ref": "#/$defs/load"},
+        "manual": {"type": "boolean"},
+        "exercises": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "exercise"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"$ref": "#/$defs/key"},
+              "exercise": {"$ref": "#/$defs/ref"},
+              "superset": {"type": "integer", "minimum": 1, "maximum": 1000},
+              "note": {"$ref": "#/$defs/text"},
+              "sets": {"type": "array", "items": {"$ref": "#/$defs/set"}},
+              "corrections": {"type": "array", "items": {"$ref": "#/$defs/correction"}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -70,6 +70,9 @@ fun ProfileScreen(app: AppViewModel, navigator: Navigator) {
                     ?: stringResource(R.string.backup_never),
             )
         }
+        SectionCard(stringResource(R.string.strength_data_title), Modifier.clickable(role = Role.Button) { navigator.push(Route.StrengthData) }) {
+            Text(stringResource(R.string.strength_data_open), style = MaterialTheme.typography.bodyMedium)
+        }
         SectionCard(null, Modifier.clickable(role = Role.Button) { navigator.push(Route.About) }) {
             Text(stringResource(R.string.title_about), style = MaterialTheme.typography.titleMedium)
             Muted(stringResource(R.string.about_hint))
