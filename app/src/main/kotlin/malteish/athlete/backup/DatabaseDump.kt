@@ -138,6 +138,21 @@ object DatabaseDump {
                 if (orphans > 0) return "${t.name}: $orphans rows without morning measurement"
             }
         }
+        // Strength log (version 6): entries, sets and corrections belong to a workout, sets to an entry.
+        if ("strength_workout" in names) {
+            for (t in listOf("strength_entry", "strength_set", "strength_correction").filter { it in names }) {
+                val orphans = count("SELECT COUNT(*) FROM `$t` WHERE workout_id NOT IN (SELECT id FROM strength_workout)")
+                if (orphans > 0) return "$t: $orphans rows without workout"
+            }
+        }
+        if ("strength_set" in names && "strength_entry" in names) {
+            val orphans = count("SELECT COUNT(*) FROM strength_set WHERE entry_id NOT IN (SELECT id FROM strength_entry)")
+            if (orphans > 0) return "strength_set: $orphans rows without exercise entry"
+        }
+        if ("strength_template_item" in names && "strength_template" in names) {
+            val orphans = count("SELECT COUNT(*) FROM strength_template_item WHERE template_id NOT IN (SELECT id FROM strength_template)")
+            if (orphans > 0) return "strength_template_item: $orphans rows without template"
+        }
         if ("morning_measurement" in names && "morning_protocol" in names) {
             val orphans = count("SELECT COUNT(*) FROM morning_measurement WHERE protocol_version NOT IN (SELECT version FROM morning_protocol)")
             if (orphans > 0) return "morning_measurement: $orphans rows without protocol"

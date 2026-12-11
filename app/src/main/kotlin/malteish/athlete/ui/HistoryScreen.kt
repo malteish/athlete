@@ -15,26 +15,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.FlowRow
+import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
+import malteish.athlete.data.SessionListRow
+import malteish.athlete.strength.Workout
+import malteish.athlete.ui.strength.StrengthViewModel
+import malteish.athlete.ui.strength.WorkoutSummaryLine
 
-/** Insights (spec 3.8, 6): the timeline of all sessions. Other views follow with strength and plans. */
+/** Insights (spec 3.8, 6): the shared timeline of endurance sessions and strength workouts. */
 @Composable
-fun HistoryScreen(app: AppViewModel, navigator: Navigator) {
+fun HistoryScreen(app: AppViewModel, navigator: Navigator, strength: StrengthViewModel = viewModel()) {
     val sessions by app.sessions.collectAsStateWithLifecycle()
+    val strengthData by strength.data.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item {
-            OutlinedButton(onClick = { navigator.push(Route.MorningTrend) }, modifier = Modifier.padding(bottom = 8.dp)) {
-                Text(stringResource(R.string.morning_open_trend))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                OutlinedButton(onClick = { navigator.push(Route.MorningTrend) }) { Text(stringResource(R.string.morning_open_trend)) }
+                OutlinedButton(onClick = { navigator.push(Route.StrengthInsights) }) { Text(stringResource(R.string.strength_insights_title)) }
             }
         }
         item { Text(stringResource(R.string.insights_timeline), style = MaterialTheme.typography.titleMedium) }
         val list = sessions
+        val workouts = strengthData?.workouts
+        val catalogue = strength.catalogue(strengthData)
         when {
-            list == null -> item { Muted("…") }
-            list.isEmpty() -> item { Muted(stringResource(R.string.insights_empty)) }
-            else -> items(list, key = { it.id }) { row ->
-                SessionSummaryLine(row, Modifier.clickable { navigator.push(Route.Detail(row.id)) })
-                HorizontalDivider()
+            list == null || workouts == null -> item { Muted("…") }
+            list.isEmpty() && workouts.isEmpty() -> item { Muted(stringResource(R.string.insights_empty)) }
+            else -> {
+                val timeline = (list.map { it.startUtcMs to (it as Any) } + workouts.map { it.startUtcMs to (it as Any) }).sortedByDescending { it.first }.map { it.second }
+                items(timeline, key = { (it as? SessionListRow)?.id ?: (it as Workout).id }) { row ->
+                    when (row) {
+                        is SessionListRow -> SessionSummaryLine(row, Modifier.clickable { navigator.push(Route.Detail(row.id)) })
+                        is Workout -> WorkoutSummaryLine(row, catalogue, Modifier.clickable { navigator.push(Route.Workout(row.id)) })
+                    }
+                    HorizontalDivider()
+                }
             }
         }
         item {

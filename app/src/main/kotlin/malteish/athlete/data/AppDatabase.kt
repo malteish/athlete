@@ -22,6 +22,13 @@ import androidx.sqlite.execSQL
         MorningMeasurementEntity::class,
         MorningHrSampleEntity::class,
         MorningResultEntity::class,
+        StrengthExerciseEntity::class,
+        StrengthWorkoutEntity::class,
+        StrengthEntryEntity::class,
+        StrengthSetEntity::class,
+        StrengthCorrectionEntity::class,
+        StrengthTemplateEntity::class,
+        StrengthTemplateItemEntity::class,
     ],
     version = AppDatabase.VERSION,
     exportSchema = true,
@@ -32,9 +39,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun sensorDeviceDao(): SensorDeviceDao
     abstract fun settingDao(): SettingDao
     abstract fun morningDao(): MorningDao
+    abstract fun strengthDao(): StrengthDao
 
     companion object {
-        const val VERSION = 5
+        const val VERSION = 6
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -68,7 +76,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        /** Version 6 adds strength training (stage 2). Only new tables; existing rows are untouched. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MIGRATION_5_6_SQL.forEach(connection::execSQL)
+            }
+        }
+
+        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
     }
 }
 
@@ -100,4 +115,20 @@ internal val MIGRATION_4_5_SQL = listOf(
     "CREATE INDEX `index_morning_measurement_start_utc_ms` ON `morning_measurement` (`start_utc_ms`)",
     "CREATE TABLE `morning_hr_sample` (`measurement_id` TEXT NOT NULL, `seq` INTEGER NOT NULL, `utc_ms` INTEGER NOT NULL, `elapsed_ns` INTEGER NOT NULL, `bpm` INTEGER NOT NULL, `rr_1024` BLOB, `contact` INTEGER, PRIMARY KEY(`measurement_id`, `seq`))",
     "CREATE TABLE `morning_result` (`measurement_id` TEXT NOT NULL, `correction_version` INTEGER NOT NULL, `hrv_version` INTEGER NOT NULL, `morning_version` INTEGER NOT NULL, `computed_utc_ms` INTEGER NOT NULL, `validity` TEXT NOT NULL, `resting_hr_valid` INTEGER NOT NULL, `resting_hr_bpm` REAL, `rmssd_ms` REAL, `ln_rmssd` REAL, `sdnn_ms` REAL, `mean_nn_ms` REAL, `received_count` INTEGER NOT NULL, `analysed_count` INTEGER NOT NULL, `corrected_count` INTEGER NOT NULL, `missed_count` INTEGER NOT NULL, `extra_count` INTEGER NOT NULL, `long_count` INTEGER NOT NULL, `short_count` INTEGER NOT NULL, `removed_count` INTEGER NOT NULL, `no_contact_count` INTEGER NOT NULL, `short_segment_count` INTEGER NOT NULL, `artifact_percent` REAL, `valid_ms` REAL NOT NULL, `longest_ms` REAL NOT NULL, PRIMARY KEY(`measurement_id`))",
+)
+
+/** The strength tables; must match `schemas/…/6.json` (MigrationTest checks that). */
+internal val MIGRATION_5_6_SQL = listOf(
+    "CREATE TABLE `strength_exercise` (`ref` TEXT NOT NULL, `name` TEXT NOT NULL, `profile` TEXT NOT NULL, `load_convention` TEXT NOT NULL, `primary_muscles` TEXT NOT NULL, `secondary_muscles` TEXT NOT NULL, `equipment` TEXT, `variant_of` TEXT, `instructions` TEXT, `created_utc_ms` INTEGER NOT NULL, `archived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`ref`))",
+    "CREATE TABLE `strength_workout` (`id` TEXT NOT NULL, `state` TEXT NOT NULL, `start_utc_ms` INTEGER NOT NULL, `end_utc_ms` INTEGER, `time_zone` TEXT NOT NULL, `local_date` TEXT NOT NULL, `template_id` TEXT, `note` TEXT, `body_weight_g` INTEGER, `manual` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_strength_workout_start_utc_ms` ON `strength_workout` (`start_utc_ms`)",
+    "CREATE TABLE `strength_entry` (`id` TEXT NOT NULL, `workout_id` TEXT NOT NULL, `position` INTEGER NOT NULL, `exercise_ref` TEXT NOT NULL, `superset_group` INTEGER, `note` TEXT, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_strength_entry_workout_id` ON `strength_entry` (`workout_id`)",
+    "CREATE TABLE `strength_set` (`id` TEXT NOT NULL, `workout_id` TEXT NOT NULL, `entry_id` TEXT NOT NULL, `position` INTEGER NOT NULL, `load_milli` INTEGER, `reps` INTEGER, `duration_s` INTEGER, `distance_m` INTEGER, `rir` REAL, `warmup` INTEGER NOT NULL, `drop_set` INTEGER NOT NULL, `to_failure` INTEGER NOT NULL, `confirmed_utc_ms` INTEGER NOT NULL, `added_later` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_strength_set_entry_id` ON `strength_set` (`entry_id`)",
+    "CREATE INDEX `index_strength_set_workout_id` ON `strength_set` (`workout_id`)",
+    "CREATE TABLE `strength_correction` (`id` TEXT NOT NULL, `workout_id` TEXT NOT NULL, `target_id` TEXT NOT NULL, `field` TEXT NOT NULL, `value` TEXT, `created_utc_ms` INTEGER NOT NULL, `revoked_utc_ms` INTEGER, PRIMARY KEY(`id`))",
+    "CREATE INDEX `index_strength_correction_workout_id` ON `strength_correction` (`workout_id`)",
+    "CREATE TABLE `strength_template` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `note` TEXT, `created_utc_ms` INTEGER NOT NULL, `archived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+    "CREATE TABLE `strength_template_item` (`template_id` TEXT NOT NULL, `position` INTEGER NOT NULL, `exercise_ref` TEXT NOT NULL, `superset_group` INTEGER, `sets` INTEGER NOT NULL, `load_milli` INTEGER, `reps` INTEGER, `duration_s` INTEGER, `distance_m` INTEGER, `note` TEXT, PRIMARY KEY(`template_id`, `position`))",
 )

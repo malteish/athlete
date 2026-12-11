@@ -44,6 +44,13 @@ import malteish.athlete.ui.morning.MorningMeasureScreen
 import malteish.athlete.ui.morning.MorningProtocolScreen
 import malteish.athlete.ui.morning.MorningResultScreen
 import malteish.athlete.ui.morning.MorningTrendScreen
+import malteish.athlete.ui.strength.CatalogueScreen
+import malteish.athlete.ui.strength.ExerciseDetailScreen
+import malteish.athlete.ui.strength.StrengthDataScreen
+import malteish.athlete.ui.strength.StrengthInsightsScreen
+import malteish.athlete.ui.strength.TemplateEditScreen
+import malteish.athlete.ui.strength.TemplatesScreen
+import malteish.athlete.ui.strength.WorkoutScreen
 
 /** The four areas of spec 6; Profile is reached from the top bar. */
 enum class Tab(val title: Int, val icon: Int) {
@@ -68,6 +75,13 @@ sealed interface Route {
     data class MorningResult(val id: String) : Route
     data object MorningTrend : Route
     data object MorningProtocol : Route
+    data class Workout(val id: String) : Route
+    data class ExerciseDetail(val ref: String) : Route
+    data object Catalogue : Route
+    data object Templates : Route
+    data class TemplateEdit(val id: String) : Route
+    data object StrengthInsights : Route
+    data object StrengthData : Route
 
     fun encode(): String = when (this) {
         is Main -> "main:${tab.name}"
@@ -83,6 +97,13 @@ sealed interface Route {
         is MorningResult -> "morning-result:$id"
         MorningTrend -> "morning-trend"
         MorningProtocol -> "morning-protocol"
+        is Workout -> "workout:$id"
+        is ExerciseDetail -> "exercise:$ref"
+        Catalogue -> "catalogue"
+        Templates -> "templates"
+        is TemplateEdit -> "template:$id"
+        StrengthInsights -> "strength-insights"
+        StrengthData -> "strength-data"
     }
 
     companion object {
@@ -100,6 +121,13 @@ sealed interface Route {
             s.startsWith("morning-result:") -> MorningResult(s.removePrefix("morning-result:"))
             s == "morning-trend" -> MorningTrend
             s == "morning-protocol" -> MorningProtocol
+            s.startsWith("workout:") -> Workout(s.removePrefix("workout:"))
+            s.startsWith("exercise:") -> ExerciseDetail(s.removePrefix("exercise:"))
+            s == "catalogue" -> Catalogue
+            s == "templates" -> Templates
+            s.startsWith("template:") -> TemplateEdit(s.removePrefix("template:"))
+            s == "strength-insights" -> StrengthInsights
+            s == "strength-data" -> StrengthData
             else -> Main(Tab.TODAY)
         }
     }
@@ -236,6 +264,13 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                 is Route.MorningResult -> MorningResultScreen(route.id, viewModel(), onDeleted = { navigator.back() })
                 Route.MorningTrend -> MorningTrendScreen(viewModel(), navigator)
                 Route.MorningProtocol -> MorningProtocolScreen(viewModel(), onDone = { navigator.back() })
+                is Route.Workout -> WorkoutScreen(route.id, viewModel(), navigator)
+                is Route.ExerciseDetail -> ExerciseDetailScreen(route.ref, viewModel(), navigator)
+                Route.Catalogue -> CatalogueScreen(viewModel(), navigator)
+                Route.Templates -> TemplatesScreen(viewModel(), navigator)
+                is Route.TemplateEdit -> TemplateEditScreen(route.id, viewModel(), navigator)
+                Route.StrengthInsights -> StrengthInsightsScreen(viewModel(), navigator)
+                Route.StrengthData -> StrengthDataScreen(viewModel())
             }
         }
     }
@@ -255,6 +290,13 @@ private fun titleOf(route: Route): Int = when (route) {
     is Route.MorningResult -> R.string.morning_result_title
     Route.MorningTrend -> R.string.morning_trend_title
     Route.MorningProtocol -> R.string.morning_protocol
+    is Route.Workout -> R.string.strength_workout_title
+    is Route.ExerciseDetail -> R.string.strength_exercise_title
+    Route.Catalogue -> R.string.strength_catalogue
+    Route.Templates -> R.string.strength_templates
+    is Route.TemplateEdit -> R.string.strength_template_title
+    Route.StrengthInsights -> R.string.strength_insights_title
+    Route.StrengthData -> R.string.strength_data_title
 }
 
 /** The running session is one tap away from every area (spec 6). */
