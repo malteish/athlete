@@ -15,6 +15,8 @@ import malteish.athlete.data.AppDatabase
  */
 object RestoreSwitch {
     private const val SWITCH_FAILED = "restore_switch_failed"
+    private const val ROLLBACK = "ROLLBACK"
+    private const val PREVIOUS = "previous"
 
     /** Serializes publishing a pending restore with the checks and writes that start a recording. */
     internal val recordingStart = Mutex()
@@ -29,6 +31,10 @@ object RestoreSwitch {
         if (recording()) throw IllegalStateException("recording")
         val staged = File(File(filesDir, BackupManager.RESTORE_DIR), BackupManager.STAGED)
         check(!File(staged, BackupManager.READY).exists()) { "a restore is already ready" }
+        check(!File(staged, ROLLBACK).exists()) { "a restore rollback is unfinished" }
+        // Without a marker, anything under previous is a leftover; a rollback would move it onto the live paths.
+        val previous = File(staged.parentFile, PREVIOUS)
+        if (previous.exists() && !previous.deleteRecursively()) throw IOException("cannot clear old restore leftovers")
         if (staged.exists() && !staged.deleteRecursively()) throw IOException("cannot clear restore staging directory")
         if (!staged.mkdirs()) throw IOException("cannot create restore staging directory")
         staged
@@ -49,12 +55,12 @@ object RestoreSwitch {
         if (!root.exists()) return false
         val staged = File(root, BackupManager.STAGED)
         val ready = File(staged, BackupManager.READY)
-        val rollback = File(staged, "ROLLBACK")
+        val rollback = File(staged, ROLLBACK)
         if (!ready.exists() && !rollback.exists()) {
             root.deleteRecursively()
             return false
         }
-        val previous = File(root, "previous")
+        val previous = File(root, PREVIOUS)
         val suffixes = listOf("", "-wal", "-shm", "-journal")
         val stagedDb = File(staged, AppDatabase.FILE_NAME)
         val current = suffixes.map { File(dbFile.path + it) } + File(filesDir, "raw")

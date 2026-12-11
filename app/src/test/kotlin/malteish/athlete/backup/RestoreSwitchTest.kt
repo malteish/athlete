@@ -219,6 +219,17 @@ class RestoreSwitchTest {
     }
 
     @Test
+    fun stagingClearsLeftoversThatARollbackWouldMoveOntoTheLivePaths() = runTest {
+        current()
+        // A stale WAL left by an earlier restore whose clean-up could not delete everything.
+        File(files, "restore/previous/athlete.db-wal").apply { parentFile.mkdirs() }.writeText("stale wal")
+        File(db.path + "-wal").delete()
+        val staged = RestoreSwitch.reserveStaging(files) { false }
+        assertFalse(File(files, "restore/previous").exists())
+        assertTrue(staged.isDirectory)
+    }
+
+    @Test
     fun nothingPendingDoesNothing() {
         current()
         assertFalse(RestoreSwitch.apply(files, db, cache))
