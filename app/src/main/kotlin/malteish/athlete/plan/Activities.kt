@@ -39,6 +39,8 @@ data class Activity(
     val avgHr: Double? = null,
     val maxHr: Int? = null,
     val rpe: Int? = null,
+    /** When the rating in force was entered (spec 3.9: "Der Zeitpunkt der Erhebung wird gespeichert"). */
+    val rpeRatedUtcMs: Long? = null,
     val note: String? = null,
     val workout: Workout? = null,
 ) {
@@ -92,7 +94,7 @@ data class Activity(
                     program = r.program?.let { runCatching { IntervalProgram.decode(it) }.getOrNull() },
                     activeMs = r.activeMs ?: if (r.manual && r.endUtcMs != null) r.endUtcMs - r.startUtcMs else null,
                     elapsedMs = r.elapsedMs, distanceM = layer.distanceM(r.distanceM), avgHr = r.avgHr, maxHr = r.maxHr,
-                    rpe = layer.rpe(), note = layer.note(),
+                    rpe = layer.rpe(), rpeRatedUtcMs = layer.active(malteish.athlete.recording.CorrectionField.RPE)?.createdUtcMs, note = layer.note(),
                 )
             }
             val s = strength?.workouts.orEmpty().map { w ->

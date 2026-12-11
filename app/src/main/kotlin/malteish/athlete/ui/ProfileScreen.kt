@@ -55,6 +55,9 @@ fun ProfileScreen(app: AppViewModel, navigator: Navigator) {
             Text(sensorSummary(sensor), style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { navigator.push(Route.Sensor) }) { Text(stringResource(R.string.action_manage_sensor)) }
         }
+        SectionCard(stringResource(R.string.zones_title), Modifier.clickable(role = Role.Button) { navigator.push(Route.Zones) }) {
+            Text(stringResource(R.string.zones_profile_hint), style = MaterialTheme.typography.bodyMedium)
+        }
         PermissionsCard()
         SectionCard(stringResource(R.string.profile_storage)) {
             val s = storage

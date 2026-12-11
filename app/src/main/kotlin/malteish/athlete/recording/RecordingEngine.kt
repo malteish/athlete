@@ -72,6 +72,8 @@ data class LiveState(
     val stepIndex: Int? = null,
     val lastPersistedUtcMs: Long? = null,
     val startError: String? = null,
+    /** Set while the 60 s after a defined end of load run (recovery heart rate, spec 3.9); cleared on resume. */
+    val recoveryStartUtcMs: Long? = null,
 ) {
     fun activeMs(nowUtcMs: Long): Long = activeMsClosed + (activeSinceUtcMs?.let { (nowUtcMs - it).coerceAtLeast(0) } ?: 0)
 }
@@ -492,8 +494,31 @@ class RecordingEngine @Inject constructor(
             a.event(type)
             a.track.breakSegment()
             runCatching { dao.setState(a.id, next.name, null) }
-            _live.update { it.copy(speedMps = null) }
+            _live.update { it.copy(speedMps = null, recoveryStartUtcMs = if (next == SessionState.RECORDING) null else it.recoveryStartUtcMs) }
             publishTimes(a)
+        }
+    }
+
+    /**
+     * Defines the end of load for the recovery heart rate (spec 3.9): stores a RECOVERY_START event with [posture] and
+     * [mode] and pauses at the same moment, so the following 60 s are not active time. The strap keeps recording;
+     * after 60 s the phone vibrates once. Only while recording.
+     */
+    fun markLoadEnd(posture: malteish.athlete.training.RecoveryPosture, mode: malteish.athlete.training.RecoveryMode) {
+        scope.launch {
+            val a = active ?: return@launch
+            if (a.state != SessionState.RECORDING) return@launch
+            val next = SessionStateMachine.next(a.state, SessionCommand.PAUSE) ?: return@launch
+            val t = clock.nowUtcMs()
+            a.event(EventType.RECOVERY_START, malteish.athlete.training.RecoveryMark(t, posture, mode).encode(), utcMs = t)
+            a.state = next
+            a.event(EventType.PAUSE, utcMs = t)
+            a.track.breakSegment()
+            runCatching { dao.setState(a.id, next.name, null) }
+            _live.update { it.copy(speedMps = null, recoveryStartUtcMs = t) }
+            publishTimes(a)
+            delay(malteish.athlete.training.RecoveryParams.AFTER_MS)
+            if (active === a && _live.value.recoveryStartUtcMs == t) Haptics.once(context)
         }
     }
 

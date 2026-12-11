@@ -276,6 +276,16 @@ class PlanViewModel @Inject constructor(
         }
     }
 
+    /** Sets or removes the fallback of [key]; [onRefused] when it would close a cycle (spec 3.6). */
+    fun setFallback(key: String, fallbackKey: String?, onRefused: () -> Unit) {
+        viewModelScope.launch { if (!store.setFallback(key, fallbackKey)) onRefused() }
+    }
+
+    /** Only ever on the user's explicit action (spec 3.6). */
+    fun activateFallback(key: String, active: Boolean) {
+        viewModelScope.launch { store.activateFallback(key, active) }
+    }
+
     fun deleteGoal(key: String, onDone: () -> Unit) {
         viewModelScope.launch {
             store.deleteGoal(key)
