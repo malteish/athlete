@@ -12,7 +12,7 @@ report [02](../research/02-hrv-sleep-recovery.md), sections 1, 3.3, 4 and 5.
 |---|---|---|
 | RR correction | 4 | `RrCorrectionParams.VERSION` |
 | HRV figures | 2 | `HrvParams.VERSION` |
-| Morning measurement (window, validity, resting HR) | 2 | `MorningParams.VERSION` |
+| Morning measurement (window, validity, resting HR) | 3 | `MorningParams.VERSION` |
 | Baseline | 1 | `BaselineParams.VERSION` |
 
 Changing a default or a rule below requires bumping the version and updating this sheet. The result screen shows
@@ -22,13 +22,19 @@ all four versions.
 the RR correction is at version 2 (short stretches count as artefacts; a value below the floor can be an extra
 beat). Stored results are recomputed from the raw notifications at the next app start.
 
-**RR correction version 3** (decided 2026-12-11; this method stays at version 2): breathing, including a deep
+**RR correction version 3** (decided 2026-12-11; this method stayed at version 2): breathing, including a deep
 breath and slow breathing, is no longer treated as artefact (see the RR correction sheet, "Why version 3").
 Stored results are recomputed in the same way.
 
 **RR correction version 4 and HRV version 2.** Contact loss still breaks an uninterrupted stretch when the
 notification carries no intervals. Merges and splits stay within the permitted RR range. The rolling HRV window
 handles out-of-order beat timestamps. See the [RR correction and HRV sheet](rr-correction-and-hrv.md).
+
+**Version 3** (decided 2026-12-11): the uninterrupted stretch a window needs is the minute, but never more than
+the window minus 5 s (`MorningParams.windowEdgeMs`, see Validity). Only the 60 s window changes: it needs 55 s, so a
+clean recording no longer passes or fails depending on when the strap's notifications arrive. Windows of 120 s
+(the default) and longer still need the full minute; their results do not change. Stored results are recomputed at
+the next app start.
 
 ## Protocol
 
@@ -112,10 +118,19 @@ notifications received during settling are kept as "not analysed" (`INACTIVE`). 
 |---|---|---|---|---|
 | The measurement ran to the end of its window | – | all figures | – | "not valid: interrupted" |
 | RR intervals in the window | at least one | all figures | – | "not valid: no RR" |
-| Longest uninterrupted stretch (`MorningParams.minLongestStretchMs`) | at least 60 s | all figures | 60 s agrees well with 5 min at rest (Esco & Flatt 2014) | "not valid: too little uninterrupted data" |
+| Longest uninterrupted stretch (`MorningParams.requiredStretchMs`) | at least 60 s, but at most the window minus 5 s (60 s window: 55 s) | all figures | 60 s agrees well with 5 min at rest (Esco & Flatt 2014); the 5 s edge: see below | "not valid: too little uninterrupted data" |
 | Artefact share (`HrvParams.maxArtifactPercent`) | at most 5 % (5.0 % is still valid) | RMSSD, ln RMSSD | product convention (spec 3.11, 13), common practice (Kubios), not a study result | "HRV not valid: too many artefacts" |
 
-So the **resting heart rate** is shown whenever the window ran to its end and has at least 60 s in one piece,
+**Why the 5 s edge (version 3).** Beats are assigned to the window by the receipt time of the notification that
+carries them, so the intervals of even a perfect recording cover the window only up to about one notification:
+at 1062.5 ms per beat a 60 s window holds 56 or 57 of them, 59.5 s or 60.6 s, depending on when the first
+arrives, and at a low heart rate a notification can carry two or three beats. A rule of 60 s in a 60 s window
+therefore decided validity by chance. The edge allows for one such notification with margin; the HRV rule's
+minimum of corrected series (`HrvParams.minValidMs`) is lowered to the same value for this window only. A 60 s
+window is thus judged on at least 55 s, slightly less than the minute of Esco & Flatt; choose 120 s for the full
+minute with margin. Windows of 65 s and more are unaffected.
+
+So the **resting heart rate** is shown whenever the window ran to its end and has at least 60 s in one piece (55 s in a 60 s window),
 even if the HRV figures are not valid because of more than 5 % artefacts (decision of 2026-12-11). Reason: a few
 corrected beats barely move the mean RR interval, but RMSSD, which is built from beat-to-beat differences, reacts
 strongly. Example: 120 beats of 1000 ms with 8 extra beats merged back (16 of 128 intervals changed, 12.5 %) still

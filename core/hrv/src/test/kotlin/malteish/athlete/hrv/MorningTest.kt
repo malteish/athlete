@@ -119,6 +119,57 @@ class MorningTest {
     }
 
     @Test
+    fun aCleanSixtySecondWindowIsValidWhateverThePacketTiming() {
+        // Clean rhythm through settling, window and a little beyond; only the phase of the receipts moves. Before
+        // version 3 the stretch was 59 or 60 s depending on that phase, and the result flipped between valid and not.
+        // At 1062.5 ms per beat a 60 s window holds 56 or 57 receipts: 59.5 s or 60.6 s of intervals. With two beats
+        // per notification (a low heart rate), up to two beats fall outside.
+        var short = 0
+        for (perNotification in 1..2) {
+            for (phase in 0L until 2_125L step 53) {
+                val beats = List(130) { 1062.5 }
+                val notifications = beats.chunked(perNotification).mapIndexed { i, chunk ->
+                    RrNotification(phase + ((i + 1) * perNotification * 1062.5).toLong(), chunk.map { ms1024(it) }.toIntArray(), true)
+                }
+                val r = analyseMorning(notifications, 60_000, 120_000, completed = true)
+                if (r.correction.longestSegmentMs < 60_000) short++
+                assertEquals(MorningValidity.VALID, r.validity, "$perNotification per notification, phase $phase, stretch ${r.correction.longestSegmentMs}")
+                assertTrue(r.restingHrValid)
+            }
+        }
+        assertTrue(short > 0, "some timings give less than 60 s; they are the ones the old rule failed")
+    }
+
+    @Test
+    fun aSixtySecondWindowStillNeedsAlmostAllOfIt() {
+        // 54 s, 3 s without data (more than the 2 s gap tolerance), then beats: no stretch of 55 s.
+        val s = Stream(nowMs = 60_000).beats(List(54) { 1000.0 }).silence(3_000).beats(List(30) { 1000.0 })
+        val r = analyseMorning(s.notifications, 60_000, 120_000, completed = true)
+        assertEquals(54_000.0, r.correction.longestSegmentMs, 1e-9)
+        assertFalse(r.restingHrValid)
+        assertFalse(r.isValid)
+    }
+
+    @Test
+    fun requiredStretchKeepsTheMinuteForLongerWindows() {
+        val p = MorningParams()
+        assertEquals(55_000, p.requiredStretchMs(60_000))
+        assertEquals(60_000, p.requiredStretchMs(65_000))
+        assertEquals(60_000, p.requiredStretchMs(120_000))
+        assertEquals(60_000, p.requiredStretchMs(300_000))
+    }
+
+    @Test
+    fun theDefaultWindowStillNeedsAFullMinute() {
+        // Unchanged by version 3: 59 s in one piece is not enough in a 120 s window.
+        val s = Stream(nowMs = 60_000).beats(List(59) { 1000.0 }).silence(3_000).beats(List(55) { 1000.0 })
+        val r = analyseMorning(s.notifications, 60_000, 180_000, completed = true)
+        assertEquals(59_000.0, r.correction.longestSegmentMs, 1e-9)
+        assertEquals(MorningValidity.TOO_SHORT, r.validity)
+        assertFalse(r.restingHrValid)
+    }
+
+    @Test
     fun protocolRules() {
         assertEquals(180, MorningProtocol.DEFAULT.totalS)
         assertEquals(Posture.LYING, MorningProtocol.DEFAULT.posture)

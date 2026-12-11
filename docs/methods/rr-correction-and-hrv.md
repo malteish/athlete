@@ -257,6 +257,12 @@ and is drawn as a gap. The value is placed at the window's middle.
 - No individual error is known. Polar H10 RR intervals agree closely with ECG (Gilgen-Ammann et al. 2019), but
   agreement says nothing about how well this correction rule handles a given recording.
 - Genuine ectopic beats are treated like artefacts. The app makes no statement about heart rhythm (spec 3.11, 10).
+- A missed beat at a very low heart rate is not repaired. Below 40 bpm (intervals above 1500 ms) a single missed
+  beat already gives an interval above `maxRrMs` (3000 ms), which is removed as impossible and ends the segment
+  instead of being split in two. Example: at 38.4 bpm (1562.5 ms, raw 1600) an exact double interval of 3125 ms
+  (raw 3200) is removed; the beat counts as a correction and the stretches on either side are judged separately.
+  Such resting heart rates occur in some well-trained people lying down; the ceiling is kept because an interval
+  above 3 s is far more often a dropout than one heartbeat.
 
 ## Worked example (with an artefact and a gap)
 

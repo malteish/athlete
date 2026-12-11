@@ -69,7 +69,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
     val c = r.correction
     val hp = r.params.hrv
     val maxPct = hp.maxArtifactPercent.roundToInt()
-    val minStretchS = (r.params.minLongestStretchMs / 1000).toInt()
+    val minStretchS = (r.params.requiredStretchMs(r.windowEndMs - r.windowStartMs) / 1000).toInt()
     val invalid = stringResource(R.string.hrv_invalid)
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val navigator = LocalNavigator.current

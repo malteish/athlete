@@ -58,19 +58,32 @@ data class MorningProtocol(
 
 /**
  * Validity rules of the morning measurement. The window must be complete and its longest uninterrupted stretch
- * must reach [minLongestStretchMs]: 60 s of contiguous data is the shortest recording with good agreement to 5 min
+ * must reach [requiredStretchMs]: 60 s of contiguous data is the shortest recording with good agreement to 5 min
  * at rest (Esco & Flatt 2014). That is enough for the resting heart rate. The HRV figures need, on top, the HRV
  * rule (artefact share at most 5 %, a product convention): RMSSD reacts strongly to a few corrected beats, the
  * mean RR interval hardly (version 2).
  */
 data class MorningParams(
     val minLongestStretchMs: Long = 60_000,
+    /**
+     * Time a window can lose at its edges although nothing is missing (version 3). Beats are assigned to the window
+     * by their notification's receipt time, so the beats of a clean window cover its length only up to about one
+     * notification, which can carry two or three beats at a low heart rate.
+     */
+    val windowEdgeMs: Long = 5_000,
     val correction: RrCorrectionParams = RrCorrectionParams(),
     val hrv: HrvParams = HrvParams(),
 ) {
+    /**
+     * The uninterrupted stretch a window of [windowMs] must hold: [minLongestStretchMs], but never more than the
+     * window minus [windowEdgeMs]. Windows of 65 s and more need the full minute; a 60 s window needs 55 s, so a clean
+     * recording passes whatever the packet timing (version 3).
+     */
+    fun requiredStretchMs(windowMs: Long): Long = minOf(minLongestStretchMs, maxOf(0L, windowMs - windowEdgeMs))
+
     companion object {
         /** Bump whenever a default above, the window rule or the resting-HR definition changes. */
-        const val VERSION = 2
+        const val VERSION = 3
     }
 }
 
@@ -86,7 +99,7 @@ enum class MorningValidity {
     /** More than [HrvParams.maxArtifactPercent] of the analysed intervals were corrected. */
     TOO_MANY_ARTIFACTS,
 
-    /** The longest uninterrupted stretch is shorter than [MorningParams.minLongestStretchMs]. */
+    /** The longest uninterrupted stretch is shorter than [MorningParams.requiredStretchMs]. */
     TOO_SHORT,
 }
 
@@ -100,7 +113,7 @@ class MorningResult(
     val windowEndMs: Long,
     /**
      * Whether the resting heart rate is shown: the window ran to its end and has an uninterrupted stretch of at
-     * least [MorningParams.minLongestStretchMs], even if the HRV figures are not valid because of too many
+     * least [MorningParams.requiredStretchMs], even if the HRV figures are not valid because of too many
      * corrections.
      */
     val restingHrValid: Boolean,
@@ -131,7 +144,10 @@ fun analyseMorning(
     params: MorningParams = MorningParams(),
 ): MorningResult {
     val input = RrInput(notifications, active = listOf(Span(windowStartMs, windowEndMs)))
-    val hrv = analyseHrv(correctRr(input, params.correction), params.hrv)
+    val required = params.requiredStretchMs(windowEndMs - windowStartMs)
+    // The HRV rule's own minimum of corrected series follows the same window edge, so a short window is judged alike.
+    val hrvParams = params.hrv.copy(minValidMs = minOf(params.hrv.minValidMs, required))
+    val hrv = analyseHrv(correctRr(input, params.correction), hrvParams)
     val validity = when {
         !completed -> MorningValidity.INTERRUPTED
         hrv.correction.raw.none { it.status != RawStatus.INACTIVE } -> MorningValidity.NO_RR
@@ -139,10 +155,10 @@ fun analyseMorning(
         hrv.validity == HrvValidity.NO_RR -> MorningValidity.TOO_SHORT
         hrv.validity == HrvValidity.TOO_MANY_ARTIFACTS -> MorningValidity.TOO_MANY_ARTIFACTS
         hrv.validity == HrvValidity.TOO_SHORT -> MorningValidity.TOO_SHORT
-        hrv.correction.longestSegmentMs < params.minLongestStretchMs -> MorningValidity.TOO_SHORT
+        hrv.correction.longestSegmentMs < required -> MorningValidity.TOO_SHORT
         else -> MorningValidity.VALID
     }
-    val restingHrValid = completed && hrv.meanNnMs != null && hrv.correction.longestSegmentMs >= params.minLongestStretchMs
+    val restingHrValid = completed && hrv.meanNnMs != null && hrv.correction.longestSegmentMs >= required
     return MorningResult(params, hrv, validity, windowStartMs, windowEndMs, restingHrValid)
 }
 
