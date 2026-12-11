@@ -1,0 +1,124 @@
+package malteish.athlete.hrv
+
+import kotlin.math.ln
+import kotlin.math.sqrt
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.Test
+
+class MorningTest {
+    /** 1000 ms and 1125 ms alternating (raw 1024 and 1152): every receipt time is a whole millisecond. */
+    private fun alt(n: Int) = (0 until n).map { if (it % 2 == 0) 1000.0 else 1125.0 }
+
+    /**
+     * The worked example of docs/methods/morning-measurement.md. Start at 0, 60 s settling, window [60 s, 180 s).
+     * Settling: 59 beats of 1000 ms and an impossible 250 ms value and 750 ms. Window: 112 beats alternating 1000 / 1125 ms,
+     * of which beats 50 and 51 arrive as one interval of 2125 ms (missed beat).
+     */
+    private fun workedExample(): Stream {
+        val s = Stream(nowMs = 0)
+        s.beats(List(58) { 1000.0 }).beats(250.0).beats(750.0)
+        check(s.nowMs == 59_000L)
+        val w = alt(112)
+        s.beats(w.subList(0, 50)).beats(w[50] + w[51]).beats(w.subList(52, 112))
+        check(s.nowMs == 178_000L)
+        return s
+    }
+
+    @Test
+    fun workedExample_byHand() {
+        val r = analyseMorning(workedExample().notifications, 60_000, 180_000, completed = true)
+        val c = r.correction
+
+        assertEquals(MorningValidity.VALID, r.validity)
+        assertEquals(60, c.count(RawStatus.INACTIVE), "settling is recorded but not analysed, the impossible value too")
+        assertEquals(0, c.count(RawStatus.REMOVED_IMPOSSIBLE))
+        assertEquals(111, c.analysedRawCount)
+        assertEquals(1, c.count(RawStatus.MISSED_SPLIT))
+        assertEquals(100.0 / 111, c.artifactPercent!!, 1e-9)
+        assertEquals(1, c.segments.size)
+        assertEquals(112, c.segments[0].beats.size)
+        assertEquals(119_000.0, c.validMs, 1e-9)
+        assertEquals(119_000.0, c.longestSegmentMs, 1e-9)
+
+        // 108 differences of 125 ms, then 1125 → 1062.5 → 1062.5 → 1000 around the split: 62.5, 0, 62.5.
+        val sumSq = 108 * 125.0 * 125.0 + 2 * 62.5 * 62.5
+        val rmssd = sqrt(sumSq / 111)
+        assertEquals(rmssd, r.rmssdMs!!, 1e-9)
+        assertEquals(123.584, r.rmssdMs!!, 1e-3)
+        assertEquals(ln(rmssd), r.lnRmssd!!, 1e-9)
+        assertEquals(4.8170, r.lnRmssd!!, 1e-4)
+        // 112 beats in 119 s: mean NN 1062.5 ms.
+        assertEquals(1062.5, r.hrv.meanNnMs!!, 1e-9)
+        assertEquals(60_000.0 / 1062.5, r.restingHrBpm!!, 1e-9)
+        assertEquals(56.47, r.restingHrBpm!!, 1e-2)
+    }
+
+    @Test
+    fun interruptedIsNeverValid() {
+        val r = analyseMorning(workedExample().notifications, 60_000, 180_000, completed = false)
+        assertEquals(MorningValidity.INTERRUPTED, r.validity)
+    }
+
+    @Test
+    fun nothingInTheWindow() {
+        val s = Stream(nowMs = 0).beats(List(50) { 1000.0 })
+        val r = analyseMorning(s.notifications, 60_000, 180_000, completed = true)
+        assertEquals(MorningValidity.NO_RR, r.validity)
+        assertNull(r.restingHrBpm)
+    }
+
+    @Test
+    fun moreThanFivePercentCorrectedIsNotValid() {
+        // 120 beats of 1000 ms, every 15th sent as an extra-short 375 + 625 pair: 8 merged pairs = 16 of 128.
+        val s = Stream(nowMs = 60_000)
+        repeat(120) { i -> if (i % 15 == 7) s.beats(375.0, 625.0) else s.beats(1000.0) }
+        val r = analyseMorning(s.notifications, 60_000, 190_000, completed = true)
+        assertTrue(r.correction.artifactPercent!! > 5.0)
+        assertEquals(MorningValidity.TOO_MANY_ARTIFACTS, r.validity)
+    }
+
+    @Test
+    fun aDropoutLeavingNoMinuteInOnePieceIsTooShort() {
+        // 55 s, 10 s without data, 55 s: 110 s usable in total, but no uninterrupted minute.
+        val s = Stream(nowMs = 60_000).beats(List(55) { 1000.0 }).silence(10_000).beats(List(55) { 1000.0 })
+        val r = analyseMorning(s.notifications, 60_000, 180_000, completed = true)
+        assertEquals(2, r.correction.segments.size)
+        assertTrue(r.correction.validMs >= 60_000)
+        assertEquals(MorningValidity.TOO_SHORT, r.validity)
+    }
+
+    @Test
+    fun exactlyOneMinuteInOnePieceIsEnough() {
+        val s = Stream(nowMs = 60_000).beats(List(60) { 1000.0 })
+        val r = analyseMorning(s.notifications, 60_000, 180_000, completed = true)
+        assertEquals(60_000.0, r.correction.longestSegmentMs, 1e-9)
+        assertEquals(MorningValidity.VALID, r.validity)
+    }
+
+    @Test
+    fun protocolRules() {
+        assertEquals(180, MorningProtocol.DEFAULT.totalS)
+        assertEquals(Posture.LYING, MorningProtocol.DEFAULT.posture)
+        assertFailsWith<IllegalArgumentException> { MorningProtocol(breathing = Breathing.PACED) }
+        assertFailsWith<IllegalArgumentException> { MorningProtocol(pacedBreathsPerMin = 6.0) }
+        assertFailsWith<IllegalArgumentException> { MorningProtocol(breathing = Breathing.PACED, pacedBreathsPerMin = 1.0) }
+        assertFailsWith<IllegalArgumentException> { MorningProtocol(measurementS = 30) }
+        MorningProtocol(breathing = Breathing.PACED, pacedBreathsPerMin = 6.0)
+    }
+
+    @Test
+    fun liveQualityCountsSinceTheGivenTime() {
+        val s = workedExample()
+        val q = liveQuality(s.notifications, 60_000)
+        assertEquals(111, q.received)
+        assertEquals(111, q.analysed)
+        assertEquals(1, q.corrected)
+        assertEquals(100.0 / 111, q.artifactPercent!!, 1e-9)
+        val early = liveQuality(Stream(nowMs = 0).beats(List(10) { 1000.0 }).notifications, 0)
+        assertEquals(10, early.received)
+        assertNull(early.artifactPercent, "fewer than 20 beats cannot be judged yet")
+    }
+}
