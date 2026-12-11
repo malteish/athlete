@@ -218,6 +218,11 @@ class RecordingEngine @Inject constructor(
             reportStartError(context.getString(R.string.morning_busy_training))
             return@withContext false
         }
+        // Continuing writes into the database the staged restore will replace, just like a new session.
+        if (RestoreSwitch.pending(context.filesDir)) {
+            reportStartError(context.getString(R.string.restore_pending_blocks_recording))
+            return@withContext false
+        }
         val s = dao.session(id) ?: return@withContext false
         val state = SessionState.valueOf(s.state)
         val next = SessionStateMachine.next(state, SessionCommand.CONTINUE) ?: return@withContext false
