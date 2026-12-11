@@ -60,6 +60,10 @@ data class Goal(
     val notes: String? = null,
     val closed: Boolean = false,
     val milestones: List<Milestone> = emptyList(),
+    /** Key of the fallback goal (spec 3.6, "Ausweichziel"); see [GoalFallbacks]. */
+    val fallbackKey: String? = null,
+    /** When the user activated the fallback; null while it is not active. Never set by the app on its own. */
+    val fallbackActivatedUtcMs: Long? = null,
 ) {
     val ref: String get() = "local:$key"
 }
@@ -138,5 +142,39 @@ object GoalProgress {
             Direction.AT_LEAST -> inWindow.maxByOrNull { it.value }
             Direction.AT_MOST -> inWindow.minByOrNull { it.value }
         }
+    }
+}
+
+/**
+ * Fallback goals (spec 3.6, "Ausweichziele"): a goal may name one other goal as its fallback. References never form a
+ * cycle, and a fallback becomes active only when the user activates it.
+ */
+object GoalFallbacks {
+    /**
+     * Whether letting [key] fall back to [fallbackKey] would close a cycle, following the existing references in
+     * [goals] (key → fallback key). A goal cannot be its own fallback.
+     */
+    fun wouldCycle(goals: Map<String, String?>, key: String, fallbackKey: String?): Boolean {
+        var next = fallbackKey
+        val seen = mutableSetOf(key)
+        while (next != null) {
+            if (!seen.add(next)) return true
+            next = goals[next]
+        }
+        return false
+    }
+
+    /** The goals that name [key] as their fallback. */
+    fun fallbackFor(goals: List<Goal>, key: String): List<Goal> = goals.filter { it.fallbackKey == key }
+
+    /** The chain of fallbacks below [key], in order, without [key] itself. */
+    fun chain(goals: Map<String, String?>, key: String): List<String> {
+        val out = mutableListOf<String>()
+        var next = goals[key]
+        while (next != null && next != key && next !in out) {
+            out += next
+            next = goals[next]
+        }
+        return out
     }
 }

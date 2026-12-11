@@ -276,6 +276,7 @@ fun GoalEditScreen(key: String, vm: PlanViewModel, navigator: Navigator) {
                 targetValue = decimal(target), windowStart = date(start), windowEnd = date(end),
                 requiredWeeks = weeks.trim().toIntOrNull(), minCoverage = decimal(coverage)?.let { (it / 100).coerceIn(0.0, 1.0) },
                 eventDate = date(eventDate), eventDetails = details.trim().ifEmpty { null }, notes = notes.trim().ifEmpty { null }, closed = closed,
+                fallbackKey = existing?.fallbackKey, fallbackActivatedUtcMs = existing?.fallbackActivatedUtcMs,
             )
             vm.saveGoal(goal, existing == null) { k -> if (existing == null) navigator.replaceTop(Route.GoalDetail(k)) else navigator.back() }
         }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_save)) }

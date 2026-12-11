@@ -176,6 +176,10 @@ interface PlanDao {
     @Upsert
     suspend fun upsertGoal(row: GoalEntity)
 
+    /** A deleted goal is no longer anyone's fallback. */
+    @Query("UPDATE goal SET fallback_key = NULL, fallback_activated_utc_ms = NULL WHERE fallback_key = :key")
+    suspend fun clearFallbackTo(key: String)
+
     @Query("DELETE FROM goal WHERE `key` = :key")
     suspend fun deleteGoalRow(key: String)
 
@@ -187,6 +191,7 @@ interface PlanDao {
 
     @Transaction
     suspend fun deleteGoal(key: String) {
+        clearFallbackTo(key)
         deleteMilestonesOf(key)
         deleteEntriesOf(key)
         deleteGoalRow(key)

@@ -94,6 +94,10 @@ data class GoalEntity(
     val notes: String?,
     @ColumnInfo(defaultValue = "0") val closed: Boolean = false,
     @ColumnInfo(name = "created_utc_ms") val createdUtcMs: Long,
+    /** Key of the fallback goal (spec 3.6, "Ausweichziel"); references never form a cycle. */
+    @ColumnInfo(name = "fallback_key") val fallbackKey: String? = null,
+    /** When the user activated the fallback; only ever set by an explicit action. */
+    @ColumnInfo(name = "fallback_activated_utc_ms") val fallbackActivatedUtcMs: Long? = null,
 )
 
 @Entity(tableName = "goal_milestone", indices = [Index("goal_key")])

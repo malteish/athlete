@@ -97,6 +97,7 @@ private fun GoalEntity.toGoal(milestones: List<GoalMilestoneEntity>) = Goal(
     windowStart = windowStart?.let(LocalDate::parse), windowEnd = windowEnd?.let(LocalDate::parse),
     requiredWeeks = requiredWeeks, minCoverage = minCoverage, eventDate = eventDate?.let(LocalDate::parse),
     eventDetails = eventDetails, notes = notes, closed = closed,
+    fallbackKey = fallbackKey, fallbackActivatedUtcMs = fallbackActivatedUtcMs,
     milestones = milestones.map { Milestone(it.id, it.title, LocalDate.parse(it.date), it.targetValue, it.doneUtcMs != null) },
 )
 
@@ -206,8 +207,30 @@ class PlanStore @Inject constructor(
                 goal.key, goal.title, goal.type.id, goal.metric, goal.unit, goal.direction.id, goal.targetValue,
                 goal.windowStart?.toString(), goal.windowEnd?.toString(), goal.requiredWeeks, goal.minCoverage,
                 goal.eventDate?.toString(), goal.eventDetails, goal.notes, goal.closed, createdUtcMs ?: now(),
+                goal.fallbackKey, goal.fallbackActivatedUtcMs,
             ),
         )
+    }
+
+    /**
+     * Sets the fallback of [key] to [fallbackKey] (null removes it), refusing a cycle; returns false when refused. A
+     * changed fallback starts inactive.
+     */
+    suspend fun setFallback(key: String, fallbackKey: String?): Boolean {
+        val rows = dao.goals()
+        val row = rows.firstOrNull { it.key == key } ?: return false
+        if (fallbackKey != null && rows.none { it.key == fallbackKey }) return false
+        if (GoalFallbacks.wouldCycle(rows.associate { it.key to it.fallbackKey }, key, fallbackKey)) return false
+        if (row.fallbackKey == fallbackKey) return true
+        dao.upsertGoal(row.copy(fallbackKey = fallbackKey, fallbackActivatedUtcMs = null))
+        return true
+    }
+
+    /** Activates or deactivates the fallback of [key]; only ever on the user's explicit action. */
+    suspend fun activateFallback(key: String, active: Boolean) {
+        val row = dao.goals().firstOrNull { it.key == key } ?: return
+        if (row.fallbackKey == null) return
+        dao.upsertGoal(row.copy(fallbackActivatedUtcMs = if (active) row.fallbackActivatedUtcMs ?: now() else null))
     }
 
     suspend fun newGoalKey(title: String): String = PlanEdits.uniqueKey(title, dao.goals().map { it.key }.toSet())
