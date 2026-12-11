@@ -46,7 +46,8 @@ class RawSnapshot private constructor(private val lengths: Map<String, Long>) {
         /**
          * Call while recording starts are blocked and no recording is active. The journal appends complete frames
          * before committing byte counts. Scan files that differ from that count to retain any complete recovery
-         * frames and to exclude a torn tail or header.
+         * frames and to exclude a torn tail or header. Only a committed file without a valid header fails, because
+         * a restore refuses a database that names a raw file the archive lacks.
          */
         fun capture(filesDir: File, sessionIds: Set<String>, committedLengths: Map<String, Long>): RawSnapshot {
             val lengths = HashMap<String, Long>()
@@ -57,14 +58,11 @@ class RawSnapshot private constructor(private val lengths: Map<String, Long>) {
                     val path = "raw/${dir.name}/${file.name}"
                     val size = file.length()
                     val committed = committedLengths[path]
-                    val valid = when {
-                        size == committed -> size
-                        committed != null && size < committed -> size
-                        else -> openRawFile(file, path).buffered().use { RawStreamCodec.validPrefixLength(it, size) }
-                    }
-                    if (committed != null && valid < committed) {
-                        throw BackupException(BackupException.Kind.CORRUPT, "raw file shorter than database snapshot: $path")
-                    }
+                    // A file shorter than its committed count, or with damage inside it (power loss before the
+                    // bytes reached storage, a write that failed half-way), is copied up to its last valid frame:
+                    // that is all any reader sees on the device too, and failing would block every later backup.
+                    val valid = if (size == committed) size
+                        else openRawFile(file, path).buffered().use { RawStreamCodec.validPrefixLength(it, size) }
                     if (valid > 0) lengths[path] = valid
                 }
             }

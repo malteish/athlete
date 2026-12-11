@@ -175,8 +175,10 @@ with source_path.open("rb") as source:
    The recording check, database snapshot and raw file limits are taken under the same lock as recording starts
    and continuations. Raw frames are flushed before their byte counts are committed. If a file differs from its
    committed size or has no database row, check its frames and capture only the valid prefix. This keeps complete
-   frames left by an interrupted write and excludes any incomplete tail. A missing file or a valid prefix shorter
-   than the committed byte count fails the backup.
+   frames left by an interrupted write and excludes any incomplete tail. A file damaged before the backup (shorter than
+   its committed byte count after a power loss, or with a half-written frame inside) is copied up to its last valid
+   frame, the part every reader sees; failing would block all later backups. A committed file that is missing or has
+   no valid header fails the backup, because a restore would refuse it.
 3. Write `db/*.jsonl` from the snapshot, then the raw files of the sessions in the snapshot, each only up to the
    limit from step 2, then the manifest, as `….partial` into the chosen folder (storage access framework).
    Starts and continuations can proceed during this step. A continuation can cut a torn tail and append new frames

@@ -84,12 +84,25 @@ class RawSnapshotTest {
     }
 
     @Test
-    fun rejectsAFailedWriteThatLeavesTheDatabasePointingPastTheValidFrames() {
+    fun damageAlreadyOnTheDeviceKeepsTheValidFramesInsteadOfFailingEveryBackup() {
+        // A write that failed half-way, followed by a later batch, leaves the committed count past the valid frames.
         val committed = header + frame(1)
         val second = frame(2)
         write(ecg, committed + second.dropLast(2).toByteArray() + frame(3))
+        // Power loss before the last bytes reached storage leaves the file shorter than its committed count.
+        val accBytes = header + frame(4)
+        write(acc, accBytes + frame(5).dropLast(3).toByteArray())
 
-        val error = assertFailsWith<BackupException> { capture(ecg to (committed.size + second.size).toLong()) }
+        val snapshot = capture(ecg to (committed.size + second.size).toLong(), acc to (accBytes.size + frame(5).size).toLong())
+
+        assertContentEquals(committed, snapshot.copy(ecg))
+        assertContentEquals(accBytes, snapshot.copy(acc))
+    }
+
+    @Test
+    fun aCommittedFileWithoutAValidHeaderFails() {
+        write(ecg, header.dropLast(1).toByteArray())
+        val error = assertFailsWith<BackupException> { capture(ecg to header.size.toLong()) }
         assertEquals(BackupException.Kind.CORRUPT, error.kind)
     }
 
