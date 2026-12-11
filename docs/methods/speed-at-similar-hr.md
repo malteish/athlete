@@ -27,7 +27,8 @@ per session, over time. No VO2max, no trend line, no judgement.
 1. The first **10 min of active time** are warm-up and left out. A pause does not restart the warm-up: 8 min, a
    pause and then 8 min more leave 6 min after the warm-up.
 2. The rest of each active interval is cut into **1-min blocks** from its start; a partial block at the end of an
-   interval is dropped. Paused time is never in a block.
+   interval is dropped. Paused time is never in a block. The track starts anew after a pause, so when the blocks
+   would begin at a resume they begin at the first fix after it instead, if that comes within **15 s**.
 3. A block counts when, checked in this order:
    - valid heart rate covers at least **90 %** of it (otherwise "too little heart rate");
    - one accepted GPS segment covers the whole minute, with a fix at or before its start and at or after its end,

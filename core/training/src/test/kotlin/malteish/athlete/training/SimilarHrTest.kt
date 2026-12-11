@@ -53,6 +53,20 @@ class SimilarHrTest {
     }
 
     @Test
+    fun blocksAfterAResumeStartAtTheFirstFix() {
+        // 12 min active, 2 min pause, 6 min active. The track filter starts a new segment 2 s after the resume.
+        val resume = 14 * min
+        val first = track(12 * min)
+        val second = track(6 * min).filter { it.utcMs >= 5_000 }.map { it.copy(utcMs = it.utcMs - 3_000 + resume) }
+        val r = assertIs<SimilarHrResult.Ok>(
+            SimilarHr.session(hr(20 * min), listOf(Interval(0, 12 * min), Interval(resume, 20 * min)), listOf(first, second), HrBand.around(145)),
+        )
+        // 2 blocks before the pause; after it 5 whole blocks from 14:02, the one at 16:02 (160 bpm) outside the band.
+        assertEquals(mapOf(BlockOutcome.IN_BAND to 6, BlockOutcome.OUT_OF_BAND to 1), r.blocks.toMap())
+        assertEquals(6 * min, r.timeMs)
+    }
+
+    @Test
     fun outsideTheBandOrWithoutTrackGivesNoValue() {
         val off = assertIs<SimilarHrResult.NotAvailable>(SimilarHr.session(hr(20 * min), listOf(Interval(0, 20 * min)), listOf(track(20 * min)), HrBand.around(170)))
         assertEquals(SimilarHrProblem.TOO_LITTLE_TIME, off.problem)

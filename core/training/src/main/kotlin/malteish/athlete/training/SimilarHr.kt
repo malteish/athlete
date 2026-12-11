@@ -74,7 +74,7 @@ sealed interface SimilarHrResult {
 object SimilarHr {
     /**
      * One session: active time after the first [SimilarHrParams.WARM_UP_MS] of active time is cut into one-minute
-     * blocks from the start of each active interval (a partial block at the end of an interval is dropped). A block
+     * blocks from the start of each active interval, or from its first fix when that comes up to 15 s later (a partial block at the end of an interval is dropped). A block
      * counts when valid heart rate covers ≥ 90 % of it, its time-weighted mean heart rate lies in [band], the track
      * covers it without a break over 15 s and the speed is steady and at least 0.5 m/s. The session's value is the
      * distance of the counted blocks over their time; it needs at least [SimilarHrParams.MIN_TIME_MS].
@@ -92,7 +92,10 @@ object SimilarHr {
             val warmLeft = (SimilarHrParams.WARM_UP_MS - activeBefore).coerceAtLeast(0)
             activeBefore += iv.lengthMs
             val inside = points.filter { it.utcMs in iv.startMs..iv.endMs && it.valid }
-            var t = iv.startMs + warmLeft
+            // The track filter starts a new segment after a pause, so no fix lies at or before a resume: blocks then
+            // start at the first fix, if it comes within the gap limit.
+            val trackStart = segments.asSequence().flatten().map { it.utcMs }.filter { it in iv.startMs..iv.startMs + gap }.minOrNull()
+            var t = maxOf(iv.startMs + warmLeft, trackStart ?: iv.startMs)
             while (t + SimilarHrParams.BLOCK_MS <= iv.endMs) {
                 val end = t + SimilarHrParams.BLOCK_MS
                 val hr = HrMeans.timeWeighted(inside.filter { it.utcMs in (t - ZoneParams.MAX_SPACING_MS)..(end + ZoneParams.MAX_SPACING_MS) }, t, end)
