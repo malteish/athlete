@@ -43,7 +43,6 @@ import malteish.athlete.plan.Session
 import malteish.athlete.plan.SessionComparison
 import malteish.athlete.plan.SessionKind
 import malteish.athlete.plan.toSession
-import malteish.athlete.plan.toJson
 import malteish.athlete.plan.toProgram
 import malteish.athlete.plan.recordingSport
 import malteish.athlete.recording.StartRequest
@@ -124,11 +123,9 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
     val context = LocalContext.current
     fun startEndurance(withGps: Boolean) {
         val s = current ?: return
-        vm.pin(planId, key) { target ->
-            if (target != null) {
-                app.start(StartRequest(s.recordingSport(), withGps, s.toProgram(), target.toJson()))
-                navigator.push(Route.Live)
-            }
+        vm.pinForEnduranceStart(planId, key) { target ->
+            app.start(StartRequest(s.recordingSport(), withGps, s.toProgram(), target))
+            navigator.push(Route.Live)
         }
     }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {

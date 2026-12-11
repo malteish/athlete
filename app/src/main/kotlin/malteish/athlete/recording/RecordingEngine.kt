@@ -10,6 +10,7 @@ import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -25,11 +26,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.HrSampleEntity
-import malteish.athlete.data.PlanDao
 import malteish.athlete.data.PlanLinkEntity
 import malteish.athlete.plan.targetVersionFromJson
 import malteish.athlete.data.LocationFixEntity
@@ -90,7 +92,6 @@ class RecordingEngine @Inject constructor(
     private val summaries: SessionSummaries,
     private val announcer: Announcer,
     private val morning: MorningGate,
-    private val planDao: PlanDao,
 ) {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> Log.e(TAG, "recorder", e) })
@@ -103,6 +104,7 @@ class RecordingEngine @Inject constructor(
 
     private var active: Active? = null
     private var recovery: Deferred<Unit>? = null
+    private val sessionStart = Mutex()
 
     private sealed interface Item {
         val seq: Long
@@ -175,45 +177,65 @@ class RecordingEngine @Inject constructor(
         }
     }
 
+    // Both entry points suspend while persisting. Serialize them until the session is active in memory.
+    private suspend fun <T> withSessionStart(block: suspend () -> T): T = withContext(dispatcher) {
+        sessionStart.withLock { block() }
+    }
+
     /** Starts a new session. Called by [RecordingService] after it is in the foreground. */
-    suspend fun start(request: StartRequest): String? = withContext(dispatcher) {
+    suspend fun start(request: StartRequest): String? = withSessionStart {
         awaitRecovery()
-        if (active != null) return@withContext active?.id
+        active?.let { return@withSessionStart it.id }
         if (morning.running) {
             reportStartError(context.getString(R.string.morning_busy_training))
-            return@withContext null
+            return@withSessionStart null
         }
         if (RestoreSwitch.pending(context.filesDir)) {
             reportStartError(context.getString(R.string.restore_pending_blocks_recording))
-            return@withContext null
+            return@withSessionStart null
         }
         val now = clock.nowUtcMs()
         val zone = ZoneId.systemDefault()
         val id = Uuid7.generate(now)
         val device = sensor.status.value.device
-        dao.insertSession(
-            SessionEntity(
-                id = id,
-                sport = request.sport.name,
-                outdoor = request.outdoor,
-                state = SessionState.RECORDING.name,
-                startUtcMs = now,
-                endUtcMs = null,
-                timeZone = zone.id,
-                localDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString(),
-                lastSeq = 0,
-                lastPersistedUtcMs = null,
-                sensorId = device?.id,
-                sensorName = device?.name,
-                program = request.program?.encode(),
-            ),
-        )
-        // Started from the plan: the pinned target is attached right away (spec 3.4). A broken target never stops a recording.
-        request.planTarget?.let { json ->
-            runCatching {
+        // Started from the plan: the pinned target is attached right away (spec 3.4), in the same transaction as the
+        // session. A target that cannot be read never stops a recording; the session then starts without a link.
+        val link = request.planTarget?.let { json ->
+            try {
                 val t = targetVersionFromJson(json)
-                planDao.insertLink(PlanLinkEntity(Uuid7.generate(now), id, "endurance", t.planId, t.sessionKey, t.sessionInternalId, json, now, null))
-            }.onFailure { Log.e(TAG, "plan link", it) }
+                PlanLinkEntity(Uuid7.generate(now), id, "endurance", t.planId, t.sessionKey, t.sessionInternalId, json, now, null)
+            } catch (e: Exception) {
+                Log.e(TAG, "plan link", e)
+                null
+            }
+        }
+        val session = SessionEntity(
+            id = id,
+            sport = request.sport.name,
+            outdoor = request.outdoor,
+            state = SessionState.RECORDING.name,
+            startUtcMs = now,
+            endUtcMs = null,
+            timeZone = zone.id,
+            localDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString(),
+            lastSeq = 0,
+            lastPersistedUtcMs = null,
+            sensorId = device?.id,
+            sensorName = device?.name,
+            program = request.program?.encode(),
+        )
+        // The transaction writes both rows or neither; should the link row fail, the recording still starts unlinked.
+        if (link == null) {
+            dao.insertSession(session)
+        } else {
+            try {
+                dao.insertSessionWithLink(session, link)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "plan link", e)
+                dao.insertSession(session)
+            }
         }
         val a = Active(id, request.sport, request.outdoor, SessionState.RECORDING, mutableListOf(), 0, TrackBuilder(request.sport), request.program)
         a.event(EventType.START, utcMs = now)
@@ -223,21 +245,21 @@ class RecordingEngine @Inject constructor(
     }
 
     /** Continues an interrupted session; the time in between stays a gap (spec 5.2). */
-    suspend fun continueSession(id: String): Boolean = withContext(dispatcher) {
+    suspend fun continueSession(id: String): Boolean = withSessionStart {
         awaitRecovery()
-        if (active != null) return@withContext false
+        if (active != null) return@withSessionStart false
         if (morning.running) {
             reportStartError(context.getString(R.string.morning_busy_training))
-            return@withContext false
+            return@withSessionStart false
         }
         // Continuing writes into the database the staged restore will replace, just like a new session.
         if (RestoreSwitch.pending(context.filesDir)) {
             reportStartError(context.getString(R.string.restore_pending_blocks_recording))
-            return@withContext false
+            return@withSessionStart false
         }
-        val s = dao.session(id) ?: return@withContext false
+        val s = dao.session(id) ?: return@withSessionStart false
         val state = SessionState.valueOf(s.state)
-        val next = SessionStateMachine.next(state, SessionCommand.CONTINUE) ?: return@withContext false
+        val next = SessionStateMachine.next(state, SessionCommand.CONTINUE) ?: return@withSessionStart false
         val events = dao.events(id).mapNotNull { e -> runCatching { TimedEvent(EventType.valueOf(e.type), e.utcMs) }.getOrNull() }
         val sport = Sport.valueOf(s.sport)
         val track = TrackBuilder.fromStored(sport, dao.locationFixes(id).map { it.toFix() }, activeIntervals(events))

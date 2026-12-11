@@ -183,6 +183,10 @@ class PlanStore @Inject constructor(
         dao.relink(PlanLinkEntity(newId(), activityId, kind, target.planId, target.sessionKey, target.sessionInternalId, target.toJson(), t, null))
     }
 
+    /** A new link row for an activity being created now, written together with the activity. */
+    fun linkRow(activityId: String, kind: String, target: TargetVersion): PlanLinkEntity =
+        PlanLinkEntity(newId(), activityId, kind, target.planId, target.sessionKey, target.sessionInternalId, target.toJson(), now(), null)
+
     suspend fun unlink(activityId: String) = lock.withLock { dao.revokeLinks(activityId, now()) }
 
     // ------------------------------------------------------------ abilities and goals
@@ -210,8 +214,10 @@ class PlanStore @Inject constructor(
 
     suspend fun deleteGoal(key: String) = dao.deleteGoal(key)
 
-    suspend fun saveMilestone(goalKey: String, milestone: Milestone) = dao.upsertMilestone(
-        GoalMilestoneEntity(milestone.id, goalKey, milestone.title, milestone.date.toString(), milestone.targetValue, if (milestone.done) now() else null),
+    suspend fun saveMilestone(goalKey: String, milestone: Milestone) = dao.saveMilestone(
+        GoalMilestoneEntity(milestone.id, goalKey, milestone.title, milestone.date.toString(), milestone.targetValue, null),
+        done = milestone.done,
+        nowUtcMs = now(),
     )
 
     suspend fun deleteMilestone(id: String) = dao.deleteMilestone(id)

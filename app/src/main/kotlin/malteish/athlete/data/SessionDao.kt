@@ -36,6 +36,16 @@ interface SessionDao {
     @Insert
     suspend fun insertSession(session: SessionEntity)
 
+    @Insert
+    suspend fun insertPlanLink(link: PlanLinkEntity)
+
+    /** A new session from the plan and its link, written together. */
+    @Transaction
+    suspend fun insertSessionWithLink(session: SessionEntity, link: PlanLinkEntity) {
+        insertSession(session)
+        insertPlanLink(link)
+    }
+
     @Query("SELECT * FROM session WHERE id = :id")
     suspend fun session(id: String): SessionEntity?
 

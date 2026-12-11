@@ -640,9 +640,11 @@
     <string name="strength_change_exercise">Change exercise</string>
     <string name="strength_chart_description">Chart of %1$s with %2$d workouts. The table below lists every set.</string>
     <string name="strength_confirm_set">Confirm set</string>
+    <string name="strength_confirm_failed">The set could not be saved. Try confirming it again.</string>
     <string name="strength_continue">Continue workout</string>
     <string name="strength_convention_per_side">Load per side (e.g. one dumbbell)</string>
     <string name="strength_convention_total">Total load</string>
+    <string name="strength_convention_fixed">Sets of this exercise are already stored, and their loads were entered this way, so total or per-side load can no longer be changed. For the other way of counting, create a new exercise.</string>
     <string name="strength_corrected">corrected</string>
     <string name="strength_corrections">Corrections</string>
     <string name="strength_corrections_hint">Sets are never overwritten. Every change is listed here and can be taken back.</string>

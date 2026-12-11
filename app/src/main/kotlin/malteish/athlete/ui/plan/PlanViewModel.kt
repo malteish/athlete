@@ -2,6 +2,7 @@ package malteish.athlete.ui.plan
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,10 +55,9 @@ import malteish.athlete.plan.PlanEdits
 import malteish.athlete.plan.PlanError
 import malteish.athlete.plan.PlanStore
 import malteish.athlete.plan.PreviewResult
-import malteish.athlete.plan.TargetVersion
+import malteish.athlete.plan.toJson
 import malteish.athlete.plan.toTemplate
 import malteish.athlete.strength.StrengthRepository
-import malteish.athlete.strength.WorkoutState
 
 /** State of a plan import as the import screen shows it. */
 sealed interface PlanImportUi {
@@ -214,25 +215,35 @@ class PlanViewModel @Inject constructor(
 
     // ------------------------------------------------------------ start from the plan and links
 
-    /** Pins the target of a planned session for starting it now (spec 3.4). */
-    fun pin(planId: String, sessionKey: String, onPinned: (TargetVersion?) -> Unit) {
-        viewModelScope.launch { onPinned(store.pin(planId, sessionKey)) }
+    /** Prepares the optional plan target for a new endurance recording. */
+    fun pinForEnduranceStart(planId: String, sessionKey: String, onPinned: (String?) -> Unit) {
+        viewModelScope.launch {
+            val target = try {
+                store.pin(planId, sessionKey)?.toJson()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("PlanViewModel", "Could not pin endurance plan target", e)
+                null
+            }
+            onPinned(target)
+        }
     }
 
     /** Starts a strength workout from a planned session, linked to its pinned target. */
     fun startStrength(planId: String, sessionKey: String, onStarted: (String) -> Unit) {
         viewModelScope.launch {
-            if (strength.snapshot().workouts.any { it.state == WorkoutState.ACTIVE }) {
-                Toast.makeText(context, R.string.plan_start_strength_active, Toast.LENGTH_LONG).show()
-                return@launch
-            }
             if (RestoreSwitch.pending(context.filesDir)) {
                 Toast.makeText(context, R.string.restore_pending_blocks_recording, Toast.LENGTH_LONG).show()
                 return@launch
             }
             val target = store.pin(planId, sessionKey) ?: return@launch
-            val id = strength.start(target.session.toTemplate("plan", now()), keepTemplateId = false)
-            store.link(id, KIND_STRENGTH, target)
+            // The check for an active workout, the start and the link are one transaction (a double tap starts once).
+            val id = strength.startFromPlan(target.session.toTemplate("plan", now()), { store.linkRow(it, KIND_STRENGTH, target) })
+            if (id == null) {
+                Toast.makeText(context, R.string.plan_start_strength_active, Toast.LENGTH_LONG).show()
+                return@launch
+            }
             onStarted(id)
         }
     }
