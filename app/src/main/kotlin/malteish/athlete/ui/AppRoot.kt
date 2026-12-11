@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -207,7 +209,9 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
             }
         },
     ) { padding ->
-        Surface(Modifier.fillMaxSize().padding(padding), color = MaterialTheme.colorScheme.background) {
+        // Edge to edge: the keyboard does not resize the window. The content leaves room for it beyond what the bars
+        // already take, so a scrolling screen can still show the focused field (see rememberKeepAboveKeyboard).
+        Surface(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), color = MaterialTheme.colorScheme.background) {
             when (route) {
                 is Route.Main -> when (route.tab) {
                     Tab.TODAY -> TodayScreen(app, navigator)

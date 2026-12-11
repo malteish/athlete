@@ -32,6 +32,7 @@ import malteish.athlete.hrv.MorningProtocol
 import malteish.athlete.hrv.Posture
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.SectionCard
+import malteish.athlete.ui.rememberKeepAboveKeyboard
 
 /** Choosing the protocol; saving a changed one creates the next protocol version (spec 3.11). */
 @Composable
@@ -106,6 +107,7 @@ fun MorningProtocolScreen(vm: MorningViewModel, onDone: () -> Unit) {
                     isError = rateValue == null || rateValue !in 3.0..30.0,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    modifier = rememberKeepAboveKeyboard(),
                 )
             }
             Muted(stringResource(R.string.morning_breathing_hint))
