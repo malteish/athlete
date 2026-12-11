@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import malteish.athlete.backup.RestoreSwitch
+import malteish.athlete.data.PlanLinkEntity
 import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
 import malteish.athlete.data.StrengthDao
@@ -81,18 +82,32 @@ class StrengthRepository @Inject constructor(
     // ------------------------------------------------------------ workouts
 
     /** Returns the existing or new active workout, or null if a restore has been staged. */
-    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault(), keepTemplateId: Boolean = true): String? =
+    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault()): String? =
         RestoreSwitch.recordingStart.withLock {
             dao.activeWorkout()?.let { return@withLock it.id }
             if (RestoreSwitch.pending(context.filesDir)) return@withLock null
             val start = now()
             val w = Workout(
                 id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
-                localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id?.takeIf { keepTemplateId },
+                localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
                 entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
             )
             dao.startWorkout(StrengthData(workouts = listOf(w)).toRows())
         }
+
+    /**
+     * Starts a workout from a planned session and writes its plan link ([link] builds it for the new id) in the same
+     * transaction. Returns null when a workout is active already.
+     */
+    suspend fun startFromPlan(template: Template, link: (String) -> PlanLinkEntity, zone: ZoneId = ZoneId.systemDefault()): String? {
+        val start = now()
+        val w = Workout(
+            id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
+            localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = null,
+            entries = entriesFrom(template, ::id),
+        )
+        return dao.startLinkedWorkout(StrengthData(workouts = listOf(w)).toRows(), link(w.id))
+    }
 
     /** A past workout entered afterwards (spec 3.3); its sets are added on its page. */
     suspend fun createManual(date: LocalDate, startTime: LocalTime, durationMin: Int, zone: ZoneId = ZoneId.systemDefault()): String {
@@ -187,7 +202,7 @@ class StrengthRepository @Inject constructor(
     fun newTemplate(name: String): Template = Template(id = id(), name = name, createdUtcMs = now())
 
     /** Creates or updates one of the user's own exercises. */
-    suspend fun saveExercise(exercise: Exercise) = dao.upsertExercise(exercise.toEntity())
+    suspend fun saveExercise(exercise: Exercise) = dao.saveExercise(exercise.toEntity())
 
     fun newExerciseCreatedUtcMs(): Long = now()
 

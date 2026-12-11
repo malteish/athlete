@@ -342,7 +342,8 @@ fun ExercisePicker(
 
 /**
  * Creates or edits one of the user's own exercises (spec 3.2: "eigene Übungen und Varianten"). The profile of an
- * existing exercise cannot change, because its logged sets were measured that way.
+ * existing exercise cannot change, because its logged sets were measured that way. For the same reason the load
+ * convention (total or per side) is fixed once [hasSets] is true.
  */
 @Composable
 fun ExerciseEditDialog(
@@ -350,6 +351,7 @@ fun ExerciseEditDialog(
     catalogue: Catalogue,
     initialName: String = "",
     fixedProfile: MeasurementProfile? = null,
+    hasSets: Boolean = false,
     createdUtcMs: () -> Long,
     onDismiss: () -> Unit,
     onSave: (Exercise) -> Unit,
@@ -357,7 +359,9 @@ fun ExerciseEditDialog(
     val lang = catalogueLanguage()
     var name by rememberSaveable { mutableStateOf(existing?.name(lang) ?: initialName) }
     var profile by rememberSaveable { mutableStateOf(existing?.profile ?: fixedProfile ?: MeasurementProfile.WEIGHT_REPS) }
-    var perSide by rememberSaveable { mutableStateOf(existing?.loadConvention == LoadConvention.PER_SIDE) }
+    var perSideDraft by rememberSaveable { mutableStateOf(existing?.loadConvention == LoadConvention.PER_SIDE) }
+    val conventionLocked = existing != null && hasSets
+    val perSide = if (conventionLocked) existing?.loadConvention == LoadConvention.PER_SIDE else perSideDraft
     var equipment by rememberSaveable { mutableStateOf(existing?.equipment.orEmpty()) }
     var instructions by rememberSaveable { mutableStateOf(existing?.instruction(lang)?.text.orEmpty()) }
     var primary by remember { mutableStateOf(existing?.primaryMuscles.orEmpty().toSet()) }
@@ -378,10 +382,13 @@ fun ExerciseEditDialog(
                         MeasurementProfile.entries.forEach { p -> FilterChip(profile == p, { profile = p }, { Text(profileName(p)) }) }
                     }
                 }
-                if (loadUnit(profile) == "kg") {
+                if (loadUnit(profile) == "kg" && conventionLocked) {
+                    Text(stringResource(if (perSide) R.string.strength_convention_per_side else R.string.strength_convention_total))
+                    Muted(stringResource(R.string.strength_convention_fixed))
+                } else if (loadUnit(profile) == "kg") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!perSide, { perSide = false }, { Text(stringResource(R.string.strength_convention_total)) })
-                        FilterChip(perSide, { perSide = true }, { Text(stringResource(R.string.strength_convention_per_side)) })
+                        FilterChip(!perSide, { perSideDraft = false }, { Text(stringResource(R.string.strength_convention_total)) })
+                        FilterChip(perSide, { perSideDraft = true }, { Text(stringResource(R.string.strength_convention_per_side)) })
                     }
                 }
                 Text(stringResource(R.string.strength_primary_muscles), style = MaterialTheme.typography.labelLarge)

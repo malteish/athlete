@@ -73,6 +73,12 @@ data class Milestone(
     val done: Boolean = false,
 )
 
+/**
+ * When a milestone was ticked: saving it again (a new title, date or target) keeps the time it was first ticked;
+ * unticking clears it.
+ */
+fun milestoneDoneUtcMs(done: Boolean, storedUtcMs: Long?, nowUtcMs: Long): Long? = if (done) storedUtcMs ?: nowUtcMs else null
+
 /** One value entered for a performance goal. */
 data class GoalEntry(val id: String, val date: LocalDate, val value: Double, val note: String? = null)
 

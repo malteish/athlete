@@ -157,4 +157,11 @@ class ComparisonGoalsTest {
         assertTrue("planned" !in noNotes)
         assertEquals("52.5", noNotes.getValue("start").jsonObject.getValue("latitude").jsonPrimitive.content)
     }
+
+    @Test
+    fun savingATickedMilestoneAgainKeepsWhenItWasTicked() {
+        assertEquals(1_000L, milestoneDoneUtcMs(done = true, storedUtcMs = 1_000L, nowUtcMs = 5_000L))
+        assertEquals(5_000L, milestoneDoneUtcMs(done = true, storedUtcMs = null, nowUtcMs = 5_000L))
+        assertEquals(null, milestoneDoneUtcMs(done = false, storedUtcMs = 1_000L, nowUtcMs = 5_000L))
+    }
 }

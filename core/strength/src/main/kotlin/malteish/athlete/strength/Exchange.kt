@@ -23,6 +23,7 @@ import malteish.athlete.plan.MeasurementProfile
 import malteish.athlete.plan.PROFILE_RULES
 import malteish.athlete.plan.PlanError
 import malteish.athlete.plan.REF_PATTERN
+import malteish.athlete.plan.TableCsv
 import malteish.athlete.plan.suggest
 
 /** Version of the strength data format this build reads and writes (docs/formats/strength-format.md). */
@@ -185,8 +186,10 @@ private fun catalogJson(catalogue: Catalogue): JsonObject = buildJsonObject {
 
 // ---------------------------------------------------------------- CSV
 
-private fun csv(field: String?): String {
-    if (field == null) return ""
+private fun csv(raw: String?): String {
+    if (raw == null) return ""
+    // Notes and names are free text: one starting with = + - @ would run as a formula in a spreadsheet.
+    val field = TableCsv.guardFormula(raw)
     return if (field.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + field.replace("\"", "\"\"") + "\"" else field
 }
 

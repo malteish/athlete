@@ -2,6 +2,7 @@ package malteish.athlete.ui.strength
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.LocalDate
 import java.time.LocalTime
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -86,9 +88,26 @@ class StrengthViewModel @Inject constructor(
     fun addExercise(workoutId: String, ref: String) = launch { repository.addExercise(workoutId, ref) }
     fun removeEmptyEntry(entryId: String) = launch { repository.removeEmptyEntry(entryId) }
 
+    /** Workout entries with a set save in progress. Accessed on the ViewModel's main dispatcher. */
+    private val confirming = mutableSetOf<String>()
+
     /** Confirms a set; [onSaved] gets its id once it is stored, so the screen can offer to take it back. */
     fun confirm(workoutId: String, entryId: String, values: SetValues, rir: Double?, flags: SetFlags, addedLater: Boolean, onSaved: (String) -> Unit) {
-        viewModelScope.launch { onSaved(repository.confirmSet(workoutId, entryId, values, rir, flags, addedLater)) }
+        viewModelScope.launch {
+            if (!confirming.add(entryId)) return@launch
+            val id = try {
+                repository.confirmSet(workoutId, entryId, values, rir, flags, addedLater)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("StrengthViewModel", "Could not save set", e)
+                Toast.makeText(context, R.string.strength_confirm_failed, Toast.LENGTH_LONG).show()
+                return@launch
+            } finally {
+                confirming.remove(entryId)
+            }
+            onSaved(id)
+        }
     }
 
     fun withdraw(workoutId: String, setId: String) = launch { repository.withdraw(workoutId, setId) }
@@ -162,6 +181,6 @@ class StrengthViewModel @Inject constructor(
     }
 
     companion object {
-        const val MAX_IMPORT_BYTES = 50_000_000
+        const val MAX_IMPORT_BYTES = 10_000_000
     }
 }

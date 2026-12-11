@@ -15,16 +15,31 @@ fun setsOf(exerciseRef: String, workouts: List<Workout>): List<DatedSet> =
         }
     }
 
+/**
+ * Whether any set (withdrawn ones included) is stored for [exerciseRef]. Include the original exercise and any
+ * unrevoked exercise correction, since undoing a newer correction can bring those sets back under that exercise.
+ */
+fun hasStoredSets(exerciseRef: String, workouts: List<Workout>): Boolean =
+    workouts.any { workout ->
+        val corrections = StrengthCorrections(workout.corrections)
+        workout.entries.any { entry ->
+            entry.sets.isNotEmpty() && (entry.exerciseRef == exerciseRef || corrections.forTarget(entry.id).any {
+                it.field == StrengthField.EXERCISE && it.revokedUtcMs == null && it.value == exerciseRef
+            })
+        }
+    }
+
 /** The values of the last comparable training of one exercise (spec 3.2, 6: shown next to each set row). */
 data class LastTime(val workoutId: String, val localDate: String, val sets: List<EffectiveSet>, val note: String?)
 
 /**
  * The most recent workout other than [currentWorkoutId] that has counted sets of [exerciseRef] ("letztes
  * vergleichbares Training": same exercise reference, so the same variant and equipment). Its note is returned even
- * when it is the only thing left there.
+ * when it is the only thing left there. With [beforeUtcMs] only workouts that started earlier count, so a past workout
+ * entered later is not pre-filled from one that came after it.
  */
-fun lastTime(exerciseRef: String, workouts: List<Workout>, currentWorkoutId: String?): LastTime? =
-    workouts.filter { it.id != currentWorkoutId }.sortedWith(compareByDescending<Workout> { it.startUtcMs }.thenByDescending { it.id })
+fun lastTime(exerciseRef: String, workouts: List<Workout>, currentWorkoutId: String?, beforeUtcMs: Long? = null): LastTime? =
+    workouts.filter { it.id != currentWorkoutId && (beforeUtcMs == null || it.startUtcMs < beforeUtcMs) }.sortedWith(compareByDescending<Workout> { it.startUtcMs }.thenByDescending { it.id })
         .firstNotNullOfOrNull { w ->
             val entries = w.effectiveEntries().filter { it.exerciseRef == exerciseRef }
             val sets = entries.flatMap { e -> e.sets.filter { it.counts } }
