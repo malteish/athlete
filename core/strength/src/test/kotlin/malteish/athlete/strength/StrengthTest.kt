@@ -237,4 +237,42 @@ class StrengthTest {
         assertTrue(row.contains(",reps,"), row)
         assertTrue(lines.any { it.contains("\"Grip one finger wider.\"") || it.contains("Grip one finger wider.") })
     }
+
+    @Test
+    fun theLaterStoredCorrectionWinsEvenIfTheClockWentBack() {
+        // Withdrawn, then put back after the clock was set back by a minute: the restore was stored later and wins.
+        val w = workout1.copy(
+            corrections = workout1.corrections + StrengthCorrection("c9", "s4", StrengthField.WITHDRAWN, "false", T0 + 435_000),
+        )
+        assertFalse(w.effectiveEntries()[0].sets[3].withdrawn)
+        // And the order survives an export and import.
+        val data = Fixtures.data.copy(workouts = listOf(w, workout2))
+        val text = exportStrength(data, catalogue, T0)
+        val back = importStrength(text, StrengthData(), T0) as StrengthImport.Ready
+        assertFalse(back.toAdd.workouts.first { it.id == w.id }.effectiveEntries()[0].sets[3].withdrawn)
+        assertEquals(data.canonical(), back.toAdd.canonical())
+    }
+
+    @Test
+    fun hugeNumbersAreRejectedWithoutExpandingThem() {
+        val doc = """{"format": "athlete-strength", "schemaVersion": 1, "templates": [{"id": "t", "name": "T", "exercises": [
+            {"exercise": "athlete:squat", "sets": 1, "reps": 5, "load": {"value": 1e999999999, "unit": "lb"}},
+            {"exercise": "athlete:squat", "sets": 1, "reps": 5, "load": {"value": 1e999999999, "unit": "kg"}},
+            {"exercise": "athlete:squat", "sets": 1, "reps": 5, "load": {"value": 1e-999999999, "unit": "kg"}}]}]}"""
+        val started = System.nanoTime()
+        val result = importStrength(doc, StrengthData(), T0)
+        assertTrue(System.nanoTime() - started < 5_000_000_000L, "checked quickly")
+        assertIs<StrengthImport.Invalid>(result)
+        assertEquals(3, result.errors.count { it.code == ErrorCode.INVALID_VALUE })
+    }
+
+    @Test
+    fun onlyOneActiveWorkoutCanBeImported() {
+        val active1 = workout1.copy(state = WorkoutState.ACTIVE, endUtcMs = null)
+        val active2 = workout2.copy(state = WorkoutState.ACTIVE, endUtcMs = null)
+        val text = exportStrength(Fixtures.data.copy(workouts = listOf(active1, active2)), catalogue, T0)
+        val result = importStrength(text, StrengthData(), T0)
+        assertIs<StrengthImport.Invalid>(result)
+        assertEquals(listOf(CONFLICT), result.errors.map { it.code })
+    }
 }

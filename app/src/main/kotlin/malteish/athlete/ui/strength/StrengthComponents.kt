@@ -73,7 +73,8 @@ fun locale(): Locale = LocalConfiguration.current.locales[0]
 
 /** A decimal in the display locale, e.g. "42,5" in German (spec 3.3: display localised, storage uniform). */
 fun decimal(milli: Long, locale: Locale): String {
-    val sep = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    // Only a comma or a point, the two separators parseMilli reads back (e.g. not the Arabic '٫').
+    val sep = if (DecimalFormatSymbols.getInstance(locale).decimalSeparator == ',') ',' else '.'
     return formatMilli(milli).replace('.', sep)
 }
 

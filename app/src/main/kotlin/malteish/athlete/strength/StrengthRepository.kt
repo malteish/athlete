@@ -6,11 +6,13 @@ import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
 import malteish.athlete.data.StrengthDao
@@ -82,9 +84,8 @@ class StrengthRepository @Inject constructor(
             localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
             entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
         )
-        val rows = StrengthData(workouts = listOf(w)).toRows()
-        dao.insertAll(rows)
-        return w.id
+        // Checked again inside the transaction, so a double tap cannot start two workouts.
+        return dao.startWorkout(StrengthData(workouts = listOf(w)).toRows())
     }
 
     /** A past workout entered afterwards (spec 3.3); its sets are added on its page. */
@@ -192,7 +193,9 @@ class StrengthRepository @Inject constructor(
 
     /** Checks [text] against what is stored and, if it is valid, stores what is new in one transaction. */
     suspend fun import(text: String): StrengthImport {
-        val result = importStrength(text, snapshot(), now())
+        val existing = snapshot()
+        // Parsing and checking a large file takes a while; keep it off the main thread.
+        val result = withContext(Dispatchers.Default) { importStrength(text, existing, now()) }
         if (result is StrengthImport.Ready && !result.isEmpty) dao.insertAll(result.toAdd.toRows())
         return result
     }

@@ -32,7 +32,8 @@ interface StrengthDao {
     @Query("SELECT * FROM strength_set ORDER BY entry_id, position")
     fun observeSets(): Flow<List<StrengthSetEntity>>
 
-    @Query("SELECT * FROM strength_correction ORDER BY created_utc_ms, id")
+    /** In storage order (rowid), which decides the newest correction; the wall clock cannot change it. */
+    @Query("SELECT * FROM strength_correction ORDER BY rowid")
     fun observeCorrections(): Flow<List<StrengthCorrectionEntity>>
 
     @Query("SELECT * FROM strength_template ORDER BY name")
@@ -53,7 +54,7 @@ interface StrengthDao {
     @Query("SELECT * FROM strength_set")
     suspend fun sets(): List<StrengthSetEntity>
 
-    @Query("SELECT * FROM strength_correction")
+    @Query("SELECT * FROM strength_correction ORDER BY rowid")
     suspend fun corrections(): List<StrengthCorrectionEntity>
 
     @Query("SELECT * FROM strength_template")
@@ -114,6 +115,14 @@ interface StrengthDao {
         val positioned = entry.copy(position = nextEntryPosition(entry.workoutId))
         insertEntries(listOf(positioned))
         return positioned
+    }
+
+    /** Starts [rows] (one active workout) unless a workout is active already; returns the id of the active one. */
+    @Transaction
+    suspend fun startWorkout(rows: StrengthRows): String {
+        activeWorkout()?.let { return it.id }
+        insertAll(rows)
+        return rows.workouts.single().id
     }
 
     @Query("UPDATE strength_correction SET revoked_utc_ms = :nowUtcMs WHERE id = :id AND revoked_utc_ms IS NULL")

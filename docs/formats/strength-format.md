@@ -134,7 +134,9 @@ A set is stored exactly as it was confirmed and never changed (spec 1.2).
 
 Changes after confirming are corrections lying over the set: rows are only added, and taking one back sets
 `revoked` instead of deleting it. The value of a field is that of the newest correction without `revoked`; without
-one, the recorded value applies.
+one, the recorded value applies. "Newest" is the position in the list: each `corrections` list is written oldest
+first, in the order the app stored the corrections, and is read back in that order. `created` is shown, but it does
+not decide which correction applies, so a device clock that was set back cannot make an older correction win.
 
 | Field | Required | Meaning |
 |---|---|---|

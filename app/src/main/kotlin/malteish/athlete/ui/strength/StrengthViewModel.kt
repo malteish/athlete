@@ -2,6 +2,7 @@ package malteish.athlete.ui.strength
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import malteish.athlete.R
+import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.strength.Catalogue
 import malteish.athlete.strength.EffectiveSet
 import malteish.athlete.strength.Exercise
@@ -61,6 +64,12 @@ class StrengthViewModel @Inject constructor(
     fun active(data: StrengthData?): Workout? = data?.workouts?.firstOrNull { it.state == WorkoutState.ACTIVE }
 
     fun start(template: Template?, onStarted: (String) -> Unit) {
+        // A staged restore replaces the database at the next start; a workout logged now would be lost (as for
+        // recordings, RecordingEngine.start). An already active workout is still opened.
+        if (active(data.value) == null && RestoreSwitch.pending(context.filesDir)) {
+            Toast.makeText(context, R.string.restore_pending_blocks_recording, Toast.LENGTH_LONG).show()
+            return
+        }
         viewModelScope.launch { onStarted(repository.start(template)) }
     }
 

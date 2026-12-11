@@ -364,7 +364,8 @@ private class Reader(val errors: MutableList<PlanError>) {
             errors += PlanError("$path/unit", ErrorCode.WRONG_UNIT, "'$unit' is not a unit this load can have.", JsonPrimitive(unit), expected = "unit of the load", allowed = units)
             return null
         }
-        val number = runCatching { BigDecimal(value.content) }.getOrNull()
+        // Bounded before converting: an exponent such as 1e999999999 would otherwise expand to a billion digits.
+        val number = runCatching { BigDecimal(value.content) }.getOrNull()?.takeIf { it.scale() <= 20 && it.precision() - it.scale() <= 16 }
         val milli = number?.let {
             runCatching { if (unit == "lb") poundsToGrams(it) else it.movePointRight(3).longValueExact() }.getOrNull()
         }
@@ -603,7 +604,7 @@ fun importStrength(text: String, existing: StrengthData, nowUtcMs: Long): Streng
             else -> false.also { errors += conflict("/templates/$i", "template '${t.id}'") }
         }
     }
-    val hasActive = existing.workouts.any { it.state == WorkoutState.ACTIVE }
+    var hasActive = existing.workouts.any { it.state == WorkoutState.ACTIVE }
     val newWorkouts = workouts.filterIndexed { i, w ->
         val old = existingWorkouts[w.id]
         when {
@@ -613,7 +614,10 @@ fun importStrength(text: String, existing: StrengthData, nowUtcMs: Long): Streng
                 val clash = w.entries.flatMap { e -> listOf(e.id) + e.sets.map { it.id } }.filter { it in existingObjects } +
                     w.corrections.map { it.id }.filter { it in existingCorrections }
                 if (clash.isNotEmpty()) errors += conflict("/workouts/$i", "ids ${clash.take(3).joinToString()} of another workout")
-                if (w.state == WorkoutState.ACTIVE && hasActive) errors += conflict("/workouts/$i/state", "an active workout (only one can be active)")
+                if (w.state == WorkoutState.ACTIVE) {
+                    if (hasActive) errors += conflict("/workouts/$i/state", "an active workout (only one can be active)")
+                    hasActive = true
+                }
                 true
             }
         }

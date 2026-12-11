@@ -87,7 +87,9 @@ enum class StrengthField(val id: String, val onEntry: Boolean = false) {
 
 /**
  * A correction of one set or entry ([targetId]) of a workout. Rows are only added; undo revokes a row, so the
- * history stays (spec 1.2, 3.3). [value] is the stored form described at [StrengthField].
+ * history stays (spec 1.2, 3.3). [value] is the stored form described at [StrengthField]. Lists of corrections are
+ * kept in the order they were stored (oldest first); that order, not [createdUtcMs], decides which one is newest,
+ * so a clock that is set back cannot make an older correction win.
  */
 data class StrengthCorrection(
     val id: String,
@@ -118,8 +120,11 @@ data class EffectiveEntry(val entry: WorkoutEntry, val exerciseRef: String, val 
 
 /** Reads the correction layer of one workout. */
 class StrengthCorrections(rows: List<StrengthCorrection>) {
-    /** Oldest first; ties by id (UUIDv7, ordered by creation). */
-    val history: List<StrengthCorrection> = rows.sortedWith(compareBy<StrengthCorrection>({ it.createdUtcMs }, { it.id }))
+    /**
+     * Oldest first, in storage order ([rows] as given: SQLite rowid, or the order in an exchange file), not by the
+     * wall clock: a restore written after a withdrawal must win even if the clock went back in between.
+     */
+    val history: List<StrengthCorrection> = rows
     private val byTarget = history.groupBy { it.targetId }
 
     fun active(targetId: String, field: StrengthField): StrengthCorrection? =
@@ -221,7 +226,10 @@ data class StrengthData(
     val templates: List<Template> = emptyList(),
     val workouts: List<Workout> = emptyList(),
 ) {
-    /** Same content regardless of list order and of the order corrections were stored in. */
+    /**
+     * Same content regardless of list order. Corrections keep their order per target (which decides the value in
+     * force) and are grouped by target, the way the exchange format lists them.
+     */
     fun canonical(): StrengthData = StrengthData(
         exercises = exercises.sortedBy { it.ref },
         templates = templates.sortedBy { it.id },
@@ -229,7 +237,7 @@ data class StrengthData(
     )
 }
 
-fun Workout.canonical(): Workout = copy(corrections = StrengthCorrections(corrections).history)
+fun Workout.canonical(): Workout = copy(corrections = corrections.sortedBy { it.targetId })
 
 /** A workout started from [template]: its entries, without sets; values come from "last time" or the template. */
 fun entriesFrom(template: Template, newId: () -> String): List<WorkoutEntry> =
