@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
@@ -19,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * For a text field on a scrolling screen: while it has focus, the field and [below] of space under it (room for
@@ -32,10 +34,15 @@ fun rememberKeepAboveKeyboard(below: Dp = 0.dp): Modifier {
     var focused by remember { mutableStateOf(false) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
-    val keyboard = WindowInsets.ime.getBottom(density)
+    val ime = WindowInsets.ime
     val belowPx = with(density) { below.toPx() }
-    LaunchedEffect(focused, keyboard) {
-        if (focused) requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + belowPx))
+    // The keyboard height is read in a snapshot flow, not in composition: otherwise every screen with a text field
+    // would recompose on each frame of the keyboard animation, focused or not.
+    LaunchedEffect(focused) {
+        if (!focused) return@LaunchedEffect
+        snapshotFlow { ime.getBottom(density) }.collectLatest {
+            requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + belowPx))
+        }
     }
     return remember(requester) {
         Modifier
