@@ -325,7 +325,7 @@
     <string name="morning_timing_other">another fixed time</string>
     <string name="morning_timing_hint">Right after waking and the toilet, before coffee, food, messages or exercise. For another routine, describe it in the note of each measurement. The clock time is stored with every measurement.</string>
     <string name="morning_breathing">Breathing</string>
-    <string name="morning_breathing_spontaneous">spontaneous</string>
+    <string name="morning_breathing_spontaneous">natural (not controlled)</string>
     <string name="morning_breathing_paced">paced</string>
     <string name="morning_breathing_paced_rate">paced, %1$s breaths per minute</string>
     <string name="morning_breathing_rate">Breaths per minute (3–30)</string>
