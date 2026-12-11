@@ -76,8 +76,20 @@ jobs:
           cp app/build/outputs/apk/nightly/release/app-nightly-release.apk "dist/athlete-${{ steps.gate.outputs.tag }}.apk"
           scripts/verify-apk.sh "dist/athlete-${{ steps.gate.outputs.tag }}.apk" nightly '${{ steps.gate.outputs.name }}-nightly'
 
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      # The public transparency log (Sigstore) sometimes answers 500; retry before failing the release.
+      - id: attest1
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: steps.gate.outputs.build == 'true'
+        continue-on-error: true
+        with:
+          subject-path: dist/*.apk
+
+      - name: Wait before retrying the attestation
+        if: steps.gate.outputs.build == 'true' && steps.attest1.outcome == 'failure'
+        run: sleep 60
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.gate.outputs.build == 'true' && steps.attest1.outcome == 'failure'
         with:
           subject-path: dist/*.apk
 
