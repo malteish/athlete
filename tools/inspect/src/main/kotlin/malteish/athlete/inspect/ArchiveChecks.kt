@@ -62,7 +62,9 @@ object ArchiveChecks {
 
     /** The same references the app checks before a restore (DatabaseDump.referenceProblem) plus raw files. */
     private fun references(b: LoadedBackup, f: Findings) {
-        fun orphans(table: String, column: String, parents: Set<String?>, parentName: String) {
+        fun orphans(table: String, column: String, parents: Set<String?>, parentName: String, parentTable: String) {
+            // A parent table that was not recovered completely would make intact children look orphaned.
+            if (!b.tableComplete(parentTable)) return
             val rows = b.tables[table] ?: return
             if (rows.none { it.values.containsKey(column) }) return
             val bad = rows.filter { it.str(column) !in parents }
@@ -76,22 +78,22 @@ object ArchiveChecks {
         }
         if ("session" in b.tables) {
             val sessions = b.table("session").map { it.str("id") }.toSet()
-            for (t in b.tables.keys) if (t != "session") orphans(t, "session_id", sessions, "session")
+            for (t in b.tables.keys) if (t != "session") orphans(t, "session_id", sessions, "session", "session")
         }
         if ("morning_measurement" in b.tables) {
             val ids = b.table("morning_measurement").map { it.str("id") }.toSet()
-            for (t in b.tables.keys) orphans(t, "measurement_id", ids, "morning measurement")
+            for (t in b.tables.keys) orphans(t, "measurement_id", ids, "morning measurement", "morning_measurement")
         }
         if ("strength_workout" in b.tables) {
             val ids = b.table("strength_workout").map { it.str("id") }.toSet()
-            for (t in listOf("strength_entry", "strength_set", "strength_correction")) orphans(t, "workout_id", ids, "strength workout")
+            for (t in listOf("strength_entry", "strength_set", "strength_correction")) orphans(t, "workout_id", ids, "strength workout", "strength_workout")
         }
-        if ("strength_entry" in b.tables) orphans("strength_set", "entry_id", b.table("strength_entry").map { it.str("id") }.toSet(), "exercise entry")
+        if ("strength_entry" in b.tables) orphans("strength_set", "entry_id", b.table("strength_entry").map { it.str("id") }.toSet(), "exercise entry", "strength_entry")
         if ("strength_template" in b.tables) {
-            orphans("strength_template_item", "template_id", b.table("strength_template").map { it.str("id") }.toSet(), "strength template")
+            orphans("strength_template_item", "template_id", b.table("strength_template").map { it.str("id") }.toSet(), "strength template", "strength_template")
         }
         if ("morning_protocol" in b.tables) {
-            orphans("morning_measurement", "protocol_version", b.table("morning_protocol").map { it.str("version") }.toSet(), "morning protocol")
+            orphans("morning_measurement", "protocol_version", b.table("morning_protocol").map { it.str("version") }.toSet(), "morning protocol", "morning_protocol")
         }
     }
 
@@ -100,7 +102,8 @@ object ArchiveChecks {
         val named = b.table("raw_stream").mapNotNull { it.str("file_name") }.toSet()
         for (r in b.table("raw_stream")) {
             val file = r.str("file_name")
-            if (file !in b.entries) {
+            // After damage a file that was not reached is unknown, not missing; it is listed as unrecovered instead.
+            if (file !in b.entries && !b.damaged && (file == null || file !in b.incomplete)) {
                 f.add(
                     Severity.ERROR, Area.RAW, "RAW_FILE_MISSING", r.str("session_id"), null,
                     "raw_stream row for channel ${r.str("channel")} names $file, which is not in the archive. The app refuses to restore this.",
@@ -108,6 +111,7 @@ object ArchiveChecks {
                 )
             }
         }
+        if (!b.tableComplete("raw_stream")) return
         for (path in b.rawFiles.keys - named) {
             val raw = b.rawFiles.getValue(path)
             f.add(

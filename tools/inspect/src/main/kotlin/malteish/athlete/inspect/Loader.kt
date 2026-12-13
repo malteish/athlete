@@ -65,8 +65,31 @@ class LoadedBackup(
     val entries: Map<String, Entry>,
     val tables: Map<String, List<Row>>,
     val rawFiles: Map<String, RawFile>,
+    /** True when reading stopped early or the manifest is missing: entries never reached are unknown. */
+    val damaged: Boolean,
+    /** Entries that are known to be missing, cut off or wrong, with the reason. */
+    val incomplete: Map<String, String>,
 ) {
     fun table(name: String): List<Row> = tables[name].orEmpty()
+
+    /**
+     * Whether [path] can be trusted completely. An entry that is present and checked is; one that is listed but
+     * missing, or failed a check, is not; one that is absent and unlisted is complete-and-empty only when the archive
+     * was read to its end (an older schema simply lacks the table), and unknown, so not complete, after damage.
+     */
+    fun entryComplete(path: String): Boolean = when {
+        path in incomplete -> false
+        path in entries -> true
+        else -> !damaged
+    }
+
+    fun tableComplete(name: String): Boolean = entryComplete(ArchivePaths.table(name))
+
+    /** Plain-language list of what could not be recovered, for the report header; empty for an intact archive. */
+    fun partialNotes(): List<String> = buildList {
+        if (damaged) add("the archive could not be read to its end (or has no manifest): entries after the damage are unknown")
+        incomplete.toSortedMap().forEach { (path, why) -> add("$path: $why") }
+    }
 
     private val groups = HashMap<Pair<String, String>, Map<String?, List<Row>>>()
 
@@ -102,7 +125,7 @@ object Loader {
 
         val entries = LinkedHashMap<String, Entry>()
         var manifestText: String? = null
-        source.inputStream().use { raw ->
+        val complete = source.inputStream().use { raw ->
             val plain: InputStream = if (encrypted) BackupEncryption.decrypt(BufferedInputStream(raw), passphrase!!) else BufferedInputStream(raw)
             extract(plain, workDir, entries, findings) { manifestText = it }
         }
@@ -121,9 +144,19 @@ object Loader {
                 listOf("the backup was cut off while copying or writing", "the file is not a full Athlete backup"),
             )
         }
-        val tables = loadTables(manifest, entries, findings)
+        val incomplete = LinkedHashMap<String, String>()
+        manifest?.files?.forEach { l ->
+            val e = entries[l.path]
+            when {
+                e == null -> incomplete[l.path] = "listed in the manifest but not recovered"
+                e.bytes != l.bytes || !e.sha256.equals(l.sha256, ignoreCase = true) -> incomplete[l.path] = "size or checksum differs from the manifest"
+            }
+        }
+        manifest?.database?.tables?.forEach { t -> if (t.file !in entries) incomplete.putIfAbsent(t.file, "table ${t.name} not recovered") }
+        val tables = loadTables(manifest, entries, findings, incomplete)
         val rawFiles = entries.values.filter { it.path.startsWith("raw/") }.associate { it.path to scanRaw(it, findings) }
-        return LoadedBackup(source, encrypted, strictError, manifest, entries, tables, rawFiles)
+        rawFiles.values.filter { it.headerError != null || it.validLength < it.bytes }.forEach { incomplete.putIfAbsent(it.path, "raw file damaged inside") }
+        return LoadedBackup(source, encrypted, strictError, manifest, entries, tables, rawFiles, damaged = !complete || manifest == null, incomplete = incomplete)
     }
 
     private fun strictCauses(kind: BackupException.Kind): List<String> = when (kind) {
@@ -136,7 +169,8 @@ object Loader {
     }
 
     /** Unpacks every entry with a valid name below [workDir]; stops, with a finding, where the archive is damaged. */
-    private fun extract(input: InputStream, workDir: File, entries: MutableMap<String, Entry>, findings: Findings, onManifest: (String) -> Unit) {
+    /** Returns false when the archive could not be read to its end. */
+    private fun extract(input: InputStream, workDir: File, entries: MutableMap<String, Entry>, findings: Findings, onManifest: (String) -> Unit): Boolean {
         val safe = SafeOutput(workDir)
         var current: String? = null
         var manifestSeen = false
@@ -177,6 +211,7 @@ object Loader {
                     current = null
                 }
             }
+            return true
         } catch (e: Exception) {
             // IOException from the ZIP layer, BackupException from a damaged or missing encrypted chunk: keep the
             // entries completed before it, so a partial report is still possible.
@@ -193,10 +228,11 @@ object Loader {
                 "The archive $kind${current?.let { " inside entry $it" } ?: ""}; only the ${entries.size} complete entries before that are examined.",
                 listOf("interrupted copy or write", "storage damage", "for an encrypted file: a damaged or missing chunk"),
             )
+            return false
         }
     }
 
-    private fun loadTables(manifest: Manifest?, entries: Map<String, Entry>, findings: Findings): Map<String, List<Row>> {
+    private fun loadTables(manifest: Manifest?, entries: Map<String, Entry>, findings: Findings, incomplete: MutableMap<String, String>): Map<String, List<Row>> {
         val result = LinkedHashMap<String, List<Row>>()
         val described = manifest?.database?.tables.orEmpty().associateBy { it.file }
         for (entry in entries.values.filter { it.path.startsWith("db/") }) {
@@ -226,6 +262,8 @@ object Loader {
                     loose(line)?.let { rows += it }
                 }
             }
+            if (bad > 0) incomplete.putIfAbsent(entry.path, "$bad rows unreadable")
+            if (info != null && info.rows != lineCount) incomplete.putIfAbsent(entry.path, "${info.rows} rows listed, $lineCount present")
             if (bad > 0) {
                 findings.add(
                     Severity.ERROR, Area.ARCHIVE, "ROW_UNREADABLE", null, null,

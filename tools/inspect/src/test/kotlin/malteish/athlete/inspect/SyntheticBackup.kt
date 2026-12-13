@@ -45,6 +45,10 @@ data class Faults(
     /** The ECG frame at 200 s is stored twice with the same number but different samples. */
     val conflictingDuplicate: Boolean = false,
     val summaryVersion: Int = 1,
+    /** The strap delivers its first value only after this many seconds. */
+    val hrLateS: Int = 0,
+    /** The first GPS fix comes only after this many seconds. */
+    val gpsLateS: Int = 0,
     /** An additional manual session with this id (to test hostile ids from the archive). */
     val extraSessionId: String? = null,
 )
@@ -155,7 +159,7 @@ object SyntheticBackup {
             if (faults.seqGap && k == 300) seq += 5
             pauseEvents[k]?.let { event(it, el - 1_000_000L) }
             val dropped = faults.hrDropout && k in 400..429
-            val hrMissing = (faults.pauseWithoutHr && k in 98..162) || (faults.trailingSilence && k >= 590)
+            val hrMissing = (faults.pauseWithoutHr && k in 98..162) || (faults.trailingSilence && k >= 590) || k <= faults.hrLateS
             val rrValues = when {
                 faults.rrEmptyThenDoubled && k == 300 -> ByteArray(0)
                 faults.rrEmptyThenDoubled && k > 300 -> rr(495, 505, 495, 505)
@@ -170,7 +174,7 @@ object SyntheticBackup {
                 )
             }
             lat += dLat
-            if (!(faults.gpsGap && k in 200..259)) {
+            if (!(faults.gpsGap && k in 200..259) && k > faults.gpsLateS) {
                 val fixEl = el - 200_000_000L
                 tables.getValue("location_fix") += mapOf(
                     "session_id" to SESSION, "seq" to ++seq, "utc_ms" to utc(fixEl), "elapsed_ns" to fixEl, "fix_time_utc_ms" to utc(fixEl),

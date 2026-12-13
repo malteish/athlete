@@ -28,7 +28,7 @@ object Inspector {
             .sortedBy { it.long("start_utc_ms") ?: 0 }
             .map { (it.str("id") ?: "?") to MorningInspector(loaded, it, findings).run() }
         val ordered = findings.all.sortedWith(compareBy<Finding> { it.severity }.thenBy { it.area }.thenBy { it.subject ?: "" }.thenBy { it.utcMs ?: 0L })
-        return Report(backup, nowUtcMs, archive, sessions, mornings, ordered)
+        return Report(backup, nowUtcMs, archive, sessions, mornings, ordered, loaded.partialNotes())
     }
 }
 
@@ -95,12 +95,13 @@ fun run(o: Options): Int {
             return 2
         }
         ReportWriter.writeAll(report, out, o.csv)
+        if (report.partial.isNotEmpty()) println("PARTIAL REPORT: the archive is damaged; ${report.partial.size} items not recovered (see the report header).")
         println("${report.errors} errors, ${report.warnings} warnings in ${report.sessions.size} sessions, ${report.mornings.size} morning measurements.")
         println("Report: ${out.root.resolve("report.md")}")
         return if (report.errors > 0) 1 else 0
     } finally {
         o.passphrase?.fill('\u0000')
-        work.deleteRecursively()
+        SafeOutput.deleteTree(work)
     }
 }
 
@@ -162,15 +163,20 @@ fun parse(args: Array<String>): Options? {
     return Options(backup ?: return null, out, csv, session, passphrase)
 }
 
-/** First line of [file] as characters, without building a String; the read buffer is wiped. */
+/** First line of [file] as characters, without building a String and without a length cap; buffers are wiped. */
 fun readPassphrase(file: File): CharArray? {
-    val buf = CharArray(4096)
+    var buf = CharArray(256)
+    var n = 0
     return try {
         file.reader(Charsets.UTF_8).use { r ->
-            var n = 0
-            while (n < buf.size) {
+            while (true) {
                 val c = r.read()
                 if (c < 0 || c == '\n'.code) break
+                if (n == buf.size) {
+                    val bigger = buf.copyOf(buf.size * 2)
+                    buf.fill('\u0000')
+                    buf = bigger
+                }
                 buf[n++] = c.toChar()
             }
             if (n > 0 && buf[n - 1] == '\r') n--

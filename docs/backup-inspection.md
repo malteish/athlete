@@ -15,7 +15,9 @@ when it is not inside a `private/` folder. It writes its report to `private/insp
 repository by default. It finds the repository from the current directory or from its own location, and requires
 `--out` when it cannot. It unpacks the archive into a temporary folder inside the output folder and deletes it at
 the end. Every write is checked to stay inside the output folder: ids from the archive that are not plain UUIDs
-become hashed folder names, and symbolic links in the output folder are not followed. Reports, JSON and CSV dumps contain
+become hashed folder names, and symbolic links in the output folder are not followed. An output folder that is
+itself a symbolic link is refused; a link among its existing parent folders is resolved once, and the report's
+real location is printed. Cleanup deletes links as links and never follows them. Reports, JSON and CSV dumps contain
 the same personal data as the backup: do not commit them, attach them to issues or paste them into pull requests.
 
 ## Run
@@ -42,7 +44,10 @@ tools/inspect/build/install/athlete-inspect/bin/athlete-inspect private/backups/
 | `--passphrase-file FILE` / `--ask-passphrase` | for an encrypted backup (`.zip.enc`); without one the tool stops and asks for an unencrypted backup |
 
 Exit status: 0 no errors, 1 errors found, 2 the backup could not be read at all (also a wrong passphrase). A damaged
-archive, including a damaged encrypted chunk, still gives a report of the entries before the damage.
+archive, including a damaged encrypted chunk, still gives a report of the entries before the damage. Such a
+report is marked **partial** at the top, with what was not recovered. Every check that reads an unrecovered or
+damaged table or raw file is shown as "not evaluated" and raises no findings, because missing rows would look like
+recording faults.
 
 ## Output
 
@@ -70,12 +75,15 @@ delivered leave no trace unless they show up as gaps in time or sequence numbers
    accelerometer sample rate against the channel settings in the file header.
 4. **GPS:** each fix's fate in the distance filter (accepted, accuracy, speed, duplicate, paused), accuracy
    distribution, reception gaps over the filter's 15 s limit with their straight-line distance (inside active
-   intervals and at their edges), time to first fix within each recorder segment, segments, and the distance of
+   intervals and at their edges), acquisition time to the first fix of each recorder segment (a warning only
+   above 120 s; silence before the first fix is not a reception gap), segments, and the distance of
    every filter version this build of `core/recording` implements. A session is examined with the filter version
    its stored summary used (summary algorithm 1 → filter 1, 2 → filter 2, in `TrackVersions`), else with the
    build's default.
 5. **Heart rate and strap:** coverage of active time with valid values, dropouts (gaps inside each active
-   interval, including its start and end) with nearby `SENSOR_LOST`,
+   interval, including its start and end) with nearby `SENSOR_LOST`; the time until the strap's first value in
+   each recorder segment counts as acquisition (a warning only above 60 s after the start, continuation or
+   `SENSOR_STREAMING`), not as a dropout;
    interruptions or late saves, reconnect times, RR intervals summed against receipt time, artefact rate from the
    RR correction, and continuity of the ECG and accelerometer sensor timestamps.
 6. **Sessions:** stored state against the replayed events, orphaned sessions, interruptions and continuations,

@@ -3,23 +3,25 @@ package malteish.athlete.inspect
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 
 /**
- * All files the tool writes go through here. [root] is resolved to its real path once; every later path is
- * normalised, must stay below it, and no existing component between the root and the file may be a symbolic link,
- * so neither a hostile name from the archive nor a link planted in the output folder can redirect a write.
+ * All files the tool writes go through here.
+ *
+ * The output folder is set up without following links: the nearest existing ancestor is resolved to its real path,
+ * and the remaining folders are created one at a time. An output folder that is itself a symbolic link is refused.
+ * Every later path is normalised, must stay below [root], and no component between [root] and the file may be a
+ * link. So neither a hostile name from the archive nor a link planted in the output folder can redirect a write.
  */
-class SafeOutput(root: File) {
-    val root: Path = run {
-        val p = root.toPath().toAbsolutePath().normalize()
-        Files.createDirectories(p)
-        p.toRealPath()
-    }
+class SafeOutput(dir: File) {
+    val root: Path = setUp(dir.toPath().toAbsolutePath().normalize())
 
     /** The checked absolute path of [relative] below [root]; parent folders are created. */
     fun resolve(relative: String): Path {
@@ -54,5 +56,52 @@ class SafeOutput(root: File) {
          */
         fun safeName(id: String): String = if (UUID.matches(id)) id else
             "id-" + MessageDigest.getInstance("SHA-256").digest(id.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
+
+        private fun setUp(wanted: Path): Path {
+            if (Files.isSymbolicLink(wanted)) throw IOException("the output folder $wanted is a symbolic link; give its real location")
+            // Nearest existing ancestor (the folder itself if it exists), taken at its real location.
+            var existing = wanted
+            val missing = ArrayDeque<Path>()
+            while (!Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
+                missing.addFirst(existing.fileName)
+                existing = existing.parent ?: throw IOException("no existing folder above $wanted")
+            }
+            // A link among the existing ancestors is the caller's own setup: it is resolved once here (a dangling
+            // one fails), and the real location is what the tool reports. A link as the output folder itself was
+            // refused above; the folders below the ancestor are created without following anything.
+            var p = existing.toRealPath()
+            if (!Files.isDirectory(p)) throw IOException("$existing is not a folder")
+            for (name in missing) {
+                p = p.resolve(name)
+                Files.createDirectory(p) // fails if anything, including a link, appeared there meanwhile
+                if (Files.isSymbolicLink(p) || !Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) throw IOException("could not create $p safely")
+            }
+            if (!Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) throw IOException("$p is not a folder")
+            return p
+        }
+
+        /** Deletes [dir] and everything below it; links are deleted as links and never followed. */
+        fun deleteTree(dir: File) {
+            val start = dir.toPath()
+            if (!Files.exists(start, LinkOption.NOFOLLOW_LINKS)) return
+            if (Files.isSymbolicLink(start)) {
+                Files.delete(start)
+                return
+            }
+            Files.walkFileTree(
+                start,
+                object : SimpleFileVisitor<Path>() {
+                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                        Files.delete(file) // a link is reported as a file here (links are not followed) and removed itself
+                        return FileVisitResult.CONTINUE
+                    }
+
+                    override fun postVisitDirectory(d: Path, exc: IOException?): FileVisitResult {
+                        Files.delete(d)
+                        return FileVisitResult.CONTINUE
+                    }
+                },
+            )
+        }
     }
 }

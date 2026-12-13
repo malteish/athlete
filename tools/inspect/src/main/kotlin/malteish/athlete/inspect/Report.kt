@@ -16,6 +16,8 @@ class Report(
     val sessions: List<SessionResult>,
     val mornings: List<Pair<String, Map<String, Any?>>>,
     val findings: List<Finding>,
+    /** What could not be recovered from a damaged archive; empty when the report is complete. */
+    val partial: List<String> = emptyList(),
 ) {
     val errors get() = findings.count { it.severity == Severity.ERROR }
     val warnings get() = findings.count { it.severity == Severity.WARNING }
@@ -41,6 +43,8 @@ object ReportWriter {
             "source" to r.source.name,
             "generated" to Instant.ofEpochMilli(r.generatedUtcMs).toString(),
             "note" to LIMITS_NOTE,
+            "partial" to r.partial.isNotEmpty(),
+            "notRecovered" to r.partial,
             "counts" to linkedMapOf("error" to r.errors, "warning" to r.warnings, "info" to r.findings.count { it.severity == Severity.INFO }),
             "archive" to r.archive,
             "findings" to r.findings.map {
@@ -69,6 +73,12 @@ object ReportWriter {
         appendLine()
         appendLine("Generated ${iso(r.generatedUtcMs)} by `tools/inspect`.")
         appendLine()
+        if (r.partial.isNotEmpty()) {
+            appendLine("> **PARTIAL REPORT: the archive is damaged.** Checks that read anything listed here are marked")
+            appendLine("> \"not evaluated\" and raise no findings, because missing rows would look like recording faults.")
+            r.partial.forEach { appendLine("> - $it") }
+            appendLine()
+        }
         appendLine("> **Limits.** $LIMITS_NOTE")
         appendLine()
         appendLine("**${r.errors} errors, ${r.warnings} warnings, ${r.findings.count { it.severity == Severity.INFO }} notes** " +

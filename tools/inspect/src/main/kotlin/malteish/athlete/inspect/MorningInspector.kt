@@ -1,6 +1,7 @@
 package malteish.athlete.inspect
 
 import kotlin.math.abs
+import malteish.athlete.backup.ArchivePaths
 import malteish.athlete.hrv.HrvParams
 import malteish.athlete.hrv.MorningParams
 import malteish.athlete.hrv.RrCorrectionParams
@@ -18,6 +19,11 @@ class MorningInspector(private val b: LoadedBackup, private val m: Row, private 
         f.add(sev, Area.MORNING, code, id, utcMs, message, causes)
 
     fun run(): Map<String, Any?> {
+        // Every check below reads these tables; after archive damage an unrecovered one would look like a fault.
+        val missing = listOf("morning_protocol", "morning_hr_sample", "morning_result").filter { !b.tableComplete(it) }
+        if (missing.isNotEmpty()) {
+            return linkedMapOf("start" to iso(m.long("start_utc_ms")), "state" to m.str("state"), "checks" to "not evaluated (archive damaged: ${missing.joinToString { ArchivePaths.table(it) }} incomplete)")
+        }
         val state = m.str("state")
         val start = m.long("start_utc_ms") ?: 0
         val ws = m.long("window_start_utc_ms") ?: start

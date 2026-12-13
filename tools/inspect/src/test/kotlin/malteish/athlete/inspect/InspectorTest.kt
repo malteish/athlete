@@ -20,7 +20,7 @@ class InspectorTest {
 
     @AfterTest
     fun cleanUp() {
-        dir.deleteRecursively()
+        SafeOutput.deleteTree(dir)
     }
 
     private fun inspect(faults: Faults = Faults(), sessionId: String? = null): Report {
@@ -268,5 +268,90 @@ class InspectorTest {
         // toFix: (utc, lat, lon, horizontal accuracy, speed, MSL altitude).
         val fix = FixRow(1, 10, 0, 9, 52.0, 13.0, 4.5f, 3f, 40.0, "gps").fix()
         assertEquals(Fix(10, 52.0, 13.0, 4.5f, 3f, 40.0), fix)
+    }
+
+    // ------------------------------------------------------------ re-check: output setup and cleanup
+
+    @Test
+    fun symlinkedParentOfANewOutputFolderIsResolvedOnceAndReported() {
+        val real = File(dir, "real").apply { mkdirs() }
+        val link = File(dir, "link")
+        Files.createSymbolicLink(link.toPath(), real.toPath())
+        val out = SafeOutput(File(link, "new/out"))
+        assertEquals(real.toPath().toRealPath().resolve("new/out"), out.root)
+        out.writeText("report.md", "x")
+        assertTrue(File(real, "new/out/report.md").isFile)
+        // A dangling link on the way cannot be resolved and is refused.
+        val dangling = File(dir, "dangling")
+        Files.createSymbolicLink(dangling.toPath(), File(dir, "nowhere").toPath())
+        assertFailsWith<IOException> { SafeOutput(File(dangling, "out")) }
+        assertFalse(File(dir, "nowhere").exists())
+    }
+
+    @Test
+    fun outputFolderThatIsItselfASymlinkIsRefused() {
+        val real = File(dir, "real").apply { mkdirs() }
+        val link = File(dir, "out")
+        Files.createSymbolicLink(link.toPath(), real.toPath())
+        assertFailsWith<IOException> { SafeOutput(link) }
+        assertEquals(0, real.listFiles()!!.size)
+    }
+
+    @Test
+    fun cleanupDeletesLinksWithoutFollowingThem() {
+        val outside = File(dir, "outside").apply { mkdirs() }
+        val keep = File(outside, "keep.txt").apply { writeText("keep") }
+        val work = SafeOutput(File(dir, "out")).tempDir(".unpacked-")
+        File(work, "db").mkdirs()
+        File(work, "db/a.jsonl").writeText("{}")
+        Files.createSymbolicLink(File(work, "raw").toPath(), outside.toPath())
+        SafeOutput.deleteTree(work)
+        assertFalse(work.exists())
+        assertTrue(keep.isFile)
+    }
+
+    @Test
+    fun longPassphraseFileIsNotTruncated() {
+        val long = "p".repeat(10_000)
+        val f = File(dir, "long.txt").apply { writeText(long + "\n") }
+        assertEquals(long, String(readPassphrase(f)!!))
+    }
+
+    // ------------------------------------------------------------ re-check: partial archives
+
+    @Test
+    fun cutOffSummaryTableIsNotEvaluatedInsteadOfMissing() {
+        val file = SyntheticBackup.write(File(dir, "athlete-backup-test.zip"))
+        val bytes = file.readBytes()
+        val name = "db/session_summary.jsonl".toByteArray()
+        val at = (0..bytes.size - name.size).first { i -> name.indices.all { bytes[i + it] == name[it] } }
+        val cut = File(dir, "cut.zip").apply { writeBytes(bytes.copyOf(at + name.size + 5)) }
+        val r = Inspector.inspect(cut, null, null, File(dir, "work-cut").apply { mkdirs() })
+        assertTrue(r.partial.any { "session_summary" in it } || r.partial.any { "unknown" in it }, r.partial.toString())
+        val sessionFindings = r.findings.filter { it.subject == SyntheticBackup.SESSION && it.severity != Severity.INFO }
+        assertEquals(emptyList(), sessionFindings.map { it.code }, r.describe())
+        val stats = r.sessions.single().stats
+        assertTrue(stats["summary"].toString().startsWith("not evaluated"), stats["summary"].toString())
+        assertTrue(stats["sequence"].toString().startsWith("not evaluated"), stats["sequence"].toString())
+        // Tables before the damage are still examined.
+        assertTrue(stats["heartRate"] is Map<*, *>, stats["heartRate"].toString())
+        val out = SafeOutput(File(dir, "out"))
+        ReportWriter.writeAll(r, out, csv = false)
+        assertTrue("PARTIAL REPORT" in File(dir, "out/report.md").readText())
+    }
+
+    // ------------------------------------------------------------ re-check: acquisition
+
+    @Test
+    fun strapStartingLateIsAcquisitionNotADropout() {
+        val r = inspect(Faults(hrLateS = 20, gpsLateS = 100))
+        assertEquals(emptySet(), r.codes(Severity.ERROR, Severity.WARNING), r.describe())
+        val hr = r.sessions.single().stats["heartRate"] as Map<*, *>
+        val acq = (hr["acquisition"] as List<*>).single() as Map<*, *>
+        assertEquals("21.0 s", acq["firstValue"])
+        val slow = inspect(Faults(hrLateS = 90, gpsLateS = 130))
+        assertTrue("HR_ACQUISITION" in slow.codes(Severity.WARNING), slow.describe())
+        assertTrue("GPS_ACQUISITION" in slow.codes(Severity.WARNING), slow.describe())
+        assertTrue("HR_DROPOUT" !in slow.codes(Severity.WARNING) && "GPS_EDGE_GAP" !in slow.codes(Severity.WARNING, Severity.INFO), slow.describe())
     }
 }

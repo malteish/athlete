@@ -41,7 +41,8 @@ class FixRow(
 }
 
 /** Everything stored for one session, decoded tolerantly from the table rows. */
-class SessionData(val id: String, val row: Row, b: LoadedBackup) {
+class SessionData(val id: String, val row: Row, val backup: LoadedBackup) {
+    private val b = backup
     val sportName: String? = row.str("sport")
     val sport: Sport = runCatching { Sport.valueOf(sportName!!) }.getOrDefault(Sport.OTHER)
     val outdoor: Boolean = row.bool("outdoor") ?: false
@@ -71,6 +72,18 @@ class SessionData(val id: String, val row: Row, b: LoadedBackup) {
         .sortedBy { it.seq }
     val rawRows: List<Row> = b.rowsOf("raw_stream", "session_id", id)
     val rawFiles: List<RawFile> = b.rawFiles.values.filter { it.sessionId == id }.sortedBy { it.channel }
+    /**
+     * Raw entries of this session that cannot be trusted: named by a raw_stream row or the manifest but missing,
+     * cut off or damaged. After damage without a manifest and without a complete raw_stream table, the session's
+     * raw files are unknown altogether.
+     */
+    val rawIncomplete: List<String> = run {
+        val expected = (rawRows.mapNotNull { it.str("file_name") } + b.manifest?.files.orEmpty().map { it.path }.filter { it.startsWith("raw/$id/") } +
+            rawFiles.map { it.path }).distinct()
+        val bad = expected.filter { !b.entryComplete(it) }
+        if (b.damaged && b.manifest == null && !b.tableComplete("raw_stream")) bad + "raw/$id/ (unknown after damage)" else bad
+    }
+
     val summary: Row? = b.rowsOf("session_summary", "session_id", id).firstOrNull()
 
     /** In rowid order (the file order), which is the storage order the correction layer uses. */

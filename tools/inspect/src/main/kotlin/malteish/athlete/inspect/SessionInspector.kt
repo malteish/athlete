@@ -1,6 +1,7 @@
 package malteish.athlete.inspect
 
 import kotlin.math.abs
+import malteish.athlete.backup.ArchivePaths
 import malteish.athlete.hrv.RawStatus
 import malteish.athlete.hrv.RrInput
 import malteish.athlete.hrv.RrNotification
@@ -15,6 +16,7 @@ import malteish.athlete.recording.SessionState
 import malteish.athlete.recording.SessionStateMachine
 import malteish.athlete.recording.TrackBuilder
 import malteish.athlete.recording.TrackFilterParams
+import malteish.athlete.recording.TrackSummary
 import malteish.athlete.recording.covers
 import malteish.athlete.recording.haversineM
 import malteish.athlete.recording.hrStats
@@ -45,18 +47,36 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
 
     fun run(): SessionResult {
         stats["overview"] = overview()
-        stats["session"] = sessionState()
+        group("session", EVENTS) { sessionState() }
         if (!s.manual) {
-            stats["sequence"] = sequence()
-            stats["rawFiles"] = rawCounters()
-            stats["time"] = time()
-            if (s.outdoor || s.fixes.isNotEmpty()) stats["gps"] = gps()
-            if (s.hr.isNotEmpty() || s.rawFiles.isNotEmpty() || s.row.str("sensor_id") != null) stats["heartRate"] = heartRate()
-            if (s.rawFiles.isNotEmpty()) stats["rawContinuity"] = s.rawFiles.map { rawContinuity(it) }
+            group("sequence", EVENTS + HR + GPS, raw = true) { sequence() }
+            group("rawFiles", listOf("raw_stream"), raw = true) { rawCounters() }
+            group("time", EVENTS + HR + GPS, raw = true) { time() }
+            if (s.outdoor || s.fixes.isNotEmpty()) group("gps", EVENTS + GPS) { gps() }
+            if (s.hr.isNotEmpty() || s.rawFiles.isNotEmpty() || s.row.str("sensor_id") != null) group("heartRate", EVENTS + HR) { heartRate() }
+            if (s.rawFiles.isNotEmpty()) group("rawContinuity", EVENTS, raw = true) { s.rawFiles.map { rawContinuity(it) } }
         }
-        stats["summary"] = summary()
+        group("summary", EVENTS + HR + GPS + listOf("session_summary", "session_correction")) { summary() }
         return SessionResult(s, stats, fixDecisions, filter.version)
     }
+
+    /**
+     * Runs a group of checks only when every table and raw file it reads was recovered completely. After archive
+     * damage, a missing row would otherwise look like a recording fault (a missing summary, a sequence gap), so
+     * such a group is marked "not evaluated" and raises no findings.
+     */
+    private fun group(name: String, tables: List<String>, raw: Boolean = false, block: () -> Any?) {
+        val missing = tables.filter { !s.backup.tableComplete(it) }.map { ArchivePaths.table(it) } + (if (raw) s.rawIncomplete else emptyList())
+        stats[name] = if (missing.isEmpty()) block() else "not evaluated (archive damaged: ${missing.joinToString()} incomplete)"
+    }
+
+    /**
+     * The stored track rebuilt from stored rows, the way the app rebuilds it. The single place that turns rows into a
+     * track: when core/recording replays fixes in sequence order with sequence-bounded active spans (distance filter
+     * work in PR 27), only this function changes.
+     */
+    private fun storedTrack(params: TrackFilterParams): TrackSummary =
+        TrackBuilder.fromStored(s.sport, s.fixes.map { it.fix() }, s.active, params).summary()
 
     private fun add(sev: Severity, area: Area, code: String, utcMs: Long?, message: String, causes: List<String> = emptyList()) =
         f.add(sev, area, code, s.id, utcMs, message, causes)
@@ -529,7 +549,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         }
         fixDecisions = decisions
         val summary = builder.summary()
-        val reference = TrackBuilder.fromStored(s.sport, s.fixes.map { it.fix() }, s.active, params).summary()
+        val reference = storedTrack(params)
         if (abs(reference.distanceM - summary.distanceM) > 1e-6) {
             add(Severity.INFO, Area.GPS, "REPLAY_DIFFERS", null, "The per-fix replay differs from TrackBuilder.fromStored; per-fix reasons in the CSV are approximate.")
         }
@@ -545,19 +565,16 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
             "p50" to fmt(percentile(acc, 0.5)), "p90" to fmt(percentile(acc, 0.9)), "max" to fmt(acc.lastOrNull()),
             "<=5" to acc.count { it <= 5 }, "5-10" to acc.count { it > 5 && it <= 10 }, "10-25" to acc.count { it > 10 && it <= 25 }, ">25" to acc.count { it > 25 },
         )
-        // Time to first fix after every start or continuation, counting only fixes of that recorder segment.
-        out["timeToFirstFix"] = s.eventsOf(EventType.START, EventType.CONTINUE).map { e ->
-            val own = sorted.filter { segmentOf(it.seq) == e.seq && it.utcMs >= e.utcMs }
-            val first = own.firstOrNull()
-            val good = own.firstOrNull { (it.accuracyM ?: Float.MAX_VALUE) <= params.maxAccuracyM }
-            if (first == null || first.utcMs - e.utcMs > TTFF_WARN_MS) {
-                add(
-                    Severity.INFO, Area.GPS, "TTFF_LONG", e.utcMs,
-                    "After ${e.type} the first fix came ${first?.let { "after ${dur(it.utcMs - e.utcMs)}" } ?: "never in this recorder segment"}.",
-                    listOf("cold start or poor sky view", "location permission or GPS provider off"),
-                )
-            }
-            linkedMapOf("after" to e.type, "at" to s.rel(e.utcMs), "firstFix" to first?.let { dur(it.utcMs - e.utcMs) }, "firstUsableFix" to good?.let { dur(it.utcMs - e.utcMs) })
+        // Acquisition: from each start or continuation to the first fix of that recorder segment. Reported as a figure;
+        // a warning only above GPS_ACQUISITION_MS. Gaps before that first fix are acquisition, not reception gaps.
+        val gpsAcq = acquisitions(sorted.map { it.seq to it.utcMs }, connect = null)
+        out["acquisition"] = gpsAcq.map { a ->
+            val good = sorted.firstOrNull { segmentOf(it.seq) == a.opener.seq && it.utcMs >= a.opener.utcMs && (it.accuracyM ?: Float.MAX_VALUE) <= params.maxAccuracyM }
+            reportAcquisition(a, Area.GPS, "GPS_ACQUISITION", GPS_ACQUISITION_MS, "fix", listOf("cold start or poor sky view", "location permission or GPS provider off"))
+            linkedMapOf(
+                "after" to a.opener.type, "at" to s.rel(a.opener.utcMs), "firstFix" to a.firstSample?.let { dur(it - a.opener.utcMs) },
+                "firstUsableFix" to good?.let { dur(it.utcMs - a.opener.utcMs) }, "noFixUntilSegmentEnd" to (a.firstSample == null),
+            )
         }
         // Reception gaps inside active time, including the edges of each active interval.
         val gaps = mutableListOf<Map<String, Any?>>()
@@ -569,6 +586,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
                 val from = a?.utcMs ?: iv.startMs
                 val to = b?.utcMs ?: iv.endMs
                 if (to - from <= params.maxGapMs) continue
+                if (a == null && isAcquisition(iv, to, gpsAcq)) continue
                 val dist = if (a != null && b != null) haversineM(a.fix(), b.fix()) else null
                 val lost = s.eventsOf(EventType.GPS_LOST).firstOrNull { it.utcMs in (from - 1_000)..to }
                 val edge = when {
@@ -579,7 +597,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
                 }
                 gaps += linkedMapOf("start" to s.rel(from), "duration" to dur(to - from), "straightLineM" to fmt(dist), "edge" to edge, "gpsLost" to lost?.detail)
                 val causes = buildList {
-                    if (edge == "interval start") add("the receiver was (re)acquiring satellites after the start, resume or continuation")
+                    if (edge == "interval start") add("the receiver was reacquiring satellites after the resume")
                     add("lost sky view (tunnel, dense trees, buildings)")
                     add("the system throttled or stopped location updates (battery saver, background restrictions)")
                     lost?.let { add("a GPS_LOST event was recorded: ${it.detail}") }
@@ -606,7 +624,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         }
         out["gpsEvents"] = s.eventsOf(EventType.GPS_LOST, EventType.GPS_FIX).map { "${it.type} ${s.rel(it.utcMs)} ${it.detail.orEmpty()}" }
         // Every filter version this build implements; the delta shows what another version would change.
-        val versions = TrackVersions.available.mapValues { (_, p) -> TrackBuilder.fromStored(s.sport, s.fixes.map { it.fix() }, s.active, p).summary().distanceM }
+        val versions = TrackVersions.available.mapValues { (_, p) -> storedTrack(p).distanceM }
         out["distanceByFilterVersion"] = versions.mapKeys { "v${it.key}" }.mapValues { fmt(it.value) }
         if (versions.size < 2) out["filterNote"] = "only filter version(s) ${versions.keys} implemented in this build; no version comparison"
         return out
@@ -632,6 +650,16 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         if (medianInterval != null && (medianInterval < 700 || medianInterval > 1_500)) {
             add(Severity.WARNING, Area.HR, "HR_CADENCE", null, "Heart-rate notifications arrive every ${dur(medianInterval)} (median); a chest strap sends about one per second.", listOf("the strap batches notifications", "the BLE connection interval is unusual"))
         }
+        out["acquisition"] = hrAcq.map { a ->
+            reportAcquisition(
+                a, Area.HR, "HR_ACQUISITION", HR_ACQUISITION_MS, "heart-rate value",
+                listOf("the strap was not worn or not moistened yet", "the strap did not connect (out of range, battery, paired elsewhere)", "values were received but lost before saving"),
+            )
+            linkedMapOf(
+                "after" to a.opener.type, "at" to s.rel(a.opener.utcMs), "measuredFrom" to a.fromLabel,
+                "firstValue" to a.firstSample?.let { dur(it - a.from) }, "noValueUntilSegmentEnd" to (a.firstSample == null),
+            )
+        }
         out["dropouts"] = dropouts()
         out["connection"] = s.eventsOf(EventType.SENSOR_LOST, EventType.SENSOR_STREAMING).map { "${it.type} ${s.rel(it.utcMs)} ${it.detail.orEmpty()}" }
         out["reconnects"] = s.eventsOf(EventType.SENSOR_LOST).map { l ->
@@ -645,18 +673,60 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
     private class Stretch(val from: Long, val to: Long, val kind: String, val edge: String?)
 
     /**
+     * Time a sensor takes to deliver its first sample in a recorder segment (from START or CONTINUE, or from the
+     * strap's SENSOR_STREAMING event when it came before the first value). Without any sample, the time up to the
+     * end of the segment's active time counts, so a short segment is judged by the same rule.
+     */
+    private class Acquisition(val opener: Ev, val from: Long, val fromLabel: String, val firstSample: Long?, val until: Long) {
+        val ms: Long get() = maxOf(0L, (firstSample ?: until) - from)
+    }
+
+    private val hrAcq: List<Acquisition> by lazy { acquisitions(s.hr.map { it.seq to it.utcMs }, connect = EventType.SENSOR_STREAMING) }
+
+    /** The START or CONTINUE event of the recorder segment an active interval belongs to. */
+    private fun openerOf(iv: Interval): Ev? {
+        val start = s.events.lastOrNull { it.utcMs <= iv.startMs && it.eventType in OPENING } ?: return null
+        val seg = segmentOf(start.seq) ?: return null
+        return s.events.firstOrNull { it.seq == seg }
+    }
+
+    private fun acquisitions(samples: List<Pair<Long, Long>>, connect: EventType?): List<Acquisition> =
+        s.eventsOf(EventType.START, EventType.CONTINUE).mapNotNull { op ->
+            val intervals = s.active.filter { openerOf(it)?.seq == op.seq }
+            if (intervals.isEmpty()) return@mapNotNull null
+            val first = samples.filter { (seq, utc) -> segmentOf(seq) == op.seq && utc >= op.utcMs }.minOfOrNull { it.second }
+            val connected = connect?.let { t -> s.events.firstOrNull { it.eventType == t && segmentOf(it.seq) == op.seq } }
+            val useConnect = connected != null && (first == null || connected.utcMs <= first)
+            Acquisition(
+                op, if (useConnect) connected!!.utcMs else op.utcMs, if (useConnect) "${connected!!.type} ${s.rel(connected.utcMs)}" else op.type,
+                first, intervals.maxOf { it.endMs },
+            )
+        }
+
+    /** Whether a silence at the start of [iv] ending at [to] lies before the segment's first sample. */
+    private fun isAcquisition(iv: Interval, to: Long, acq: List<Acquisition>): Boolean {
+        val op = openerOf(iv) ?: return false
+        val a = acq.firstOrNull { it.opener.seq == op.seq } ?: return false
+        return to <= (a.firstSample ?: Long.MAX_VALUE)
+    }
+
+    private fun reportAcquisition(a: Acquisition, area: Area, code: String, limitMs: Long, what: String, causes: List<String>) {
+        if (a.ms <= limitMs) return
+        add(
+            Severity.WARNING, area, code, a.opener.utcMs,
+            if (a.firstSample != null) "The first $what came ${dur(a.ms)} after ${a.fromLabel} (limit ${dur(limitMs)})."
+            else "No $what in the ${dur(a.ms)} from ${a.fromLabel} to the end of this recorder segment's active time.",
+            causes,
+        )
+    }
+
+    /**
      * Stretches without a usable value, computed separately inside each active interval including its edges: no
      * notification at all, or notifications without contact or with 0 bpm. Time outside active intervals never
      * counts, so a pause or an interruption is not a dropout.
      */
     private fun dropouts(): List<Map<String, Any?>> {
         val sorted = s.hr.sortedBy { it.utcMs }
-        if (sorted.isEmpty()) {
-            if (s.row.str("sensor_id") != null && s.active.isNotEmpty()) {
-                add(Severity.WARNING, Area.HR, "HR_NONE", s.startUtcMs, "A strap was connected at the start but no heart-rate value was saved.", listOf("the strap never started streaming", "all values were lost before saving"))
-            }
-            return emptyList()
-        }
         val stretches = mutableListOf<Stretch>()
         for (iv in s.active) {
             val inside = sorted.filter { it.utcMs in iv }
@@ -664,6 +734,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
             val last = times.size - 2
             times.zipWithNext().forEachIndexed { i, (a, b) ->
                 if (b - a <= HR_GAP_MS) return@forEachIndexed
+                if (i == 0 && isAcquisition(iv, b, hrAcq)) return@forEachIndexed
                 val edge = when {
                     inside.isEmpty() -> "whole interval"
                     i == 0 -> "interval start"
@@ -694,7 +765,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
                 "Heart rate: ${dur(st.to - st.from)} with ${st.kind} while recording, from ${s.rel(st.from)}${st.edge?.let { " ($it)" } ?: ""}.",
                 buildList {
                     lost?.let { add("the strap connection was lost (SENSOR_LOST ${s.rel(it.utcMs)}${it.detail?.let { d -> ": $d" } ?: ""})") }
-                    opener?.takeIf { st.edge == "interval start" || st.edge == "whole interval" }?.let { add("the strap was still connecting after ${it.type}") }
+                    opener?.takeIf { it.eventType != EventType.RESUME && (st.edge == "interval start" || st.edge == "whole interval") }?.let { add("the strap was still connecting after ${it.type}") }
                     if (st.edge == "interval end" || st.edge == "whole interval") add("values received before the pause, stop or process death were not saved (write window), or the strap stopped sending")
                     late?.let { add("saving was late at the time (PERSIST_LATE ${s.rel(it.utcMs)})") }
                     if (st.kind != "no notification" || contactBefore == false) add("poor skin contact (dry electrodes, strap loose)")
@@ -902,7 +973,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         }
         val st = hrStats(s.hr.map { it.point() }, s.active)
         val corrections = CorrectionLayer(s.corrections)
-        val track = if (s.outdoor || s.fixes.isNotEmpty()) TrackBuilder.fromStored(s.sport, s.fixes.map { it.fix() }, s.active, params).summary() else null
+        val track = if (s.outdoor || s.fixes.isNotEmpty()) storedTrack(params) else null
         // Same formula as the app's SessionSummaries.store, with the filter of the stored algorithm version.
         val recomputed = linkedMapOf<String, Any?>(
             "elapsed_ms" to (s.endUtcMs - s.startUtcMs).coerceAtLeast(0),
@@ -948,12 +1019,16 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
     }
 
     companion object {
-        const val KNOWN_SUMMARY_VERSION = 1L
+        private val EVENTS = listOf("session_event")
+        private val HR = listOf("hr_sample")
+        private val GPS = listOf("location_fix")
         const val CLOCK_JUMP_MS = 2_000L
         const val EVENT_RESIDUAL_MS = 2_000L
         const val OUT_OF_ORDER_MS = 1_000L
         const val GPS_OFFSET_MS = 2_000L
-        const val TTFF_WARN_MS = 60_000L
+        private val OPENING = setOf(EventType.START, EventType.RESUME, EventType.CONTINUE)
+        const val HR_ACQUISITION_MS = 60_000L
+        const val GPS_ACQUISITION_MS = 120_000L
         const val HR_GAP_MS = 5_000L
         const val RR_RUN_GAP_MS = 3_000L
         const val RR_RUN_MIN_MS = 60_000L
