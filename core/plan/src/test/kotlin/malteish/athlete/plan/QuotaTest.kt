@@ -3,11 +3,11 @@ package malteish.athlete.plan
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -94,11 +94,12 @@ class QuotaTest {
     }
 
     @Test
-    fun `documents without quotas stay valid and export an empty list`() {
+    fun `documents without quotas stay valid and leave the list out`() {
         val app = Installation()
         app.importFixture()
         val plan = json(app.exchange.export(PLAN_ID)!!).jsonObject.getValue("plan").jsonObject
-        assertEquals(JsonArray(emptyList()), plan.getValue("quotas"))
+        // Left out, so that older app versions can still import the export.
+        assertFalse("quotas" in plan)
         assertTrue(app.head.state.toPlan().quotas.isEmpty())
     }
 

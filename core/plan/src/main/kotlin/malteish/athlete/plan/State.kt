@@ -136,7 +136,10 @@ fun PlanState.toEntityJson(id: EntityId): JsonObject {
             id.kind == EntityKind.PLAN -> entities.keys.filter { it.kind == childKind }.sortedWith(topLevelOrder(childKind))
             else -> children(id).filter { it.kind == childKind }
         }
-        if (members.isNotEmpty() || id.kind == EntityKind.PLAN) out[childKind.collection!!] = JsonArray(members.map(::toEntityJson))
+        // Quotas were added to format v1 later: an empty list is left out so that plans without
+        // quotas stay byte-identical (same revision ids) and readable by older app versions.
+        val optional = childKind == EntityKind.QUOTA || id.kind != EntityKind.PLAN
+        if (members.isNotEmpty() || !optional) out[childKind.collection!!] = JsonArray(members.map(::toEntityJson))
     }
     return JsonObject(out)
 }
