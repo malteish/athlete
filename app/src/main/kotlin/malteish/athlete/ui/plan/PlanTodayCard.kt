@@ -17,7 +17,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
 import malteish.athlete.plan.TableCsv
-import malteish.athlete.plan.weekStartOf
 import malteish.athlete.recording.Volumes
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -55,8 +54,8 @@ fun PlanTodayCard(navigator: Navigator, vm: PlanViewModel = viewModel()) {
             }
         }
         d.plans.forEach { p ->
-            // The plan's own week (a plan week, else Monday-based), as on the plan page.
-            val b = d.tracker.weeklyBalance(p.planId, p.plan.weekStartOf(today), paused)
+            // The plan's own week (core:plan Weeks.kt), as on the plan page.
+            val b = d.tracker.weeklyBalance(p.planId, d.weekOf(p.planId, today), paused, d.quotas)
             if (!b.isEmpty) Text(
                 p.plan.name + " · " + balanceText(b),
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanDetail(p.planId)) }.padding(vertical = 4.dp),

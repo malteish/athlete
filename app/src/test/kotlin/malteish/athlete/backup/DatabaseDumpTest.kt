@@ -16,7 +16,29 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import androidx.sqlite.SQLiteStatement
+import java.time.Instant
+import java.time.LocalDate
+import malteish.athlete.data.ACTIVITY_ROWS_SQL
+import malteish.athlete.data.ActivityRow
 import malteish.athlete.data.AppDatabase
+import malteish.athlete.data.PlanKeyEntity
+import malteish.athlete.data.PlanLinkEntity
+import malteish.athlete.data.PlanRevisionEntity
+import malteish.athlete.data.PlanRows
+import malteish.athlete.data.PlanWeekEntity
+import malteish.athlete.plan.ActivityRef
+import malteish.athlete.plan.Catalog
+import malteish.athlete.plan.ClosedWeek
+import malteish.athlete.plan.CountedBy
+import malteish.athlete.plan.PlanData
+import malteish.athlete.plan.PlanWeek
+import malteish.athlete.plan.Quota
+import malteish.athlete.plan.QuotaCountOf
+import malteish.athlete.plan.QuotaKind
+import malteish.athlete.plan.QuotaTarget
+import malteish.athlete.plan.WeekQuota
+import malteish.athlete.plan.toJson
 import org.junit.After
 import org.junit.Test
 
@@ -59,6 +81,20 @@ class DatabaseDumpTest {
     /** The same plan with one weekly quota. */
     private val QUOTA_STATE =
         """{"plan/plan":{"name":"Winter block A","timeZone":"Europe/Berlin"},"quota/easy-run":{"kind":"endurance","order":0,"sport":"run","timesPerWeek":2,"title":"Easy run"}}"""
+
+    private val EASY_RUN = Quota("easy-run", "Easy run", QuotaKind.ENDURANCE, 2, sport = "run")
+    private val EASY_RUN_ID = "0194f7a0-0000-7000-8000-000000000012"
+
+    /** A pinned quota as the app stores it in plan_link.target: the run was started from the quota. */
+    private val QUOTA_TARGET = QuotaTarget(
+        planId = "winter-a", quotaKey = "easy-run", quotaInternalId = EASY_RUN_ID, planRevision = "r4-333333333333",
+        timeZone = "Europe/Berlin", quota = EASY_RUN, localDate = "2026-12-06", countedBy = CountedBy.STARTED.id, pinnedAtUtcMs = 1765100004000,
+    ).toJson()
+
+    /** A finished week as the app stores it in plan_week.content. */
+    private val CLOSED_WEEK = ClosedWeek(
+        "winter-a", "2026-11-23", "2026-11-29", "r4-333333333333", "Europe/Berlin", listOf(WeekQuota(EASY_RUN_ID, EASY_RUN)), 1765200000000,
+    ).toJson()
 
     private fun fill(
         c: SQLiteConnection,
@@ -138,12 +174,13 @@ class DatabaseDumpTest {
             c.execSQL("INSERT INTO plan_link (id, activity_id, activity_kind, plan_id, session_key, session_internal_id, target, created_utc_ms, revoked_utc_ms) VALUES ('l1', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100000000, 1765100001000)")
             c.execSQL("INSERT INTO plan_link (id, activity_id, activity_kind, plan_id, session_key, session_internal_id, target, created_utc_ms, revoked_utc_ms) VALUES ('l2', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100001000, NULL)")
             if (withQuotas) {
-                // Weekly quotas (version 11): a revision with a quota, the endurance session counted for it, and a
-                // revoked quota link (an automatic count the user detached).
+                // Weekly quotas (version 12): a revision with a quota, the endurance session started from it (a real
+                // pinned QuotaTarget), an earlier revoked quota link, and a stored finished week.
                 c.execSQL("INSERT INTO plan_revision VALUES ('winter-a', 'r4-333333333333', 4, 'r3-2c8eac3593c7', '$QUOTA_STATE', 'LOCAL', NULL, 1765000300000)")
-                c.execSQL("INSERT INTO plan_key VALUES ('winter-a', 'quota', 'easy-run', '0194f7a0-0000-7000-8000-000000000012')")
-                c.execSQL("INSERT INTO plan_link VALUES ('l3', '$sid', 'endurance', 'winter-a', 'easy-run', '0194f7a0-0000-7000-8000-000000000012', '{\"quotaKey\":\"easy-run\"}', 1765100002000, 1765100003000, 'quota')")
-                c.execSQL("INSERT INTO plan_link VALUES ('l4', '$sid', 'endurance', 'winter-a', 'easy-run', '0194f7a0-0000-7000-8000-000000000012', '{\"quotaKey\":\"easy-run\"}', 1765100004000, NULL, 'quota')")
+                c.execSQL("INSERT INTO plan_key VALUES ('winter-a', 'quota', 'easy-run', '$EASY_RUN_ID')")
+                c.execSQL("INSERT INTO plan_link VALUES ('l3', '$sid', 'endurance', 'winter-a', 'easy-run', '$EASY_RUN_ID', '$QUOTA_TARGET', 1765100002000, 1765100003000, 'quota')")
+                c.execSQL("INSERT INTO plan_link VALUES ('l4', '$sid', 'endurance', 'winter-a', 'easy-run', '$EASY_RUN_ID', '$QUOTA_TARGET', 1765100004000, NULL, 'quota')")
+                c.execSQL("INSERT INTO plan_week VALUES ('winter-a', '2026-11-23', '2026-11-29', '$CLOSED_WEEK', 1765200000000)")
             }
             c.execSQL("INSERT INTO plan_ability VALUES ('local:grip', 'Griff „stark“', 1765000000000)")
             val fallback = if (withTraining) ", NULL, NULL" else ""
@@ -547,8 +584,39 @@ class DatabaseDumpTest {
             assertEquals(QUOTA_STATE, it.getText(0))
         }
         assertNull(DatabaseDump.referenceProblem(target))
+
+        // The restored rows mean the same to the app: the run counts for the quota it was started from, in its week,
+        // and the stored finished week still asks for what it asked for.
+        val d = planData(target, Instant.parse("2026-12-20T12:00:00Z").toEpochMilli())
+        assertEquals(QuotaCountOf("winter-a", "easy-run", EASY_RUN, CountedBy.STARTED), d.quotaCount("endurance", sid))
+        val week = d.weekOf("winter-a", LocalDate.parse("2026-12-06"))
+        assertEquals(PlanWeek(LocalDate.parse("2026-11-30"), LocalDate.parse("2026-12-06")), week)
+        val row = d.tracker.weeklyBalance("winter-a", week, emptySet(), d.quotas).quotas.single()
+        assertEquals(Triple("easy-run", 2, listOf(ActivityRef("endurance", sid))), Triple(row.quotaKey, row.times, row.counted.map { it.activity }))
+        val stored = d.tracker.weeklyBalance("winter-a", LocalDate.parse("2026-11-25"), emptySet()).quotas.single()
+        assertEquals(Triple("easy-run", 2, 0), Triple(stored.quotaKey, stored.times, stored.count))
+        assertEquals(listOf(PlanWeek(LocalDate.parse("2026-11-23"), LocalDate.parse("2026-11-29"))), d.quotas.closedWeeks("winter-a").map { it.week })
         source.close()
         target.close()
+    }
+
+    /** The app's plan data over the rows of [c], read with the same queries the DAO uses. */
+    private fun planData(c: SQLiteConnection, now: Long): PlanData {
+        fun <T> rows(sql: String, map: (SQLiteStatement) -> T): List<T> = c.prepare(sql).use { st -> buildList { while (st.step()) add(map(st)) } }
+        fun SQLiteStatement.text(i: Int): String? = if (isNull(i)) null else getText(i)
+        val revisions = rows("SELECT plan_id, id, number, parent_id, state, source, document_identity, created_utc_ms FROM plan_revision ORDER BY plan_id, number") {
+            PlanRevisionEntity(it.getText(0), it.getText(1), it.getLong(2).toInt(), it.text(3), it.getText(4), it.getText(5), it.text(6), it.getLong(7))
+        }
+        val keys = rows("SELECT plan_id, kind, `key`, internal_id FROM plan_key") { PlanKeyEntity(it.getText(0), it.getText(1), it.getText(2), it.getText(3)) }
+        val links = rows("SELECT id, activity_id, activity_kind, plan_id, session_key, session_internal_id, target, created_utc_ms, revoked_utc_ms, target_type FROM plan_link ORDER BY rowid") {
+            PlanLinkEntity(
+                it.getText(0), it.getText(1), it.getText(2), it.getText(3), it.getText(4), it.getText(5), it.getText(6), it.getLong(7),
+                if (it.isNull(8)) null else it.getLong(8), it.getText(9),
+            )
+        }
+        val weeks = rows("SELECT plan_id, start_date, end_date, content, closed_utc_ms FROM plan_week") { PlanWeekEntity(it.getText(0), it.getText(1), it.getText(2), it.getText(3), it.getLong(4)) }
+        val activities = rows(ACTIVITY_ROWS_SQL) { ActivityRow(it.getText(0), it.getText(1), it.getText(2), it.text(3), it.text(4), it.getLong(5), it.getLong(6) == 1L) }
+        return PlanData(PlanRows(revisions, keys, links = links, weeks = weeks), activities, Catalog(), now)
     }
 
     @Test

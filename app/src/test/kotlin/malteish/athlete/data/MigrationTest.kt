@@ -304,6 +304,13 @@ class MigrationTest {
             check(row.step())
             assertEquals(1, row.getLong(0))
         }
+        // Stored finished weeks: one row per plan and week start.
+        connection.execSQL("INSERT INTO plan_week VALUES ('p', '2027-02-01', '2027-02-07', '{}', 3)")
+        connection.prepare("SELECT end_date, closed_utc_ms FROM plan_week WHERE plan_id = 'p' AND start_date = '2027-02-01'").use { row ->
+            check(row.step())
+            assertEquals("2027-02-07", row.getText(0))
+            assertEquals(3, row.getLong(1))
+        }
     }
 
     @Test

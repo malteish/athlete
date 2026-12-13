@@ -296,6 +296,13 @@
     <string name="today_next_session">Next planned session</string>
     <string name="today_open_session">Open session</string>
     <!-- Weekly quotas ("Wochenvorgaben"), decided 2026-12-13 -->
+    <string name="plan_week_range">Week %1$s – %2$s</string>
+    <string name="quota_progress_plain">%1$s — %2$d of %3$d</string>
+    <string name="quota_removed">no longer in the plan</string>
+    <string name="quota_removed_hint">This quota no longer applied in this week. The workouts below stay counted; nothing more is owed.</string>
+    <string name="quota_in_progress">in progress: %1$d</string>
+    <string name="quota_running">In progress: counts once it is finished</string>
+    <string name="quota_not_this_week">This quota did not apply in this week.</string>
     <string name="quota_section">Weekly quotas</string>
     <string name="quota_explain">A plan says how often you train; a template says what one strength session contains. A weekly quota needs no date or time.</string>
     <string name="quota_progress">%1$s — %2$d of %3$d this week</string>
@@ -309,10 +316,10 @@
     <string name="quota_more">One more per week</string>
     <string name="quota_template">Template</string>
     <string name="quota_sport">Sport</string>
-    <string name="quota_template_none">No template: starts an empty workout</string>
+    <string name="quota_template_none">No template: any strength workout</string>
     <string name="quota_template_missing">Template missing (deleted). Choose another one or none.</string>
     <string name="quota_no_templates">No strength templates yet. Create one in the strength area first, or save without one.</string>
-    <string name="quota_sport_any">Any sport (counts only when assigned)</string>
+    <string name="quota_sport_any">Any sport: any endurance workout</string>
     <string name="quota_valid_from">Applies from (optional)</string>
     <string name="quota_valid_until">Applies until (optional)</string>
     <string name="quota_valid_hint">Without dates the quota applies from the week you add it, with no end.</string>
@@ -330,16 +337,16 @@
     <string name="quota_paused">Week paused</string>
     <string name="quota_copy">Copy</string>
     <string name="quota_copy_name">%1$s (copy)</string>
-    <string name="quota_remove_text">Remove this weekly quota from the plan? Workouts already counted stay counted, and earlier weeks stay as they were.</string>
+    <string name="quota_remove_text">Remove this weekly quota from the plan? Workouts that already counted this week stay counted; what is still open is no longer owed. Earlier weeks stay as they ended.</string>
     <string name="quota_gone">This weekly quota is no longer in the plan.</string>
     <string name="quota_now">Now in the plan: %1$s</string>
-    <string name="quota_auto_hint">Workouts started from the template, and endurance workouts of the chosen sport, count automatically. You can undo an automatic count on the workout\'s page.</string>
-    <string name="quota_history_hint">Changing a quota changes this and later weeks. Weeks that are over keep what the quota said then.</string>
+    <string name="quota_auto_hint">Finished workouts count automatically when they clearly match: a strength workout from the template (without a template: any strength workout), an endurance workout of the sport (without a sport: any endurance workout). A quota with a template or sport goes first. You can undo an automatic count on the workout\'s page.</string>
+    <string name="quota_history_hint">Changing a quota changes this and later weeks. A week that is over stays as it ended.</string>
     <string name="plan_link_quota">Counts for the weekly quota %1$s (%2$s)</string>
     <string name="plan_link_auto">Counted automatically for the weekly quota %1$s</string>
     <string name="plan_link_auto_remove">Do not count</string>
     <string name="plan_link_open_quota">Open weekly quota</string>
     <string name="plan_link_quotas">Weekly quotas of that week</string>
     <string name="plan_link_sessions">Planned sessions</string>
-    <string name="plan_link_quota_confirm">The workout will count for this weekly quota as the plan has it now.</string>
+    <string name="plan_link_quota_confirm">The workout will count for this weekly quota as it applied in the workout\'s week.</string>
 </resources>

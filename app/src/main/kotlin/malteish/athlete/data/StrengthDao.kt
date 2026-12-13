@@ -207,9 +207,14 @@ interface StrengthDao {
     @Query("DELETE FROM strength_workout WHERE id = :id")
     suspend fun deleteWorkoutRow(id: String)
 
-    /** Explicit, final deletion of a workout with everything in it (spec 1.2, 3.3). */
+    /** Plan links of a strength workout (spec 3.3: deleting is final, links included). */
+    @Query("DELETE FROM plan_link WHERE activity_kind = 'strength' AND activity_id = :id")
+    suspend fun deletePlanLinks(id: String)
+
+    /** Explicit, final deletion of a workout with everything in it, its plan links too (spec 1.2, 3.3). */
     @Transaction
     suspend fun deleteWorkout(id: String) {
+        deletePlanLinks(id)
         deleteWorkoutCorrections(id)
         deleteWorkoutSets(id)
         deleteWorkoutEntries(id)

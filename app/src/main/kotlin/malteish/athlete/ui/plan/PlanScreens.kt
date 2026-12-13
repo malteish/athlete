@@ -38,6 +38,7 @@ import malteish.athlete.plan.BalanceStatus
 import malteish.athlete.plan.PlanData
 import malteish.athlete.plan.PlanEdits
 import malteish.athlete.plan.PlanInfo
+import malteish.athlete.plan.PlanWeek
 import malteish.athlete.plan.Priority
 import malteish.athlete.plan.RevisionSource
 import malteish.athlete.plan.Session
@@ -108,14 +109,20 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (S
     )
 }
 
-/** Monday-based week of [date], or the plan week that contains it. */
-fun weekOf(info: PlanInfo, date: LocalDate): Pair<LocalDate, Week?> {
-    val week = info.plan.weeks.lastOrNull { w ->
-        val start = LocalDate.parse(w.startDate)
-        !date.isBefore(start) && date.isBefore(start.plusDays(7))
-    }
-    return (week?.let { LocalDate.parse(it.startDate) } ?: malteish.athlete.plan.GoalProgress.weekStart(date)) to week
+/**
+ * The week of [date] in the plan (core:plan Weeks.kt, the same for every screen and the export), with the plan week
+ * that starts it, if any.
+ */
+fun weekOf(d: PlanData, info: PlanInfo, date: LocalDate): Pair<PlanWeek, Week?> {
+    val span = d.weekOf(info.planId, date)
+    return span to info.plan.weeks.lastOrNull { it.startDate == span.start.toString() }
 }
+
+/** "Week of 1 Feb", or "Week 10 Feb – 14 Feb" for a week shorter than seven days. */
+@Composable
+fun weekTitle(week: PlanWeek): String =
+    if (week.end == week.start.plusDays(6)) stringResource(R.string.plan_week_of, dateText(week.start))
+    else stringResource(R.string.plan_week_range, dateText(week.start), dateText(week.end))
 
 /** One plan: its weeks with planned sessions and their state, and everything that changes the plan. */
 @Composable
@@ -131,7 +138,8 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
     val firstDate = info.sessions.firstOrNull()?.localDate?.let(LocalDate::parse)
     val today = vm.today()
     val anchor = weekText?.let(LocalDate::parse) ?: if (firstDate != null && firstDate.isAfter(today)) firstDate else today
-    val (weekStart, week) = weekOf(info, anchor)
+    val (span, week) = weekOf(d, info, anchor)
+    val weekStart = span.start
     var copying by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -144,11 +152,12 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
             info.plan.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             if (info.plan.goals.isNotEmpty()) Muted(stringResource(R.string.plan_serves, info.plan.goals.joinToString { d.goalTitle(it) }))
         }
-        val balance = d.tracker.weeklyBalance(planId, weekStart, paused)
-        SectionCard(stringResource(R.string.plan_week_of, dateText(weekStart))) {
+        val balance = d.tracker.weeklyBalance(planId, span, paused, d.quotas)
+        SectionCard(weekTitle(span)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { weekText = weekStart.minusDays(7).toString() }) { Text(stringResource(R.string.plan_week_prev)) }
-                TextButton(onClick = { weekText = weekStart.plusDays(7).toString() }) { Text(stringResource(R.string.plan_week_next)) }
+                // The day before and after this week: weeks can be shorter than seven days next to a plan week.
+                TextButton(onClick = { weekText = span.start.minusDays(1).toString() }) { Text(stringResource(R.string.plan_week_prev)) }
+                TextButton(onClick = { weekText = span.end.plusDays(1).toString() }) { Text(stringResource(R.string.plan_week_next)) }
             }
             week?.let { w ->
                 Muted(stringResource(R.string.plan_week_type, weekTypeText(w.type.name), w.phase?.let { p -> info.plan.phases.firstOrNull { it.key == p }?.name } ?: "–"))
@@ -176,16 +185,16 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
         }
         SectionCard(stringResource(R.string.quota_section)) {
             // Quotas of the week shown above: what they asked for then, and what counted (Quotas.kt).
-            val thisWeek = !today.isBefore(weekStart) && today.isBefore(weekStart.plusDays(7))
-            balance.quotas.forEach { q -> QuotaRow(planId, q, d, vm, navigator, showStart = thisWeek) }
+            val thisWeek = today in span
+            balance.quotas.forEach { q -> QuotaRow(planId, q, d, vm, navigator, week = span, showStart = thisWeek) }
             if (info.quotas.isEmpty()) Muted(stringResource(R.string.quota_explain))
             OutlinedButton(onClick = { navigator.push(Route.PlanQuotaEdit(planId, "")) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.quota_add))
             }
         }
         SectionCard(stringResource(R.string.plan_all_sessions)) {
-            info.sessions.groupBy { weekOf(info, LocalDate.parse(it.localDate)).first }.forEach { (start, list) ->
-                TextButton(onClick = { weekText = start.toString() }) { Text(stringResource(R.string.plan_week_of, dateText(start)) + " · " + list.size) }
+            info.sessions.groupBy { weekOf(d, info, LocalDate.parse(it.localDate)).first }.forEach { (w, list) ->
+                TextButton(onClick = { weekText = w.start.toString() }) { Text(weekTitle(w) + " · " + list.size) }
             }
         }
         SectionCard(stringResource(R.string.plan_change)) {
@@ -315,13 +324,16 @@ fun candidates(d: PlanData, date: LocalDate, days: Long = 7): List<Pair<PlanInfo
 @Composable
 fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: PlanViewModel, navigator: Navigator) {
     val data by vm.data.collectAsStateWithLifecycle()
+    val paused by vm.pausedDays.collectAsStateWithLifecycle()
     val d = data ?: return
-    val link = d.links[activityId]
-    val quotaLink = d.quotaLinks[activityId]
-    val automatic = if (link == null && quotaLink == null) d.automaticQuota(activityId) else null
+    val link = d.link(kind, activityId)
+    val quotaLink = d.quotaLink(kind, activityId)
+    val automatic = if (link == null && quotaLink == null) d.quotaCount(kind, activityId) else null
     var choosing by rememberSaveable { mutableStateOf(false) }
     var confirmKey by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmQuota by rememberSaveable { mutableStateOf<String?>(null) }
+    // The quota pages open on this workout's week, also when it is over.
+    val weekOfWorkout = { planId: String -> d.weekOf(planId, localDate).start.toString() }
     SectionCard(stringResource(R.string.plan_link_title)) {
         when {
             link != null -> {
@@ -330,7 +342,7 @@ fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: Pla
                 Muted(stringResource(R.string.plan_link_target, dateText(t.localDate), t.planRevision))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { navigator.push(Route.PlannedSession(t.planId, t.sessionKey)) }) { Text(stringResource(R.string.plan_link_open)) }
-                    OutlinedButton(onClick = { vm.unlink(activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
+                    OutlinedButton(onClick = { vm.unlink(kind, activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
                 }
                 Muted(stringResource(R.string.plan_link_undo_hint))
             }
@@ -339,18 +351,19 @@ fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: Pla
                 Text(t.quota.title, style = MaterialTheme.typography.titleSmall)
                 Muted(stringResource(R.string.plan_link_quota, t.quota.title, countedByText(malteish.athlete.plan.CountedBy.byId(t.countedBy) ?: malteish.athlete.plan.CountedBy.ASSIGNED)))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { navigator.push(Route.PlanQuota(t.planId, t.quotaKey)) }) { Text(stringResource(R.string.plan_link_open_quota)) }
-                    OutlinedButton(onClick = { vm.unlink(activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
+                    OutlinedButton(onClick = { navigator.push(Route.PlanQuota(t.planId, t.quotaKey, weekOfWorkout(t.planId))) }) { Text(stringResource(R.string.plan_link_open_quota)) }
+                    OutlinedButton(onClick = { vm.unlink(kind, activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
                 }
                 Muted(stringResource(R.string.plan_link_undo_hint))
             }
             automatic != null -> {
-                val (planId, quota) = automatic
-                Text(quota.title, style = MaterialTheme.typography.titleSmall)
-                Muted(stringResource(R.string.plan_link_auto, quota.title))
+                Text(automatic.quota.title, style = MaterialTheme.typography.titleSmall)
+                Muted(stringResource(R.string.plan_link_auto, automatic.quota.title))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { navigator.push(Route.PlanQuota(planId, quota.key)) }) { Text(stringResource(R.string.plan_link_open_quota)) }
-                    OutlinedButton(onClick = { vm.detachAutomatic(activityId, kind, planId, quota, localDate) }) { Text(stringResource(R.string.plan_link_auto_remove)) }
+                    OutlinedButton(onClick = { navigator.push(Route.PlanQuota(automatic.planId, automatic.quotaKey, weekOfWorkout(automatic.planId))) }) {
+                        Text(stringResource(R.string.plan_link_open_quota))
+                    }
+                    OutlinedButton(onClick = { vm.detachAutomatic(activityId, kind, localDate) }) { Text(stringResource(R.string.plan_link_auto_remove)) }
                     OutlinedButton(onClick = { choosing = true }) { Text(stringResource(R.string.plan_link_assign)) }
                 }
             }
@@ -362,7 +375,9 @@ fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: Pla
     }
     if (choosing) {
         val list = candidates(d, localDate)
-        val quotas = d.quotaWeek(localDate, emptySet()).filter { it.second.current != null }
+        // The quotas of this workout's own week that apply on its day, as that week asked for them (also when the
+        // quota was changed or removed since).
+        val quotas = d.assignable(localDate, paused)
         AlertDialog(
             onDismissRequest = { choosing = false },
             title = { Text(stringResource(R.string.plan_link_assign)) },
@@ -376,8 +391,8 @@ fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: Pla
                                 .clickable(role = Role.Button) { confirmQuota = "${p.planId}|${q.quotaKey}"; choosing = false }
                                 .padding(vertical = 6.dp),
                         ) {
-                            Text(stringResource(R.string.quota_progress, q.quota.title, q.count, q.times))
-                            Muted(p.plan.name)
+                            Text(stringResource(R.string.quota_progress_plain, q.quota.title, q.count, q.times))
+                            Muted(p.plan.name + " · " + weekTitle(d.weekOf(p.planId, localDate)))
                         }
                     }
                     if (list.isNotEmpty() && quotas.isNotEmpty()) Text(stringResource(R.string.plan_link_sessions), style = MaterialTheme.typography.labelLarge)
@@ -418,7 +433,7 @@ fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: Pla
     }
     confirmQuota?.let { pk ->
         val (planId, key) = pk.split('|', limit = 2).let { it[0] to it[1] }
-        val quota = d.plan(planId)?.quotas?.firstOrNull { it.key == key }
+        val quota = d.assignable(localDate, paused).firstOrNull { (p, q) -> p.planId == planId && q.quotaKey == key }?.second?.quota
         AlertDialog(
             onDismissRequest = { confirmQuota = null },
             title = { Text(stringResource(R.string.plan_link_confirm_title)) },

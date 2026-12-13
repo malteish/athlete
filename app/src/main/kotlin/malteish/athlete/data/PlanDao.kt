@@ -17,6 +17,8 @@ data class PlanRows(
     val goals: List<GoalEntity> = emptyList(),
     val milestones: List<GoalMilestoneEntity> = emptyList(),
     val entries: List<GoalEntryEntity> = emptyList(),
+    /** Stored finished weeks (version 11). */
+    val weeks: List<PlanWeekEntity> = emptyList(),
 )
 
 /** An endurance session with its derived figures, for plan-vs-actual, volumes and the calendar. */
@@ -50,7 +52,10 @@ const val ENDURANCE_SQL = """
 
 const val SESSION_CORRECTIONS_SQL = "SELECT *, rowid AS seq FROM session_correction ORDER BY rowid"
 
-/** A workout as plan quotas count it (core:plan `PlanActivity`). [sport] is the stored recording sport name. */
+/**
+ * A workout as plan quotas count it (core:plan `PlanActivity`). [sport] is the stored recording sport name. Only a
+ * [finished] workout counts; a running or interrupted one is shown as in progress.
+ */
 data class ActivityRow(
     val id: String,
     val kind: String,
@@ -58,12 +63,15 @@ data class ActivityRow(
     val sport: String?,
     val templateId: String?,
     val startUtcMs: Long,
+    val finished: Boolean = true,
 )
 
 const val ACTIVITY_ROWS_SQL = """
-    SELECT id, 'endurance' AS kind, local_date AS localDate, sport AS sport, CAST(NULL AS TEXT) AS templateId, start_utc_ms AS startUtcMs FROM session
+    SELECT id, 'endurance' AS kind, local_date AS localDate, sport AS sport, CAST(NULL AS TEXT) AS templateId, start_utc_ms AS startUtcMs,
+           (state = 'FINISHED') AS finished FROM session
     UNION ALL
-    SELECT id, 'strength' AS kind, local_date AS localDate, CAST(NULL AS TEXT) AS sport, template_id AS templateId, start_utc_ms AS startUtcMs FROM strength_workout
+    SELECT id, 'strength' AS kind, local_date AS localDate, CAST(NULL AS TEXT) AS sport, template_id AS templateId, start_utc_ms AS startUtcMs,
+           (state = 'finished') AS finished FROM strength_workout
 """
 
 class EnduranceSnapshot(val endurance: List<EnduranceRow>, val corrections: List<StoredCorrection>)
@@ -110,6 +118,12 @@ interface PlanDao {
     @Query("SELECT * FROM plan_ability ORDER BY name")
     fun observeAbilities(): Flow<List<PlanAbilityEntity>>
 
+    @Query("SELECT * FROM plan_week ORDER BY plan_id, start_date")
+    fun observeWeeks(): Flow<List<PlanWeekEntity>>
+
+    @Query("SELECT * FROM plan_week ORDER BY plan_id, start_date")
+    suspend fun weeks(): List<PlanWeekEntity>
+
     @Query("SELECT * FROM goal ORDER BY created_utc_ms")
     fun observeGoals(): Flow<List<GoalEntity>>
 
@@ -119,7 +133,6 @@ interface PlanDao {
     @Query("SELECT * FROM goal_entry ORDER BY local_date, created_utc_ms")
     fun observeEntries(): Flow<List<GoalEntryEntity>>
 
-    /** IDs of every endurance session and strength workout; a link to an activity that is gone does not count. */
     /** Every workout, endurance and strength, for links and quota counting. */
     @Query(ACTIVITY_ROWS_SQL)
     fun observeActivities(): Flow<List<ActivityRow>>
@@ -152,7 +165,7 @@ interface PlanDao {
     suspend fun entries(): List<GoalEntryEntity>
 
     @Transaction
-    suspend fun all(): PlanRows = PlanRows(revisions(), keys(), documents(), links(), abilities(), goals(), milestones(), entries())
+    suspend fun all(): PlanRows = PlanRows(revisions(), keys(), documents(), links(), abilities(), goals(), milestones(), entries(), weeks())
 
     @Insert
     suspend fun insertRevisions(rows: List<PlanRevisionEntity>)
@@ -166,14 +179,37 @@ interface PlanDao {
     @Query("DELETE FROM plan_document WHERE plan_id = :planId AND document_identity = :identity")
     suspend fun deleteDocument(planId: String, identity: String)
 
-    /** Writes what one plan transaction committed, all or nothing. */
+    /**
+     * Writes what one plan transaction committed, all or nothing, with the automatic quota counts the change would
+     * otherwise have taken away ([links], core:plan QuotaBook.keptCounts).
+     */
     @Transaction
-    suspend fun writeCommits(revisions: List<PlanRevisionEntity>, keys: List<PlanKeyEntity>, forget: List<PlanDocumentEntity>, remember: List<PlanDocumentEntity>) {
+    suspend fun writeCommits(
+        revisions: List<PlanRevisionEntity>,
+        keys: List<PlanKeyEntity>,
+        forget: List<PlanDocumentEntity>,
+        remember: List<PlanDocumentEntity>,
+        links: List<PlanLinkEntity> = emptyList(),
+    ) {
         insertRevisions(revisions)
         insertKeys(keys)
         forget.forEach { deleteDocument(it.planId, it.documentIdentity) }
         upsertDocuments(remember)
+        links.forEach { relink(it) }
     }
+
+    @Insert
+    suspend fun insertWeeks(rows: List<PlanWeekEntity>)
+
+    /** Stores finished weeks and the automatic counts that became facts with them, all or nothing. */
+    @Transaction
+    suspend fun writeFacts(weeks: List<PlanWeekEntity>, links: List<PlanLinkEntity>) {
+        insertWeeks(weeks)
+        links.forEach { relink(it) }
+    }
+
+    @Query("DELETE FROM plan_week WHERE plan_id = :planId")
+    suspend fun deleteWeeks(planId: String)
 
     @Query("DELETE FROM plan_revision WHERE plan_id = :planId")
     suspend fun deleteRevisions(planId: String)
@@ -190,18 +226,20 @@ interface PlanDao {
         deleteRevisions(planId)
         deleteKeys(planId)
         deleteDocuments(planId)
+        deleteWeeks(planId)
     }
 
     @Insert
     suspend fun insertLink(link: PlanLinkEntity)
 
-    @Query("UPDATE plan_link SET revoked_utc_ms = :utcMs WHERE activity_id = :activityId AND revoked_utc_ms IS NULL")
-    suspend fun revokeLinks(activityId: String, utcMs: Long)
+    /** A workout is its kind and ID together: an endurance session and a strength workout may share an ID. */
+    @Query("UPDATE plan_link SET revoked_utc_ms = :utcMs WHERE activity_kind = :kind AND activity_id = :activityId AND revoked_utc_ms IS NULL")
+    suspend fun revokeLinks(kind: String, activityId: String, utcMs: Long)
 
     /** Replaces the link in force of an activity with [link] in one step. */
     @Transaction
     suspend fun relink(link: PlanLinkEntity) {
-        revokeLinks(link.activityId, link.createdUtcMs)
+        revokeLinks(link.activityKind, link.activityId, link.createdUtcMs)
         insertLink(link)
     }
 

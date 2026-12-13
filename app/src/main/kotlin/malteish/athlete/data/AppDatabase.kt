@@ -33,6 +33,7 @@ import androidx.sqlite.execSQL
         PlanKeyEntity::class,
         PlanDocumentEntity::class,
         PlanLinkEntity::class,
+        PlanWeekEntity::class,
         PlanAbilityEntity::class,
         GoalEntity::class,
         GoalMilestoneEntity::class,
@@ -143,8 +144,8 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * Version 12 lets a plan link point at a weekly quota instead of a dated session (decided 2026-12-13). Existing
-         * links are links to sessions.
+         * Version 12 (weekly quotas, decided 2026-12-13): a plan link can point at a weekly quota instead of a dated
+         * session (existing links are links to sessions), and finished plan weeks are stored in `plan_week`.
          */
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override suspend fun migrate(connection: SQLiteConnection) {
@@ -255,7 +256,8 @@ internal val MIGRATION_10_11_SQL = listOf(
     "ALTER TABLE `morning_measurement` ADD COLUMN `feeling_edited_utc_ms` INTEGER",
 )
 
-/** Links to weekly quotas; must match `schemas/…/12.json` (MigrationTest checks that). */
+/** Links to weekly quotas and stored finished weeks; must match `schemas/…/12.json` (MigrationTest checks that). */
 internal val MIGRATION_11_12_SQL = listOf(
     "ALTER TABLE `plan_link` ADD COLUMN `target_type` TEXT NOT NULL DEFAULT 'session'",
+    "CREATE TABLE `plan_week` (`plan_id` TEXT NOT NULL, `start_date` TEXT NOT NULL, `end_date` TEXT NOT NULL, `content` TEXT NOT NULL, `closed_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`plan_id`, `start_date`))",
 )

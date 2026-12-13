@@ -106,7 +106,8 @@ sealed interface Route {
     /** [key] empty: a new session in the week starting [weekStart]. */
     data class PlanSessionEdit(val planId: String, val key: String, val weekStart: String) : Route
     data class PlanStructure(val planId: String) : Route
-    data class PlanQuota(val planId: String, val key: String) : Route
+    /** [week]: start of the week to show (empty: this week). */
+    data class PlanQuota(val planId: String, val key: String, val week: String = "") : Route
     /** [key] empty: a new weekly quota. */
     data class PlanQuotaEdit(val planId: String, val key: String) : Route
     data class PlanHistory(val planId: String) : Route
@@ -159,7 +160,7 @@ sealed interface Route {
         is PlannedSession -> "planned:${join(planId, key)}"
         is PlanSessionEdit -> "plan-session-edit:${join(planId, key, weekStart)}"
         is PlanStructure -> "plan-structure:$planId"
-        is PlanQuota -> "plan-quota:${join(planId, key)}"
+        is PlanQuota -> "plan-quota:${join(planId, key, week)}"
         is PlanQuotaEdit -> "plan-quota-edit:${join(planId, key)}"
         is PlanHistory -> "plan-history:$planId"
         PlanCalendar -> "plan-calendar"
@@ -210,7 +211,7 @@ sealed interface Route {
             s.startsWith("plan-session-edit:") -> split(s.removePrefix("plan-session-edit:"), 3).let { PlanSessionEdit(it[0], it[1], it[2]) }
             s.startsWith("plan-structure:") -> PlanStructure(s.removePrefix("plan-structure:"))
             s.startsWith("plan-quota-edit:") -> split(s.removePrefix("plan-quota-edit:"), 2).let { PlanQuotaEdit(it[0], it[1]) }
-            s.startsWith("plan-quota:") -> split(s.removePrefix("plan-quota:"), 2).let { PlanQuota(it[0], it[1]) }
+            s.startsWith("plan-quota:") -> split(s.removePrefix("plan-quota:"), 3).let { PlanQuota(it[0], it[1], it[2]) }
             s.startsWith("plan-history:") -> PlanHistory(s.removePrefix("plan-history:"))
             s == "plan-calendar" -> PlanCalendar
             s == "plan-vs-actual" -> PlanVsActual
@@ -413,7 +414,7 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                 is Route.PlannedSession -> PlannedSessionScreen(route.planId, route.key, viewModel(), app, navigator)
                 is Route.PlanSessionEdit -> PlanSessionEditScreen(route.planId, route.key, route.weekStart, viewModel(), navigator)
                 is Route.PlanStructure -> PlanStructureScreen(route.planId, viewModel())
-                is Route.PlanQuota -> malteish.athlete.ui.plan.QuotaScreen(route.planId, route.key, viewModel(), app, navigator)
+                is Route.PlanQuota -> malteish.athlete.ui.plan.QuotaScreen(route.planId, route.key, route.week, viewModel(), app, navigator)
                 is Route.PlanQuotaEdit -> malteish.athlete.ui.plan.QuotaEditScreen(route.planId, route.key, viewModel(), navigator)
                 is Route.PlanHistory -> PlanHistoryScreen(route.planId, viewModel())
                 Route.PlanCalendar -> CalendarScreen(viewModel(), navigator)

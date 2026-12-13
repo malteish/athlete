@@ -44,10 +44,11 @@ import malteish.athlete.plan.PlanData
 import malteish.athlete.plan.PlanEdits
 import malteish.athlete.plan.Quota
 import malteish.athlete.plan.QuotaBalance
-import malteish.athlete.plan.QuotaCount
+import malteish.athlete.plan.ActivityRef
+import malteish.athlete.plan.PlanWeek
+import malteish.athlete.plan.appliesOn
 import malteish.athlete.plan.QuotaKind
 import malteish.athlete.plan.recordingSport
-import malteish.athlete.plan.weekStartOf
 import malteish.athlete.recording.Sport
 import malteish.athlete.recording.StartRequest
 import malteish.athlete.ui.AppViewModel
@@ -81,13 +82,17 @@ fun countedByText(by: CountedBy): String = stringResource(
     },
 )
 
-/** What a quota is: kind, times per week, template or sport, validity. */
+/** What a quota is: kind, times per week, template or sport (or "any"), validity. */
 @Composable
 fun quotaContent(q: Quota, d: PlanData): String = listOfNotNull(
     quotaKindText(q.kind),
     stringResource(R.string.quota_times, q.timesPerWeek),
-    q.strengthTemplateId?.let { d.templateName(it) ?: stringResource(R.string.quota_template_missing) },
-    q.sport?.let { sportText(it) },
+    when (q.kind) {
+        QuotaKind.STRENGTH -> q.strengthTemplateId?.let { d.templateName(it) ?: stringResource(R.string.quota_template_missing) }
+            ?: stringResource(R.string.quota_template_none)
+        QuotaKind.ENDURANCE -> q.sport?.let { sportText(it) } ?: stringResource(R.string.quota_sport_any)
+        QuotaKind.OTHER -> null
+    },
     if (q.validFrom == null && q.validUntil == null) null else stringResource(
         R.string.quota_valid_range,
         q.validFrom?.let(::dateText) ?: stringResource(R.string.quota_valid_open),
@@ -95,14 +100,24 @@ fun quotaContent(q: Quota, d: PlanData): String = listOfNotNull(
     ),
 ).joinToString(" · ")
 
-/** "Strength A — 1 of 2 this week", with a start button. The progress is text, not only a bar or a colour. */
+/**
+ * "Strength A — 1 of 2 this week", with a start button in the running week. [week]: the week the row belongs to (its
+ * page opens on that week). The progress is text, not only a bar or a colour.
+ */
 @Composable
-fun QuotaRow(planId: String, b: QuotaBalance, d: PlanData, vm: PlanViewModel, navigator: Navigator, showStart: Boolean = true) {
-    Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanQuota(planId, b.quotaKey)) }.padding(vertical = 6.dp)) {
+fun QuotaRow(planId: String, b: QuotaBalance, d: PlanData, vm: PlanViewModel, navigator: Navigator, week: PlanWeek? = null, showStart: Boolean = true) {
+    val today = vm.today()
+    Column(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanQuota(planId, b.quotaKey, week?.start?.toString().orEmpty())) }
+            .padding(vertical = 6.dp),
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.quota_progress, b.quota.title, b.count, b.times), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(
+                stringResource(if (showStart) R.string.quota_progress else R.string.quota_progress_plain, b.quota.title, b.count, b.times),
+                Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+            )
             val current = b.current
-            if (showStart && current != null) {
+            if (showStart && b.owed && current != null && current.appliesOn(today)) {
                 OutlinedButton(onClick = {
                     // A strength workout starts right away; a recording needs the GPS choice and permissions first.
                     if (current.kind == QuotaKind.STRENGTH) vm.startQuotaStrength(planId, b.quotaKey) { navigator.push(Route.Workout(it)) }
@@ -110,14 +125,24 @@ fun QuotaRow(planId: String, b: QuotaBalance, d: PlanData, vm: PlanViewModel, na
                 }) { Text(stringResource(R.string.quota_start)) }
             }
         }
-        Muted(listOfNotNull(quotaContent(b.quota, d), if (b.paused) stringResource(R.string.quota_paused) else null).joinToString(" · "))
+        Muted(
+            listOfNotNull(
+                quotaContent(b.quota, d),
+                if (!b.owed) stringResource(R.string.quota_removed) else null,
+                if (b.paused) stringResource(R.string.quota_paused) else null,
+                if (b.inProgress.isNotEmpty()) stringResource(R.string.quota_in_progress, b.inProgress.size) else null,
+            ).joinToString(" · "),
+        )
     }
     HorizontalDivider()
 }
 
-/** One quota: what it asks for, this week's count with the workouts, start, and edit/copy/remove. */
+/**
+ * One quota in one week ([weekText], empty: this week): what it asked for then, what counted, what is still running;
+ * for a quota still in the plan also start, edit, copy and remove. A finished week shows how it ended.
+ */
 @Composable
-fun QuotaScreen(planId: String, key: String, vm: PlanViewModel, app: AppViewModel, navigator: Navigator) {
+fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel, app: AppViewModel, navigator: Navigator) {
     val data by vm.data.collectAsStateWithLifecycle()
     val paused by vm.pausedDays.collectAsStateWithLifecycle()
     val live by app.live.collectAsStateWithLifecycle()
@@ -128,6 +153,7 @@ fun QuotaScreen(planId: String, key: String, vm: PlanViewModel, app: AppViewMode
     var removing by rememberSaveable { mutableStateOf(false) }
     var copying by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    val today = vm.today()
 
     fun startRecording(withGps: Boolean) {
         val q = current ?: return
@@ -147,32 +173,52 @@ fun QuotaScreen(planId: String, key: String, vm: PlanViewModel, app: AppViewMode
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (info == null || current == null) {
+        if (info == null) {
             Muted(stringResource(R.string.quota_gone))
             return@Column
         }
-        val week = info.plan.weekStartOf(vm.today())
-        val balance = d.tracker.quotaCounter.balance(planId, week, paused).firstOrNull { it.quotaKey == key }
-        SectionCard(current.title) {
-            Muted(quotaContent(current, d))
-            current.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        val week = d.weekOf(planId, weekText.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today)
+        val balance = d.tracker.weeklyBalance(planId, week, paused, d.quotas).quotas.firstOrNull { it.quotaKey == key }
+        val shown = current ?: balance?.quota
+        if (shown == null) {
+            Muted(stringResource(R.string.quota_gone))
+            return@Column
+        }
+        SectionCard(shown.title) {
+            Muted(quotaContent(shown, d))
+            shown.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            if (current == null) Muted(stringResource(R.string.quota_gone))
             Muted(stringResource(R.string.quota_auto_hint))
         }
-        SectionCard(stringResource(R.string.quota_this_week, dateText(week))) {
+        val thisWeek = today in week
+        SectionCard(if (thisWeek) stringResource(R.string.quota_this_week, dateText(week.start)) else weekTitle(week)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { navigator.replaceTop(Route.PlanQuota(planId, key, d.weekOf(planId, week.start.minusDays(1)).start.toString())) }) {
+                    Text(stringResource(R.string.plan_week_prev))
+                }
+                if (!thisWeek) TextButton(onClick = { navigator.replaceTop(Route.PlanQuota(planId, key, d.weekOf(planId, week.end.plusDays(1)).start.toString())) }) {
+                    Text(stringResource(R.string.plan_week_next))
+                }
+            }
             if (balance == null) {
-                Muted(stringResource(R.string.quota_counted_none))
+                Muted(stringResource(R.string.quota_not_this_week))
             } else {
                 Text(stringResource(R.string.quota_count, balance.count, balance.times), style = MaterialTheme.typography.titleMedium)
-                if (balance.quota != current) Muted(stringResource(R.string.quota_now, quotaContent(current, d)))
+                if (current != null && balance.quota != current) Muted(stringResource(R.string.quota_now, quotaContent(current, d)))
+                if (!balance.owed) Muted(stringResource(R.string.quota_removed_hint))
                 if (balance.paused) Muted(stringResource(R.string.quota_paused))
                 if (balance.counted.isEmpty()) Muted(stringResource(R.string.quota_counted_none))
-                balance.counted.forEach { c -> CountedRow(c, vm, navigator) }
+                balance.counted.forEach { c -> CountedRow(c.activity, dateText(c.localDate) + " · " + countedByText(c.countedBy), live.sessionId, navigator) }
+                // Started from the quota, not finished yet: it counts once it is finished.
+                balance.inProgress.forEach { a -> CountedRow(a, stringResource(R.string.quota_running), live.sessionId, navigator) }
             }
         }
-        SectionCard(stringResource(R.string.plan_start)) {
+        if (current == null) return@Column
+        if (current.appliesOn(today)) SectionCard(stringResource(R.string.plan_start)) {
             when (current.kind) {
                 QuotaKind.STRENGTH -> {
                     if (current.strengthTemplateId != null && d.templateName(current.strengthTemplateId) == null) Muted(stringResource(R.string.quota_template_missing))
+                    if (current.strengthTemplateId == null) Muted(stringResource(R.string.quota_template_none))
                     Button(
                         onClick = { vm.startQuotaStrength(planId, key) { navigator.push(Route.Workout(it)) } },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
@@ -215,8 +261,7 @@ fun QuotaScreen(planId: String, key: String, vm: PlanViewModel, app: AppViewMode
     if (copying && current != null && info != null) {
         NameDialog(stringResource(R.string.quota_copy), stringResource(R.string.quota_copy_name, current.title), onDismiss = { copying = false }) { title ->
             copying = false
-            val result = PlanEdits.copyQuota(info.head.state, key, title)
-            vm.edit(planId, result)
+            vm.edit(planId, PlanEdits.copyQuota(info.head.state, key, title, d.quotaKeysEver(planId)))
         }
     }
     if (removing && info != null) {
@@ -235,15 +280,19 @@ fun QuotaScreen(planId: String, key: String, vm: PlanViewModel, app: AppViewMode
     }
 }
 
-/** One counted workout: date, how it counts; opens the workout, where the count can be undone. */
+/** One workout of a quota's week: opens it (a running recording opens the live screen). */
 @Composable
-private fun CountedRow(c: QuotaCount, vm: PlanViewModel, navigator: Navigator) {
-    val activities by vm.activities.collectAsStateWithLifecycle()
-    val activity = activities?.firstOrNull { it.id == c.activityId }
+private fun CountedRow(activity: ActivityRef, text: String, liveSessionId: String?, navigator: Navigator) {
     Text(
-        dateText(c.localDate) + " · " + countedByText(c.countedBy),
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, enabled = activity != null) {
-            if (activity != null) navigator.push(if (activity.kind == KIND_STRENGTH) Route.Workout(activity.id) else Route.Detail(activity.id))
+        text,
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) {
+            navigator.push(
+                when {
+                    activity.kind == KIND_STRENGTH -> Route.Workout(activity.id)
+                    activity.id == liveSessionId -> Route.Live
+                    else -> Route.Detail(activity.id)
+                },
+            )
         }.padding(vertical = 8.dp),
         style = MaterialTheme.typography.bodyMedium,
     )
@@ -320,7 +369,8 @@ fun QuotaEditScreen(planId: String, key: String, vm: PlanViewModel, navigator: N
             enabled = valid,
             onClick = {
                 val quota = Quota(
-                    key = existing?.key ?: PlanEdits.uniqueKey(title, info.quotas.map { it.key }.toSet()),
+                    // A new quota never reuses a key (and so the identity and counts) of one the plan had before.
+                    key = existing?.key ?: PlanEdits.newQuotaKey(info.head.state, title, d.quotaKeysEver(planId)),
                     title = title.trim(), kind = kind, timesPerWeek = times,
                     strengthTemplateId = template.takeIf { kind == QuotaKind.STRENGTH && it.isNotEmpty() },
                     sport = sport.takeIf { kind == QuotaKind.ENDURANCE && it.isNotEmpty() },

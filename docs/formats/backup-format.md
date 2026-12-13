@@ -207,7 +207,8 @@ ZIP ends with its end record.
    the restore is switched in or staging fails. The bundled versioned Room schema supplies the tables, indices and Room identity.
    Application table rows are loaded in one transaction, row counts compared, and `user_version` set. References are checked: every row with a
    `session_id` points to a session, every strength entry, set and correction to its workout (`workout_id`), every
-   strength set to its entry and every template line to its template, and every `raw_stream.file_name` names a
+   strength set to its entry and every template line to its template, plan keys, remembered documents and stored
+   plan weeks to a plan with revisions, and every `raw_stream.file_name` names a
    verified raw archive entry. Then Room opens the staged database,
    which runs the migrations of an older schema and validates the result.
 3. A `READY` marker is written and the app restarts. At the next process start, before anything opens the
@@ -236,3 +237,10 @@ more generally, an INTEGER or REAL column must hold a JSON number, never a strin
 token (so `50000000000000001e-16` is refused, not rounded to 5); a REAL column also accepts a whole-number token such
 as `2`. A backup of an older version is
 migrated as usual, `formatVersion` stays 1.
+
+Schema version 12 (weekly quotas, decided 2026-12-13) added `plan_link.target_type` (`session` or `quota`; links of
+an older backup become `session`) and the table `plan_week`: one row per finished week of a plan, with its days and
+the weekly quotas it asked for (`content`, JSON). The workouts that counted in a finished week are rows of
+`plan_link`, also the automatic counts, which are stored when the week is stored. A backup is the only way this
+history travels: a plan export carries the current plan only. The reference check also requires every `plan_week`
+row to belong to a plan with revisions. `formatVersion` stays 1.

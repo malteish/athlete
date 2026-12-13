@@ -51,7 +51,8 @@ data class PlanDocumentEntity(
  * force for an activity is its newest row that is not revoked, so a workout counts for at most one session or quota.
  * For a quota ([targetType] `quota`, version 11) [sessionKey] and [sessionInternalId] hold the quota's key and
  * internal ID and [target] a [malteish.athlete.plan.QuotaTarget]. A workout with any row, even a revoked one, is
- * never counted for a quota automatically: detaching an automatic count writes a revoked quota row.
+ * never counted for a quota automatically: detaching an automatic count writes a revoked quota row. A workout is
+ * identified by [activityKind] and [activityId] together; deleting the workout deletes its rows.
  */
 @Entity(tableName = "plan_link", indices = [Index("activity_id")])
 data class PlanLinkEntity(
@@ -72,6 +73,20 @@ data class PlanLinkEntity(
 
 const val LINK_SESSION = "session"
 const val LINK_QUOTA = "quota"
+
+/**
+ * A finished week of a plan, stored at the first evaluation after it ended (version 11; core:plan Quotas.kt): its days
+ * and the weekly quotas it asked for. [content] is a [malteish.athlete.plan.ClosedWeek] as JSON. Rows are only added;
+ * deleting the plan deletes them. The workouts that counted in the week are links in `plan_link`.
+ */
+@Entity(tableName = "plan_week", primaryKeys = ["plan_id", "start_date"])
+data class PlanWeekEntity(
+    @ColumnInfo(name = "plan_id") val planId: String,
+    @ColumnInfo(name = "start_date") val startDate: String,
+    @ColumnInfo(name = "end_date") val endDate: String,
+    val content: String,
+    @ColumnInfo(name = "closed_utc_ms") val closedUtcMs: Long,
+)
 
 /** An ability tag the user defined (`local:` reference, spec 3.4). The suggested ones are built in. */
 @Entity(tableName = "plan_ability")

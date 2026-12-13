@@ -169,21 +169,22 @@ fun PlanVsActualScreen(vm: PlanViewModel, navigator: Navigator) {
         if (d.plans.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             d.plans.forEach { p -> ChoiceChip(selected = p.planId == info.planId, onClick = { planId = p.planId }, label = { Text(p.plan.name) }) }
         }
+        val book = d.quotas
+        // Weekly quotas have no dates: from the plan's first day on this installation (no earlier week asks for anything)
+        // up to today, as long as the plan has or had quotas or a workout was counted for one.
+        val hadQuotas = info.revisions.any { r -> r.state.entities.keys.any { it.kind == malteish.athlete.plan.EntityKind.QUOTA } } ||
+            d.quotaLinks.values.any { it.target.planId == info.planId }
         val dates = info.sessions.mapNotNull { runCatching { LocalDate.parse(it.localDate) }.getOrNull() } +
             d.repository.completions(info.planId).mapNotNull { runCatching { LocalDate.parse(it.target.localDate) }.getOrNull() } +
-            // Weekly quotas have no dates: from the first plan version (or an earlier explicit start) up to today.
-            (if (info.revisions.any { r -> r.state.entities.keys.any { it.kind == malteish.athlete.plan.EntityKind.QUOTA } }) {
-                listOf(java.time.Instant.ofEpochMilli(info.revisions.first().createdAtUtcMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), vm.today()) +
-                    info.quotas.mapNotNull { q -> q.validFrom?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
-            } else emptyList())
+            (if (hadQuotas) listOfNotNull(book.firstDay(info.planId), vm.today()) else emptyList())
+        // The plan's own weeks (core:plan Weeks.kt), as on the plan page and in the evaluation export.
         val balances = if (dates.isEmpty()) emptyList() else
-            generateSequence(Volumes.weekStart(dates.min())) { it.plusWeeks(1) }.takeWhile { !it.isAfter(dates.max()) }
-                .map { d.tracker.weeklyBalance(info.planId, it, paused) }.filter { !it.isEmpty }.toList()
+            book.weeksBetween(info.planId, dates.min(), dates.max()).map { d.tracker.weeklyBalance(info.planId, it, paused, book) }.filter { !it.isEmpty }
         SectionCard(info.plan.name) {
             Muted(stringResource(R.string.plan_vs_actual_hint))
             if (balances.isEmpty()) Muted(stringResource(R.string.plan_week_empty))
             balances.forEach { b ->
-                Text(stringResource(R.string.plan_week_of, dateText(b.weekStart)) + " · " + balanceText(b), style = MaterialTheme.typography.titleSmall)
+                Text(weekTitle(malteish.athlete.plan.PlanWeek(LocalDate.parse(b.weekStart), LocalDate.parse(b.weekEnd))) + " · " + balanceText(b), style = MaterialTheme.typography.titleSmall)
                 b.entries.forEach { e ->
                     val status = statusText(e.status)
                     val changed = if (e.currentTargetDiffers) " · " + stringResource(R.string.plan_done_changed) else if (e.current == null) " · " + stringResource(R.string.plan_done_archived) else ""
@@ -195,8 +196,10 @@ fun PlanVsActualScreen(vm: PlanViewModel, navigator: Navigator) {
                 }
                 b.quotas.forEach { q ->
                     Text(
-                        stringResource(R.string.quota_progress, q.quota.title, q.count, q.times) + if (q.paused) " · " + stringResource(R.string.quota_paused) else "",
-                        Modifier.fillMaxWidth().clickable(role = Role.Button, enabled = q.current != null) { navigator.push(Route.PlanQuota(info.planId, q.quotaKey)) }.padding(vertical = 4.dp),
+                        stringResource(R.string.quota_progress_plain, q.quota.title, q.count, q.times) +
+                            (if (!q.owed) " · " + stringResource(R.string.quota_removed) else "") + (if (q.paused) " · " + stringResource(R.string.quota_paused) else ""),
+                        // Opens the quota in this week, also a quota removed since.
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanQuota(info.planId, q.quotaKey, b.weekStart)) }.padding(vertical = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -213,12 +216,12 @@ fun PlanVsActualScreen(vm: PlanViewModel, navigator: Navigator) {
                     )
                 } + b.quotas.map { q ->
                     // A weekly quota has no planned date; its status is the count, e.g. "3 of 2".
-                    listOf(b.weekStart, null, "quota:${q.quotaKey}", q.quota.title, "${q.count} of ${q.times}" + if (q.paused) ", paused" else "", null)
+                    listOf(b.weekStart, null, "quota:${q.quotaKey}", q.quota.title, "${q.count} of ${q.times}" + (if (!q.owed) ", removed" else "") + (if (q.paused) ", paused" else ""), null)
                 }
             },
-            timeBase = "plan week starting Monday, by the planned local date",
+            timeBase = "plan week (a plan week, else Monday to Sunday, shorter next to a plan week), by the planned local date",
             filter = "plan ${info.planId}, every week with planned sessions or weekly quotas",
-            gaps = "plan_changed_since is empty for open sessions and weekly quotas; a completed session is scored against the version pinned at its start; a quota row has no planned_date and its status is counted of asked",
+            gaps = "plan_changed_since is empty for open sessions and weekly quotas; a completed session is scored against the version pinned at its start; a quota row has no planned_date and its status is counted of asked (removed: no longer in the plan that week, nothing open)",
         )
         TableCard(stringResource(R.string.plan_table), table, "plan-vs-actual-${info.planId}.csv", vm)
     }

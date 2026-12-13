@@ -295,6 +295,13 @@
     <string name="today_next_session">Nächste geplante Einheit</string>
     <string name="today_open_session">Einheit öffnen</string>
     <!-- Weekly quotas ("Wochenvorgaben"), decided 2026-12-13 -->
+    <string name="plan_week_range">Woche %1$s – %2$s</string>
+    <string name="quota_progress_plain">%1$s — %2$d von %3$d</string>
+    <string name="quota_removed">nicht mehr im Plan</string>
+    <string name="quota_removed_hint">Diese Vorgabe galt in dieser Woche nicht mehr. Die Trainings unten bleiben gezählt; mehr wird nicht verlangt.</string>
+    <string name="quota_in_progress">läuft: %1$d</string>
+    <string name="quota_running">Läuft: zählt, sobald es beendet ist</string>
+    <string name="quota_not_this_week">In dieser Woche galt diese Vorgabe nicht.</string>
     <string name="quota_section">Wochenvorgaben</string>
     <string name="quota_explain">Der Plan sagt, wie oft du trainierst; eine Vorlage sagt, was in einer Krafteinheit steckt. Eine Wochenvorgabe braucht kein Datum und keine Uhrzeit.</string>
     <string name="quota_progress">%1$s — %2$d von %3$d diese Woche</string>
@@ -308,10 +315,10 @@
     <string name="quota_more">Einmal mehr pro Woche</string>
     <string name="quota_template">Vorlage</string>
     <string name="quota_sport">Sportart</string>
-    <string name="quota_template_none">Keine Vorlage: startet ein leeres Training</string>
+    <string name="quota_template_none">Keine Vorlage: beliebiges Krafttraining</string>
     <string name="quota_template_missing">Vorlage fehlt (gelöscht). Wähle eine andere oder keine.</string>
     <string name="quota_no_templates">Noch keine Kraft-Vorlagen. Lege zuerst eine im Kraftbereich an oder speichere ohne.</string>
-    <string name="quota_sport_any">Beliebige Sportart (zählt nur, wenn zugeordnet)</string>
+    <string name="quota_sport_any">Beliebige Sportart: jedes Ausdauertraining</string>
     <string name="quota_valid_from">Gilt ab (optional)</string>
     <string name="quota_valid_until">Gilt bis (optional)</string>
     <string name="quota_valid_hint">Ohne Datum gilt die Vorgabe ab der Woche, in der du sie anlegst, ohne Ende.</string>
@@ -329,16 +336,16 @@
     <string name="quota_paused">Woche pausiert</string>
     <string name="quota_copy">Kopieren</string>
     <string name="quota_copy_name">%1$s (Kopie)</string>
-    <string name="quota_remove_text">Diese Wochenvorgabe aus dem Plan entfernen? Bereits gezählte Trainings bleiben gezählt, vergangene Wochen bleiben, wie sie waren.</string>
+    <string name="quota_remove_text">Diese Wochenvorgabe aus dem Plan entfernen? Trainings, die diese Woche schon gezählt haben, bleiben gezählt; was noch offen ist, wird nicht mehr verlangt. Vergangene Wochen bleiben, wie sie endeten.</string>
     <string name="quota_gone">Diese Wochenvorgabe ist nicht mehr im Plan.</string>
     <string name="quota_now">Jetzt im Plan: %1$s</string>
-    <string name="quota_auto_hint">Trainings aus der Vorlage und Ausdauertrainings der gewählten Sportart zählen automatisch. Eine automatische Zählung kannst du auf der Seite des Trainings zurücknehmen.</string>
-    <string name="quota_history_hint">Eine Änderung gilt für diese und spätere Wochen. Vergangene Wochen behalten, was die Vorgabe damals sagte.</string>
+    <string name="quota_auto_hint">Beendete Trainings zählen automatisch, wenn sie eindeutig passen: Krafttraining aus der Vorlage (ohne Vorlage: jedes Krafttraining), Ausdauer in der Sportart (ohne Sportart: jedes Ausdauertraining). Eine Vorgabe mit Vorlage oder Sportart geht vor. Eine automatische Zählung kannst du auf der Seite des Trainings zurücknehmen.</string>
+    <string name="quota_history_hint">Eine Änderung gilt für diese und spätere Wochen. Eine vergangene Woche bleibt, wie sie endete.</string>
     <string name="plan_link_quota">Zählt für die Wochenvorgabe %1$s (%2$s)</string>
     <string name="plan_link_auto">Automatisch gezählt für die Wochenvorgabe %1$s</string>
     <string name="plan_link_auto_remove">Nicht zählen</string>
     <string name="plan_link_open_quota">Wochenvorgabe öffnen</string>
     <string name="plan_link_quotas">Wochenvorgaben dieser Woche</string>
     <string name="plan_link_sessions">Geplante Einheiten</string>
-    <string name="plan_link_quota_confirm">Das Training zählt für diese Wochenvorgabe, wie der Plan sie jetzt hat.</string>
+    <string name="plan_link_quota_confirm">Das Training zählt für diese Wochenvorgabe, wie sie in der Woche des Trainings galt.</string>
 </resources>

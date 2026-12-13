@@ -169,9 +169,10 @@ object DatabaseDump {
             val orphans = count("SELECT COUNT(*) FROM strength_template_item WHERE template_id NOT IN (SELECT id FROM strength_template)")
             if (orphans > 0) return "strength_template_item: $orphans rows without template"
         }
-        // Plans (version 7): keys and remembered documents belong to a plan with revisions; milestones and entries to a goal.
+        // Plans (version 7): keys, remembered documents and stored weeks (version 12) belong to a plan with revisions;
+        // milestones and entries to a goal.
         if ("plan_revision" in names) {
-            for (t in listOf("plan_key", "plan_document").filter { it in names }) {
+            for (t in listOf("plan_key", "plan_document", "plan_week").filter { it in names }) {
                 val orphans = count("SELECT COUNT(*) FROM `$t` WHERE plan_id NOT IN (SELECT plan_id FROM plan_revision)")
                 if (orphans > 0) return "$t: $orphans rows without plan"
             }

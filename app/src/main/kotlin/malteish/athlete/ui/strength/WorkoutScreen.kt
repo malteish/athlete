@@ -108,7 +108,7 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
     // A workout started from a planned session prefills from the target pinned at its start (spec 3.4).
     val planVm: PlanViewModel = viewModel()
     val planData by planVm.data.collectAsStateWithLifecycle()
-    val planTarget = planData?.links?.get(workout.id)?.target
+    val planTarget = planData?.link(KIND_STRENGTH, workout.id)?.target
     val prefillTemplate = template ?: remember(planTarget) { planTarget?.session?.toTemplate("plan", 0) }
     // The set that was confirmed last in this screen: it gets a prominent "take back" (spec 3.3).
     var lastConfirmed by rememberSaveable { mutableStateOf<String?>(null) }
