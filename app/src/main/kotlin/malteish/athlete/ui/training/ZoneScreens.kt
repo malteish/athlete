@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -36,6 +35,7 @@ import malteish.athlete.training.ZoneProblem
 import malteish.athlete.training.ZoneResult
 import malteish.athlete.training.ZoneSet
 import malteish.athlete.training.Zones
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.HrvValues
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
@@ -251,12 +251,12 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
         }
         Muted(stringResource(R.string.zone_edit_intro))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Sport.entries.forEach { s -> FilterChip(sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) }) }
+            Sport.entries.forEach { s -> ChoiceChip(sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) }) }
         }
         DateField(stringResource(R.string.zone_valid_from), validFrom, { validFrom = it })
         Text(stringResource(R.string.zone_anchor), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ZoneAnchor.entries.forEach { a -> FilterChip(anchor == a, onClick = { anchor = a }, label = { Text(anchorName(a)) }) }
+            ZoneAnchor.entries.forEach { a -> ChoiceChip(anchor == a, onClick = { anchor = a }, label = { Text(anchorName(a)) }) }
         }
         when (anchor) {
             ZoneAnchor.THRESHOLDS -> {
@@ -267,9 +267,9 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
             ZoneAnchor.HEART_RATE_RESERVE, ZoneAnchor.PERCENT_MAX -> {
                 Text(stringResource(R.string.zone_scheme), style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(ownPercentages, onClick = { scheme = null }, label = { Text(stringResource(R.string.zone_own_percents)) })
+                    ChoiceChip(ownPercentages, onClick = { scheme = null }, label = { Text(stringResource(R.string.zone_own_percents)) })
                     FiveZoneScheme.entries.filter { it.anchor == anchor }.forEach { s ->
-                        FilterChip(effectiveScheme == s, onClick = { scheme = s }, label = { Text(schemeName(s)) })
+                        ChoiceChip(effectiveScheme == s, onClick = { scheme = s }, label = { Text(schemeName(s)) })
                     }
                 }
                 effectiveScheme?.let { Muted(it.citation) }
@@ -290,8 +290,8 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!tanaka, onClick = { tanaka = false }, label = { Text(stringResource(R.string.zone_max_entered)) })
-            FilterChip(tanaka, onClick = { tanaka = true }, label = { Text(stringResource(R.string.zone_max_tanaka)) })
+            ChoiceChip(!tanaka, onClick = { tanaka = false }, label = { Text(stringResource(R.string.zone_max_entered)) })
+            ChoiceChip(tanaka, onClick = { tanaka = true }, label = { Text(stringResource(R.string.zone_max_tanaka)) })
         }
         if (tanaka) {
             PlanTextField(stringResource(R.string.zone_age), age, { age = it.take(3) }, number = true)
@@ -304,8 +304,8 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
         }
         Text(stringResource(R.string.zone_bounds), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!upperInclusive, onClick = { upperInclusive = false }, label = { Text(stringResource(R.string.zone_bounds_lower_short)) })
-            FilterChip(upperInclusive, onClick = { upperInclusive = true }, label = { Text(stringResource(R.string.zone_bounds_upper_short)) })
+            ChoiceChip(!upperInclusive, onClick = { upperInclusive = false }, label = { Text(stringResource(R.string.zone_bounds_lower_short)) })
+            ChoiceChip(upperInclusive, onClick = { upperInclusive = true }, label = { Text(stringResource(R.string.zone_bounds_upper_short)) })
         }
         PlanTextField(stringResource(R.string.zone_source), source, { source = it.take(200) })
         PlanTextField(stringResource(R.string.zone_protocol), protocol, { protocol = it.take(500) }, singleLine = false)

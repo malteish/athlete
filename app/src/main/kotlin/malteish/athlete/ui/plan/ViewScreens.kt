@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -48,6 +47,7 @@ import malteish.athlete.plan.KIND_STRENGTH
 import malteish.athlete.plan.TableColumn
 import malteish.athlete.plan.TableCsv
 import malteish.athlete.recording.Volumes
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -120,7 +120,7 @@ fun WeeklyVolumesScreen(vm: PlanViewModel) {
     fun min(ms: Long) = TableCsv.number(ms / 60_000.0, 1)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(4, 12, 52).forEach { n -> FilterChip(selected = span == n, onClick = { span = n }, label = { Text(stringResource(R.string.volumes_weeks, n)) }) }
+            listOf(4, 12, 52).forEach { n -> ChoiceChip(selected = span == n, onClick = { span = n }, label = { Text(stringResource(R.string.volumes_weeks, n)) }) }
         }
         SectionCard(stringResource(R.string.volumes_title)) {
             Muted(stringResource(R.string.volumes_hint))
@@ -167,7 +167,7 @@ fun PlanVsActualScreen(vm: PlanViewModel, navigator: Navigator) {
             return@Column
         }
         if (d.plans.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            d.plans.forEach { p -> FilterChip(selected = p.planId == info.planId, onClick = { planId = p.planId }, label = { Text(p.plan.name) }) }
+            d.plans.forEach { p -> ChoiceChip(selected = p.planId == info.planId, onClick = { planId = p.planId }, label = { Text(p.plan.name) }) }
         }
         val dates = info.sessions.mapNotNull { runCatching { LocalDate.parse(it.localDate) }.getOrNull() } +
             d.repository.completions(info.planId).mapNotNull { runCatching { LocalDate.parse(it.target.localDate) }.getOrNull() }

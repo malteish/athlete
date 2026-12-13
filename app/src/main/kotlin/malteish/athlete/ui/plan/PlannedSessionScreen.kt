@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -48,6 +47,7 @@ import malteish.athlete.plan.recordingSport
 import malteish.athlete.recording.StartRequest
 import malteish.athlete.strength.Catalogue
 import malteish.athlete.ui.AppViewModel
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
@@ -176,8 +176,8 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
                     ) { Text(stringResource(R.string.plan_start_strength)) }
                     SessionKind.ENDURANCE, SessionKind.OTHER -> {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor_gps)) })
-                            FilterChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor_no_gps)) })
+                            ChoiceChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor_gps)) })
+                            ChoiceChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor_no_gps)) })
                         }
                         if (current.steps.isNotEmpty() && current.toProgram() == null) Muted(stringResource(R.string.plan_start_no_program))
                         Button(

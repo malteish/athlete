@@ -3,12 +3,11 @@ package malteish.athlete.ui.morning
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +40,7 @@ import malteish.athlete.hrv.Posture
 import malteish.athlete.morning.BlindNotes
 import malteish.athlete.morning.NoteFields
 import malteish.athlete.ui.BlindPlaceholder
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.MetricRow
@@ -97,9 +97,9 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
                     OutlinedButton(onClick = { navigator.push(Route.MorningNotes) }) { Text(stringResource(R.string.blind_compare_open)) }
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TrendMetric.entries.forEach { m ->
-                            FilterChip(metric == m, onClick = { metric = m }, label = { Text(stringResource(metricLabel(m))) })
+                            ChoiceChip(metric == m, onClick = { metric = m }, label = { Text(stringResource(metricLabel(m))) })
                         }
                     }
                 }

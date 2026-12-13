@@ -362,8 +362,9 @@ Eine laufende Einheit ist aus jedem Bereich mit einem Tipp erreichbar.
 
 **Gestaltung**
 
-- Dunkles Design als Standard, optional kontraststarkes helles Design für Sonnenlicht.
+- Vorerst nur ein dunkles Design, ohne dynamische Systemfarben. Ein kontraststarkes helles Design für Sonnenlicht ist eine spätere Option.
 - Farbe trägt nie allein eine Bedeutung.
+- Kacheln heben sich durch einen Rahmen (Kontrast mindestens 3:1 zum Seitenhintergrund und zur Kachelfüllung) und eine hellere Füllung von der Seite ab. Text erreicht mindestens 7:1, Nebentext mindestens 4,5:1; Umrisse von Bedienelementen, Diagrammlinien, Markierungen und die Ränder schattierter Diagrammbereiche mindestens 3:1 auf jeder Fläche, auf der sie stehen. Ausgewählte Chips und der aktive Reiter sind hell gefüllt (mindestens 3:1 zur Umgebung), Chips tragen zusätzlich ein Häkchen. Ein Unit-Test prüft diese Werte für die gesamte Farbpalette.
 - Deutsch und Englisch von Anfang an, metrische Einheiten als Voreinstellung.
 - Große Schrift, Querformat und Bildschirmleser gehören zur Abnahme.
 - Berechtigungen werden erst abgefragt, wenn sie gebraucht werden.

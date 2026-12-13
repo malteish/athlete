@@ -2,13 +2,12 @@ package malteish.athlete.ui.morning
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -37,6 +36,7 @@ import malteish.athlete.hrv.RawStatus
 import malteish.athlete.hrv.RrCorrectionParams
 import malteish.athlete.morning.MeasurementState
 import malteish.athlete.morning.MorningDetails
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.LocalNavigator
@@ -218,9 +218,9 @@ private fun ResultTachogram(d: MorningDetails) {
     val res = LocalResources.current
     val locale = LocalConfiguration.current.locales[0]
     var raw by rememberSaveable { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!raw, onClick = { raw = false }, label = { Text(stringResource(R.string.hrv_show_corrected)) })
-        FilterChip(raw, onClick = { raw = true }, label = { Text(stringResource(R.string.hrv_show_raw)) })
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChoiceChip(!raw, onClick = { raw = false }, label = { Text(stringResource(R.string.hrv_show_corrected)) })
+        ChoiceChip(raw, onClick = { raw = true }, label = { Text(stringResource(R.string.hrv_show_raw)) })
     }
     val c = d.result.correction
     val label = stringResource(R.string.hrv_chart_rr)

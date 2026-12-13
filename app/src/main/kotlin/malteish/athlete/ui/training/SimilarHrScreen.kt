@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import malteish.athlete.training.HrBand
 import malteish.athlete.training.SimilarHrParams
 import malteish.athlete.training.SimilarHrProblem
 import malteish.athlete.training.SimilarHrResult
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.SectionCard
@@ -91,7 +91,7 @@ fun SimilarHrScreen(vm: TrainingViewModel, plan: PlanViewModel) {
         }
         SectionCard(stringResource(R.string.similar_choice)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                sports.forEach { s -> FilterChip(s == sport, onClick = { sportName = s.name }, label = { Text(stringResource(Format.sportLabel(s))) }) }
+                sports.forEach { s -> ChoiceChip(s == sport, onClick = { sportName = s.name }, label = { Text(stringResource(Format.sportLabel(s))) }) }
             }
             PlanTextField(stringResource(R.string.similar_centre), centreText, { centreText = it.filter(Char::isDigit).take(3) }, number = true, isError = centreText.isNotBlank() && (typed == null || typed !in SimilarHrParams.CENTRE_RANGE))
             Muted(stringResource(R.string.similar_band, band.lowBpm, band.highBpm, SimilarHrParams.HALF_WIDTH_BPM))
