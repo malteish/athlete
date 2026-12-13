@@ -27,7 +27,7 @@ interface SummaryStore {
     suspend fun summary(id: String): SessionSummaryEntity?
 
     /**
-     * Writes [row] in one statement, only if the session still exists and its corrections still have
+     * Writes [row] in one statement, only if the session still exists and its distance corrections still have
      * [correctionCount] rows of which [revokedCount] are revoked (corrections are only appended or revoked, so any
      * change in between alters these counts).
      */
@@ -77,16 +77,20 @@ class SummaryWriter(
 
     /**
      * Recomputes the summary of [id]. One exception: a recorded outdoor session that has no stored fix at all (not
-     * expected; possible after external damage) while its valid summary holds a non-zero distance and no distance
+     * expected; possible after external damage) while its summary holds a non-zero distance and no distance
      * correction is in force keeps that row untouched, at its old version, instead of having its distance replaced
-     * by zero. This check reads only counts, so repeating it at every start costs little.
+     * by zero. This check reads only counts, so repeating it at every start costs little. Only a distance
+     * correction invalidates a summary (version 0); after one, the stored distance may be the corrected value, so it
+     * is not kept: once a correction replaced the figure of such a session, revoking it leaves the GPS distance
+     * that can still be computed (zero), never the revoked value.
      */
     suspend fun store(id: String): StoreOutcome = lock.withLock {
         val session = db.session(id) ?: return@withLock StoreOutcome.GONE
         val corrections = db.corrections(id)
         if (keepsDistance(session, corrections)) return@withLock StoreOutcome.KEPT
         val row = SessionSummaries.summaryOf(session, db.events(id), db.hrSamples(id), db.locationFixes(id), corrections, nowUtcMs())
-        db.writeIfCurrent(row, corrections.size, corrections.count { it.row.revokedUtcMs != null })
+        val distance = corrections.filter { it.row.field == CorrectionField.DISTANCE_M.name }
+        db.writeIfCurrent(row, distance.size, distance.count { it.row.revokedUtcMs != null })
         StoreOutcome.WRITTEN
     }
 

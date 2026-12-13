@@ -16,10 +16,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import malteish.athlete.data.AppDatabase
 import malteish.athlete.data.HrSampleEntity
+import malteish.athlete.data.INVALIDATE_SUMMARY_FOR_CORRECTION_SQL
 import malteish.athlete.data.INVALIDATE_SUMMARY_SQL
 import malteish.athlete.data.LocationFixEntity
 import malteish.athlete.data.REVOKE_CORRECTION_SQL
 import malteish.athlete.data.STALE_SUMMARIES_SQL
+import malteish.athlete.data.SUMMARY_DISTANCE_SQL
 import malteish.athlete.data.SessionCorrectionEntity
 import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.SessionEventEntity
@@ -98,6 +100,7 @@ class SummaryRefreshTest {
         // The refresh did not write its outdated result; the row is invalidated, as after a crash before the
         // editor's own recomputation.
         assertSummary(db, "s", 0, 1000.0)
+        assertNull(shownDistance(db, "s"), "the revoked distance is not shown or exported while invalidated")
         assertEquals(listOf("s"), store.staleFinished(SessionSummaries.ALGORITHM_VERSION))
         // The next start repairs it.
         writer.refreshStale()
@@ -130,6 +133,32 @@ class SummaryRefreshTest {
         correction(db, "nofix", "c", "2500")
         writer.refreshStale()
         assertSummary(db, "nofix", SessionSummaries.ALGORITHM_VERSION, 2500.0)
+    }
+
+    @Test
+    fun noteOrEffortEditKeepsTheOnlySurvivingDistance() = withDb { db, store ->
+        recorded(db, "nofix", summaryVersion = 1, summaryDistance = 3000.0, withFixes = false)
+        correction(db, "nofix", "n", "felt good", field = CorrectionField.NOTE)
+        correction(db, "nofix", "r", "6", field = CorrectionField.RPE)
+        revokeAndInvalidate(db, "nofix", "r")
+        assertSummary(db, "nofix", 1, 3000.0) // not invalidated: notes and ratings are not part of the summary
+        val writer = SummaryWriter(store, { start + 60_000 })
+        assertEquals(StoreOutcome.KEPT, writer.store("nofix")) // as the editor's own recomputation
+        writer.refreshStale()
+        assertSummary(db, "nofix", 1, 3000.0)
+        assertEquals(3000.0, shownDistance(db, "nofix"))
+    }
+
+    @Test
+    fun noteAddedWhileComputingDoesNotBlockTheWrite() = withDb { db, store ->
+        recorded(db, "s", summaryVersion = 1, summaryDistance = v1Gps)
+        store.beforeWrite = {
+            store.beforeWrite = {}
+            correction(db, "s", "n", "windy", field = CorrectionField.NOTE)
+        }
+        assertEquals(1, SummaryWriter(store, { start + 60_000 }).refreshStale())
+        assertSummary(db, "s", SessionSummaries.ALGORITHM_VERSION, v2Gps)
+        assertEquals(v2Gps, shownDistance(db, "s")!!, 0.01)
     }
 
     // --- fixtures
@@ -185,22 +214,35 @@ class SummaryRefreshTest {
         )
     }
 
-    private fun correction(db: SQLiteConnection, sessionId: String, id: String, value: String, revoked: Boolean = false) {
+    private fun correction(
+        db: SQLiteConnection,
+        sessionId: String,
+        id: String,
+        value: String,
+        revoked: Boolean = false,
+        field: CorrectionField = CorrectionField.DISTANCE_M,
+    ) {
         db.execSQL(
             "INSERT INTO session_correction (id, session_id, field, value, created_utc_ms, revoked_utc_ms) " +
-                "VALUES ('$id', '$sessionId', 'DISTANCE_M', '$value', $start, ${if (revoked) start + 1 else "NULL"})",
+                "VALUES ('$id', '$sessionId', '${field.name}', '$value', $start, ${if (revoked) start + 1 else "NULL"})",
         )
-        // As SessionDao.insertCorrectionsInvalidating does.
-        db.exec(INVALIDATE_SUMMARY_SQL, mapOf("sessionId" to sessionId))
+        // As SessionDao.insertCorrectionsInvalidating does: only a distance correction invalidates.
+        if (field == CorrectionField.DISTANCE_M) db.exec(INVALIDATE_SUMMARY_SQL, mapOf("sessionId" to sessionId))
     }
 
     /** As SessionDao.revokeCorrectionInvalidating does, in one transaction. */
     private fun revokeAndInvalidate(db: SQLiteConnection, sessionId: String, correctionId: String) {
         db.execSQL("BEGIN IMMEDIATE")
         db.exec(REVOKE_CORRECTION_SQL, mapOf("utcMs" to start + 2, "correctionId" to correctionId))
-        db.exec(INVALIDATE_SUMMARY_SQL, mapOf("sessionId" to sessionId))
+        db.exec(INVALIDATE_SUMMARY_FOR_CORRECTION_SQL, mapOf("sessionId" to sessionId, "correctionId" to correctionId))
         db.execSQL("COMMIT")
     }
+
+    /** The distance as the session list, the plan and the evaluation export read it. */
+    private fun shownDistance(db: SQLiteConnection, id: String): Double? =
+        db.query("SELECT $SUMMARY_DISTANCE_SQL FROM session_summary m WHERE m.session_id = :id", mapOf("id" to id)) {
+            if (it.isNull(0)) null else it.getDouble(0)
+        }.single()
 
     private fun assertSummary(db: SQLiteConnection, id: String, version: Int, distance: Double) {
         val row = summary(db, id) ?: error("no summary for $id")

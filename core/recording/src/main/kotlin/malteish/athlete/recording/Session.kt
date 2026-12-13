@@ -105,8 +105,16 @@ data class Interval(val startMs: Long, val endMs: Long) {
  * the time keeps a late-delivered fix taken during a pause out of the following interval.
  */
 data class ActiveSpan(val interval: Interval, val startSeq: Long? = null, val endSeq: Long? = null) {
-    fun contains(utcMs: Long, seq: Long?): Boolean =
-        utcMs in interval && (seq == null || ((startSeq == null || seq > startSeq) && (endSeq == null || seq < endSeq)))
+    /**
+     * When the closing event's sequence number is known, the closing time is inclusive: a value delivered before the
+     * closing event can share its millisecond (both come from the same monotonic clock, the value never later), and
+     * the live recorder, which sees the span still open, accepts it too. The sequence number keeps such a value out
+     * of a span that starts at the same millisecond. Without sequence numbers the interval stays half-open.
+     */
+    fun contains(utcMs: Long, seq: Long?): Boolean {
+        val inTime = utcMs >= interval.startMs && (if (endSeq != null) utcMs <= interval.endMs else utcMs < interval.endMs)
+        return inTime && (seq == null || ((startSeq == null || seq > startSeq) && (endSeq == null || seq < endSeq)))
+    }
 }
 
 /**

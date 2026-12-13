@@ -101,17 +101,23 @@ class TrackBuilder(private val sport: Sport, private val params: TrackFilterPara
 
     /**
      * Adds a fix with its activity decided from the fix itself: its own time and sequence number against [spans]
-     * (see [ActiveSpan]), never the recorder state at delivery. Entering another span is an explicit break. The live
-     * recorder and [fromStored] both use this, in delivery (sequence) order, so they agree.
+     * (see [ActiveSpan]), never the recorder state at delivery. Entering another span is an explicit break. A fix
+     * outside every span (taken while paused, possibly delivered late) is only counted as ignored: it does not break
+     * the segment of the span that is open now, so it cannot suppress a bridge inside that span. The live recorder
+     * and [fromStored] both use this, in delivery (sequence) order, so they agree.
      */
     fun add(fix: Fix, spans: List<ActiveSpan>) {
         val span = spans.firstOrNull { it.contains(fix.utcMs, fix.seq) }
-        val key = span?.let { it.interval.startMs to it.startSeq }
+        if (span == null) {
+            ignoredWhilePaused++
+            return
+        }
+        val key = span.interval.startMs to span.startSeq
         if (key != spanKey) {
             breakSegment()
             spanKey = key
         }
-        add(fix, active = span != null)
+        add(fix, active = true)
     }
 
     fun add(fix: Fix, active: Boolean) {

@@ -27,7 +27,10 @@ through these checks, in this order:
 1. **Paused.** A fix belongs to an active interval only if its **own time** lies in the interval and its sequence
    number lies between the events that opened and closed it. So a fix taken during a pause but delivered after the
    resume stays paused, and after a process death the continuation is a new interval even if the wall clock went
-   back. A fix outside every active interval is ignored and marks a break; entering another interval is a break too.
+   back. The closing time of an interval counts as inside (a fix delivered just before the pause can share its
+   millisecond); the sequence number keeps it out of an interval that starts in the same millisecond. A fix outside
+   every active interval is ignored; it does not break the segment that is open, so a late fix from a pause cannot
+   suppress a bridge after the resume. Entering another interval is a break.
 2. **Accuracy.** A fix with no accuracy or an accuracy worse than 25 m is rejected.
 3. **Explicit break.** After a pause, an interruption (the process ended) or a continuation, the fix starts a new
    segment. Nothing is bridged and the time in between is not counted.
@@ -74,13 +77,19 @@ Sessions that are recording, paused or interrupted are not touched.
 
 - A distance entered by hand or corrected afterwards stays in force; if that correction was revoked, the recomputed
   GPS distance applies.
-- Every correction and every revocation invalidates the cached summary in the same database transaction, and a
-  summary is written in one statement only while the session exists and its corrections are unchanged since they
-  were read. A deletion or correction that commits while a summary is being computed therefore never leaves an
-  orphan or an outdated row; at worst the row stays invalidated until the next recomputation.
+- Every distance correction and every revocation of one invalidates the cached summary in the same database
+  transaction (notes and effort ratings are not part of the summary and leave it alone); the summary is then
+  recomputed straight away, in a step that leaving the screen cannot cancel. A summary is written in one statement
+  only while the session exists and its distance corrections are unchanged since they were read. A deletion or
+  correction that commits while a summary is being computed therefore never leaves an orphan or an outdated row.
+- While a row is invalidated, the session list, the plan and the evaluation export show no distance for it (it is
+  being recalculated), never the replaced or revoked one. If the process dies in between, the next start
+  recomputes it.
 - A recorded outdoor session with no stored fix at all (not expected; possible after external damage) keeps a
   stored non-zero distance at its old version instead of having it replaced by zero, unless a distance correction is
-  in force. Checking this needs only row counts, so repeating it at every start is cheap.
+  in force. Checking this needs only row counts, so repeating it at every start is cheap. Once a distance correction
+  has replaced the figure of such a session, revoking it gives the distance that can still be computed from the
+  stored fixes (zero), never the revoked value.
 - The detail view explains the figure with the text of the filter version that computed it.
 
 ## Worked example with a gap

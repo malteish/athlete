@@ -39,8 +39,9 @@ const val STALE_SUMMARIES_SQL = """
 """
 
 /**
- * Writes a summary row in one statement, only while the session exists and its corrections are unchanged since they
- * were read (row count and revoked count; corrections are only appended or revoked). A deletion or a correction that
+ * Writes a summary row in one statement, only while the session exists and its distance corrections (the only
+ * corrections a summary depends on) are unchanged since they were read: row count and revoked count, since
+ * corrections are only appended or revoked. A deletion or a correction that
  * commits between reading and writing therefore makes the write a no-op instead of leaving an orphan or stale row.
  */
 const val WRITE_SUMMARY_IF_CURRENT_SQL = """
@@ -48,12 +49,28 @@ const val WRITE_SUMMARY_IF_CURRENT_SQL = """
         (session_id, algorithm_version, computed_utc_ms, elapsed_ms, active_ms, distance_m, avg_hr, max_hr, hr_valid_ms)
     SELECT :sessionId, :algorithmVersion, :computedUtcMs, :elapsedMs, :activeMs, :distanceM, :avgHr, :maxHr, :hrValidMs
     WHERE EXISTS (SELECT 1 FROM session WHERE id = :sessionId)
-      AND (SELECT COUNT(*) FROM session_correction WHERE session_id = :sessionId) = :correctionCount
-      AND (SELECT COUNT(revoked_utc_ms) FROM session_correction WHERE session_id = :sessionId) = :revokedCount
+      AND (SELECT COUNT(*) FROM session_correction WHERE session_id = :sessionId AND field = 'DISTANCE_M') = :correctionCount
+      AND (SELECT COUNT(revoked_utc_ms) FROM session_correction WHERE session_id = :sessionId AND field = 'DISTANCE_M') = :revokedCount
 """
 
-/** Marks a cached summary as outdated (version 0), so it is recomputed; used in every correction transaction. */
+/**
+ * Marks a cached summary as outdated (version 0), so it is recomputed; used in the transaction of every distance
+ * correction. Notes and effort ratings do not enter the summary and do not invalidate it.
+ */
 const val INVALIDATE_SUMMARY_SQL = "UPDATE session_summary SET algorithm_version = 0 WHERE session_id = :sessionId"
+
+/** As [INVALIDATE_SUMMARY_SQL], only if [correctionId] is a distance correction; used when revoking. */
+const val INVALIDATE_SUMMARY_FOR_CORRECTION_SQL = """
+    UPDATE session_summary SET algorithm_version = 0
+    WHERE session_id = :sessionId
+      AND EXISTS (SELECT 1 FROM session_correction WHERE id = :correctionId AND field = 'DISTANCE_M')
+"""
+
+/**
+ * The cached distance as lists, the plan and the evaluation export read it: none while the row is invalidated
+ * (version 0, being recalculated after a distance correction), so a revoked or replaced distance is never shown.
+ */
+const val SUMMARY_DISTANCE_SQL = "CASE WHEN m.algorithm_version > 0 THEN m.distance_m END"
 
 const val REVOKE_CORRECTION_SQL =
     "UPDATE session_correction SET revoked_utc_ms = :utcMs WHERE id = :correctionId AND revoked_utc_ms IS NULL"
@@ -88,7 +105,7 @@ interface SessionDao {
     @Query(
         """
         SELECT s.id AS id, s.sport AS sport, s.outdoor AS outdoor, s.state AS state, s.start_utc_ms AS startUtcMs,
-               s.time_zone AS timeZone, m.active_ms AS activeMs, m.distance_m AS distanceM, m.avg_hr AS avgHr,
+               s.time_zone AS timeZone, m.active_ms AS activeMs, $SUMMARY_DISTANCE_SQL AS distanceM, m.avg_hr AS avgHr,
                s.manual AS manual
         FROM session s LEFT JOIN session_summary m ON m.session_id = s.id
         ORDER BY s.start_utc_ms DESC
@@ -213,18 +230,21 @@ interface SessionDao {
     @Query(REVOKE_CORRECTION_SQL)
     suspend fun revokeCorrection(correctionId: String, utcMs: Long): Int
 
-    /** Adds corrections and invalidates the cached summaries of their sessions in the same transaction. */
+    @Query(INVALIDATE_SUMMARY_FOR_CORRECTION_SQL)
+    suspend fun invalidateSummaryForCorrection(sessionId: String, correctionId: String)
+
+    /** Adds corrections; a distance correction invalidates its session's cached summary in the same transaction. */
     @Transaction
     suspend fun insertCorrectionsInvalidating(rows: List<SessionCorrectionEntity>) {
         insertCorrections(rows)
-        rows.map { it.sessionId }.distinct().forEach { invalidateSummary(it) }
+        rows.filter { it.field == "DISTANCE_M" }.map { it.sessionId }.distinct().forEach { invalidateSummary(it) }
     }
 
-    /** Revokes a correction of [sessionId] and invalidates its cached summary in the same transaction. */
+    /** Revokes a correction of [sessionId]; a distance correction invalidates the cached summary in the same transaction. */
     @Transaction
     suspend fun revokeCorrectionInvalidating(sessionId: String, correctionId: String, utcMs: Long): Int {
         val n = revokeCorrection(correctionId, utcMs)
-        if (n > 0) invalidateSummary(sessionId)
+        if (n > 0) invalidateSummaryForCorrection(sessionId, correctionId)
         return n
     }
 

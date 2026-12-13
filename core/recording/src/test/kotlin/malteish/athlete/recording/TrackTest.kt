@@ -312,6 +312,37 @@ class TrackTest {
     }
 
     @Test
+    fun lateFixFromAPauseDoesNotSuppressABridgeAfterTheResume() {
+        val rows = listOf(Ev(EventType.START, 0)) + (0..10).map { Fx(it, it * 3.0) } +
+            Ev(EventType.PAUSE, 15) + Ev(EventType.RESUME, 30) +
+            Fx(31, 100.0) +
+            Fx(20, 60.0) + // taken during the pause, delivered after the fix at 31 s
+            Fx(60, 160.0) + // 29 s after 31 s, all of it active: a reception gap
+            Ev(EventType.STOP, 61)
+        val (live, replay) = liveAndReplay(rows)
+        assertEquals(replay, live)
+        assertEquals(1, live.ignoredWhilePaused)
+        assertEquals(1, live.bridgedGapCount)
+        assertNear(60.0, live.bridgedDistanceM, 0.01)
+        assertNear(30.0 + 60.0, live.distanceM, 0.01)
+    }
+
+    @Test
+    fun fixInTheSameMillisecondAsThePauseCountsLiveAndReplayed() {
+        // The fix at 25 s is delivered just before the pause stamped with the same millisecond; it ends a 20 s gap.
+        val rows = listOf(Ev(EventType.START, 0)) + (0..5).map { Fx(it, it * 3.0) } +
+            Fx(25, 75.0) + Ev(EventType.PAUSE, 25) + Ev(EventType.STOP, 40)
+        val (live, replay) = liveAndReplay(rows)
+        assertEquals(replay, live)
+        assertEquals(1, replay.bridgedGapCount)
+        assertNear(60.0, replay.bridgedDistanceM, 0.01)
+        // A fix delivered after a resume in the same millisecond as the pause belongs to the new span only.
+        val span = activeSpans(listOf(TimedEvent(EventType.START, 0, 1), TimedEvent(EventType.PAUSE, 5000, 3), TimedEvent(EventType.RESUME, 5000, 4)), Long.MAX_VALUE)
+        assertEquals(listOf(false, true), span.map { it.contains(5000, 5) })
+        assertEquals(listOf(true, false), span.map { it.contains(5000, 2) })
+    }
+
+    @Test
     fun outOfOrderDeliveryGivesTheSameResultLiveAndReplayed() {
         val rows = listOf(Ev(EventType.START, 0), Fx(0, 0.0), Fx(20, 50.0), Fx(10, 25.0), Ev(EventType.STOP, 30))
         val (live, replay) = liveAndReplay(rows)

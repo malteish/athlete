@@ -5,6 +5,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import malteish.athlete.recording.Correction
 import malteish.athlete.recording.CorrectionField
 import malteish.athlete.recording.CorrectionLayer
@@ -111,8 +113,12 @@ class SessionEditing @Inject constructor(
     /** Sessions overlapping the given time, offered as possible duplicates before saving (spec 3.3). */
     suspend fun overlapping(startUtcMs: Long, endUtcMs: Long): List<SessionEntity> = dao.overlapping(startUtcMs, endUtcMs)
 
-    private suspend fun refreshSummary(sessionId: String) {
-        val s = dao.session(sessionId) ?: return
+    /**
+     * Recomputes the summary right after the correction committed. Not cancellable, so leaving the screen cannot stop
+     * it halfway; should the process die first, the invalidated row shows no distance until the next start recomputes it.
+     */
+    private suspend fun refreshSummary(sessionId: String) = withContext(NonCancellable) {
+        val s = dao.session(sessionId) ?: return@withContext
         if (s.state == SessionState.FINISHED.name) summaries.store(sessionId)
     }
 }
