@@ -45,7 +45,7 @@ import malteish.athlete.ui.rememberKeepAboveKeyboard
 
 /**
  * The result of a morning measurement in blind mode (spec 3.11): whether it is usable, with a plain reason and a
- * retry when it is not, and the note "How do you feel?" – no figure, no chart.
+ * retry when it is not, and "How do you feel?" as a 5-point rating and a note – no figure, no chart.
  */
 @Composable
 fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
@@ -79,6 +79,7 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
         }
         SectionCard(stringResource(R.string.blind_note_title)) {
             Muted(stringResource(R.string.blind_note_hint))
+            FeelingPicker(id, m.feeling, vm)
             NoteEditor(id, m.note, vm, saveOnLeave = true, minLines = 3)
         }
         SectionCard(stringResource(R.string.morning_figures)) { BlindPlaceholder() }

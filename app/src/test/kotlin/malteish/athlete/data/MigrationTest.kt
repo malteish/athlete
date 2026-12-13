@@ -251,6 +251,38 @@ class MigrationTest {
     }
 
     @Test
+    fun migration10To11KeepsBlindNotesAndLeavesMeasurementsUnrated() = withConnection { connection ->
+        createFromSchema(connection, version = 10)
+        connection.execSQL("INSERT INTO morning_protocol VALUES (1, 1765000000000, 'LYING', 'AFTER_WAKING', 'SPONTANEOUS', NULL, 60, 120)")
+        connection.execSQL(
+            "INSERT INTO morning_measurement VALUES ('m', 1, 'COMPLETE', 1765090000000, 1765090060000, 1765090180000, 1765090180000, " +
+                "'Europe/Berlin', '2026-12-07', 1, 1765090180000, NULL, 'H10', 'later', 'period-1', 'tired', 1765090200000, 1765190000000)",
+        )
+
+        AppDatabase.MIGRATION_10_11.migrate(connection)
+
+        assertSchema(connection, version = 11)
+        connection.prepare(
+            "SELECT note, blind_period, blind_note, blind_note_utc_ms, note_edited_utc_ms, feeling, blind_feeling, blind_feeling_utc_ms, " +
+                "feeling_edited_utc_ms FROM morning_measurement WHERE id = 'm'",
+        ).use { row ->
+            check(row.step())
+            assertEquals("later", row.getText(0))
+            assertEquals("period-1", row.getText(1))
+            assertEquals("tired", row.getText(2))
+            assertEquals(1765090200000, row.getLong(3))
+            assertEquals(1765190000000, row.getLong(4))
+            check((5..8).all { row.isNull(it) }) { "measurements before the rating have none (not the middle point)" }
+        }
+        // A blind measurement rated blind and changed later.
+        connection.execSQL(
+            "INSERT INTO morning_measurement (id, protocol_version, state, start_utc_ms, window_start_utc_ms, window_end_utc_ms, end_utc_ms, " +
+                "time_zone, local_date, last_seq, sensor_id, sensor_name, note, blind_period, feeling, blind_feeling, blind_feeling_utc_ms, feeling_edited_utc_ms) " +
+                "VALUES ('b', 1, 'COMPLETE', 1, 2, 3, 3, 'Europe/Berlin', '2026-12-08', 0, NULL, NULL, NULL, 'period-2', 4, 2, 4, 5)",
+        )
+    }
+
+    @Test
     fun fullChainFromVersion1() = withConnection { connection ->
         createFromSchema(connection, version = 1)
         AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }

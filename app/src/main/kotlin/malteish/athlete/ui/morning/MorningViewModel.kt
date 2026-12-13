@@ -21,6 +21,7 @@ import malteish.athlete.hrv.MorningProtocol
 import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.BlindNoteWriter
 import malteish.athlete.morning.BlindResultView
+import malteish.athlete.morning.FeelingWrite
 import malteish.athlete.morning.HrvBlindMode
 import malteish.athlete.morning.MorningDetails
 import malteish.athlete.morning.MorningLive
@@ -124,8 +125,22 @@ class MorningViewModel @Inject constructor(
     }
 
     /**
-     * Switching off waits for notes still being saved, so they count as written blind; with a note that could not be
-     * stored, the values stay hidden and a message says why.
+     * Saves the feeling rating (1–5, null clears it) in order with notes and blind-mode switches, classified like a
+     * note; returns the submission's number, under which its outcome appears in [feelingWrites].
+     */
+    fun saveFeeling(id: String, feeling: Int?): Long = blindWriter.submitFeeling(id, feeling).seq
+
+    /** The latest rating submission per measurement with its outcome. */
+    val feelingWrites: StateFlow<Map<String, FeelingWrite>> = blindWriter.feelingWrites
+
+    /** Drops a failed rating write, so it no longer keeps the values hidden. */
+    fun discardFeeling(id: String) {
+        blindWriter.discardFeeling(id)
+    }
+
+    /**
+     * Switching off waits for notes and ratings still being saved, so they count as given blind; with one that could
+     * not be stored, the values stay hidden and a message says why.
      */
     fun setBlind(on: Boolean) {
         viewModelScope.launch {

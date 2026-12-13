@@ -1,6 +1,7 @@
 package malteish.athlete.morning
 
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -37,9 +38,10 @@ class BlindModeTest {
         }
     }
 
-    /** Notes in memory; a write can be held back to make it slow, or made to fail. */
+    /** Notes and ratings in memory; a write can be held back to make it slow, or made to fail. */
     private class FakeNotes : NoteStorage {
         val rows = mutableMapOf<String, Pair<NoteFields, String?>>()
+        val feelings = mutableMapOf<String, FeelingFields>()
         val writes = mutableListOf<String?>()
         var hold: CompletableDeferred<Unit>? = null
         var fail = false
@@ -52,9 +54,19 @@ class BlindModeTest {
             writes += fields.note
             rows[id] = fields to rows.getValue(id).second
         }
+
+        override suspend fun readFeeling(id: String) = rows[id]?.let { (feelings[id] ?: FeelingFields(null, null, null, null)) to it.second }
+
+        override suspend fun writeFeeling(id: String, fields: FeelingFields) {
+            hold?.await()
+            if (fail) error("disk full")
+            writes += "feeling=${fields.feeling}"
+            feelings[id] = fields
+        }
     }
 
     private val empty = NoteFields(null, null, null, null)
+    private val noFeeling = FeelingFields(null, null, null, null)
 
     @Test
     fun valuesAreHiddenUntilTheSettingHasBeenRead() = runTest {
@@ -130,6 +142,43 @@ class BlindModeTest {
         val note = BlindNotes.update(empty, "woken by alarm", stillBlind = false, nowUtcMs = 5)
         assertEquals(NoteFields("woken by alarm", null, null, 5), note)
         assertEquals("woken by alarm", BlindNotes.laterNote(note, blind = false))
+    }
+
+    @Test
+    fun blindRatingFollowsChangesWithinThePeriodAndIsFrozenAfter() {
+        val first = BlindNotes.updateFeeling(noFeeling, 2, stillBlind = true, nowUtcMs = 10)
+        assertEquals(FeelingFields(2, 2, 10, null), first)
+        // Changed and cleared within the same blind period: still the blind rating.
+        val changed = BlindNotes.updateFeeling(first, 3, stillBlind = true, nowUtcMs = 20)
+        assertEquals(FeelingFields(3, 3, 20, null), changed)
+        assertEquals(FeelingFields(null, null, 25, null), BlindNotes.updateFeeling(changed, null, stillBlind = true, nowUtcMs = 25))
+        assertNull(BlindNotes.laterFeeling(changed, blind = true))
+
+        // After the values could be seen: frozen, the change recorded with its time.
+        val later = BlindNotes.updateFeeling(changed, 5, stillBlind = false, nowUtcMs = 30)
+        assertEquals(FeelingFields(5, 3, 20, 30), later)
+        assertEquals(5, BlindNotes.laterFeeling(later, blind = true))
+        // The same rating again changes nothing.
+        assertEquals(later, BlindNotes.updateFeeling(later, 5, stillBlind = false, nowUtcMs = 40))
+        // Cleared later: the blind rating stays, the clearing has its time, nothing later to show.
+        val cleared = BlindNotes.updateFeeling(later, null, stillBlind = false, nowUtcMs = 50)
+        assertEquals(FeelingFields(null, 3, 20, 50), cleared)
+        assertNull(BlindNotes.laterFeeling(cleared, blind = true))
+    }
+
+    @Test
+    fun noRatingIsNotTheMiddleAndValuesOutsideTheScaleAreRefused() {
+        val none = BlindNotes.updateFeeling(noFeeling, null, stillBlind = true, nowUtcMs = 1)
+        assertEquals(noFeeling, none, "saving no rating on a fresh measurement stores nothing")
+        val middle = BlindNotes.updateFeeling(none, 3, stillBlind = true, nowUtcMs = 2)
+        assertEquals(FeelingFields(3, 3, 2, null), middle)
+        assertNotEquals(none, middle)
+        assertFailsWith<IllegalArgumentException> { BlindNotes.updateFeeling(noFeeling, 0, stillBlind = true, nowUtcMs = 1) }
+        assertFailsWith<IllegalArgumentException> { BlindNotes.updateFeeling(noFeeling, 6, stillBlind = false, nowUtcMs = 1) }
+        // Not taken blind: an ordinary rating with the time it was given.
+        val plain = BlindNotes.updateFeeling(noFeeling, 4, stillBlind = false, nowUtcMs = 5)
+        assertEquals(FeelingFields(4, null, null, 5), plain)
+        assertEquals(4, BlindNotes.laterFeeling(plain, blind = false))
     }
 
     private suspend fun writer(notes: FakeNotes, mode: HrvBlindMode, scope: CoroutineScope): BlindNoteWriter {
@@ -266,6 +315,105 @@ class BlindModeTest {
             assertTrue(withTimeout(5_000) { w.setBlind(false) }.isSuccess)
             assertEquals("off", settings.values[HrvBlindMode.KEY])
             assertNull(notes.rows.getValue("m").first.note, "the stored note stays as it was")
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun revealWaitsForARatingStillBeingSavedAndItCountsAsBlind() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val mode = HrvBlindMode(FakeSettings("on:p1"))
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.hold = CompletableDeferred()
+            val saved = w.saveFeeling("m", 2)
+            val reveal = async(Dispatchers.Default) { w.setBlind(false) }
+            Thread.sleep(50)
+            assertEquals(BlindMode.On("p1"), mode.mode.value, "values stay hidden until the rating is stored")
+            notes.hold!!.complete(Unit)
+            withTimeout(5_000) { assertTrue(saved.await().isSuccess) }
+            withTimeout(5_000) { reveal.await() }
+            assertEquals(BlindMode.Off, mode.mode.value)
+            assertEquals(FeelingFields(2, 2, 100, null), notes.feelings.getValue("m"))
+            assertEquals(FeelingWrite(1, 2, NoteWrite.Status.STORED), w.feelingWrites.value["m"])
+            // Changed after the reveal: the blind rating is frozen, the change recorded.
+            withTimeout(5_000) { w.saveFeeling("m", 4).await() }
+            assertEquals(FeelingFields(4, 2, 100, 101), notes.feelings.getValue("m"))
+            // The note is untouched by rating writes.
+            assertEquals(empty, notes.rows.getValue("m").first)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun noteAndRatingWritesKeepTheirOrderAndDoNotOverwriteEachOther() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val mode = HrvBlindMode(FakeSettings("on:p1"))
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.hold = CompletableDeferred()
+            val a = w.saveFeeling("m", 1)
+            val b = w.save("m", "slept badly")
+            val c = w.saveFeeling("m", 2)
+            notes.hold!!.complete(Unit)
+            withTimeout(5_000) { listOf(a, b, c).forEach { it.await() } }
+            assertEquals(listOf<String?>("feeling=1", "slept badly", "feeling=2"), notes.writes)
+            assertEquals("slept badly", notes.rows.getValue("m").first.blindNote)
+            assertEquals(2, notes.feelings.getValue("m").blindFeeling)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aFailedRatingBlocksTheRevealUntilSavedOrDiscarded() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val settings = FakeSettings("on:p1")
+            val mode = HrvBlindMode(settings)
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.fail = true
+            assertTrue(withTimeout(5_000) { w.saveFeeling("m", 1).await() }.isFailure)
+            assertEquals(FeelingWrite(1, 1, NoteWrite.Status.FAILED), w.feelingWrites.value["m"])
+            assertTrue(withTimeout(5_000) { w.setBlind(false) }.isFailure)
+            assertEquals("on:p1", settings.values[HrvBlindMode.KEY])
+            // Discarding the failed note write does not drop the failed rating.
+            assertTrue(withTimeout(5_000) { w.discard("m").await() }.isSuccess)
+            assertTrue(withTimeout(5_000) { w.setBlind(false) }.isFailure)
+            assertTrue(withTimeout(5_000) { w.discardFeeling("m").await() }.isSuccess)
+            assertEquals(NoteWrite.Status.DISCARDED, w.feelingWrites.value["m"]?.status)
+            assertTrue(withTimeout(5_000) { w.setBlind(false) }.isSuccess)
+            assertNull(notes.feelings["m"], "the stored rating stays as it was")
+
+            // A failed rating that can be stored again is stored at the reveal, still as given blind.
+            w.setBlind(true) // new period p2; the measurement of p1 is no longer unseen
+            notes.rows["n"] = empty to (mode.current() as BlindMode.On).period
+            notes.fail = true
+            assertTrue(withTimeout(5_000) { w.saveFeeling("n", 5).await() }.isFailure)
+            notes.fail = false
+            assertTrue(withTimeout(5_000) { w.setBlind(false) }.isSuccess)
+            assertEquals(5, notes.feelings.getValue("n").blindFeeling)
+            assertEquals(NoteWrite.Status.STORED, w.feelingWrites.value["n"]?.status)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aRatingForAMeasurementOfAnEarlierPeriodIsNeverBlind() = runBlocking {
+        // As after a restore, which always starts a new blind period (BlindRestore): rated now, it is a later rating.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val mode = HrvBlindMode(FakeSettings("on:p2"))
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            withTimeout(5_000) { w.saveFeeling("m", 3).await() }
+            assertEquals(FeelingFields(3, null, null, 100), notes.feelings.getValue("m"))
         } finally {
             scope.cancel()
         }

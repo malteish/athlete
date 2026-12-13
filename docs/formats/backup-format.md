@@ -226,5 +226,7 @@ like the last interval setup and the remembered strap. HRV blind mode never chan
 holds every value, and the setting itself (`hrv_blind_mode`) travels with it. A backup never changes the blind
 period, manual or automatic, encrypted or not. On restore one exception applies: if blind mode is on (or unreadable) in the
 database being replaced when the restore is switched in at app start, it stays on, and blind mode on after a restore
-always starts a new blind period (`BlindRestore.atSwitch`). Schema version 10 added the blind-mode columns of `morning_measurement`; a backup of
-an older version is migrated as usual, `formatVersion` stays 1.
+always starts a new blind period (`BlindRestore.atSwitch`), so a restored measurement never collects a blind note or
+blind feeling rating again. Schema version 10 added the blind-mode columns of `morning_measurement`, schema version 11
+its feeling-rating columns (`feeling`, `blind_feeling`, `blind_feeling_utc_ms`, `feeling_edited_utc_ms`: 1–5 or
+NULL for no rating); a backup of an older version is migrated as usual, `formatVersion` stays 1.

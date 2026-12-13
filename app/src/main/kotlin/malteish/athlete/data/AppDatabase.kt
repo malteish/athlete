@@ -60,7 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun dayDao(): DayDao
 
     companion object {
-        const val VERSION = 10
+        const val VERSION = 11
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -132,8 +132,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 11 adds the feeling rating (1–5) to the morning measurement, kept as given blind beside later changes
+         * like the note. Existing measurements have no rating.
+         */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MIGRATION_10_11_SQL.forEach(connection::execSQL)
+            }
+        }
+
         val MIGRATIONS = arrayOf<Migration>(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+            MIGRATION_10_11,
         )
     }
 }
@@ -224,4 +235,12 @@ internal val MIGRATION_9_10_SQL = listOf(
     "ALTER TABLE `morning_measurement` ADD COLUMN `blind_note` TEXT",
     "ALTER TABLE `morning_measurement` ADD COLUMN `blind_note_utc_ms` INTEGER",
     "ALTER TABLE `morning_measurement` ADD COLUMN `note_edited_utc_ms` INTEGER",
+)
+
+/** The feeling rating of the morning measurement; must match `schemas/…/11.json` (MigrationTest checks that). */
+internal val MIGRATION_10_11_SQL = listOf(
+    "ALTER TABLE `morning_measurement` ADD COLUMN `feeling` INTEGER",
+    "ALTER TABLE `morning_measurement` ADD COLUMN `blind_feeling` INTEGER",
+    "ALTER TABLE `morning_measurement` ADD COLUMN `blind_feeling_utc_ms` INTEGER",
+    "ALTER TABLE `morning_measurement` ADD COLUMN `feeling_edited_utc_ms` INTEGER",
 )

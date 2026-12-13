@@ -49,12 +49,14 @@ week_start,run [min],walk [min],aerobic [min],endurance_sessions [count],strengt
 | `plan-vs-actual-<planId>` | `week_start`, `planned_date`, `session_key`, `title`, `status` (`completed`/`open`), `plan_changed_since` (`true`/`false`, empty for open sessions) |
 | `goal-<key>` (process goal) | `week_start`, `sessions [count]` (empty: no entries), `target [count]`, `state` (`reached`, `not_reached`, `no_entries`) |
 | `goal-<key>` (performance or event goal) | `date`, `<metric> [<unit>]`, `note` |
-| `morning-notes` | `local_date`, `start_time` (HH:mm, local), `protocol`, `validity` (`valid`, `too_many_artifacts`, `too_short`, `interrupted`, `no_rr`, `pending`), `counted_for_baseline` (`true`/`false`: the day's first valid measurement, if its protocol is the one in effect that day), `resting_hr [bpm]`, `rmssd [ms]`, `ln_rmssd [ln ms]`, `baseline_position` (`below`, `within`, `above`, `not_enough_data`; empty when not valid), `taken_blind` (`true`/`false`), `note_written_blind`, `note_written_blind_at`, `note_later`, `note_later_at` (times `yyyy-MM-dd HH:mm`, local) |
+| `morning-notes` | `local_date`, `start_time` (HH:mm, local), `protocol`, `validity` (`valid`, `too_many_artifacts`, `too_short`, `interrupted`, `no_rr`, `pending`), `counted_for_baseline` (`true`/`false`: the day's first valid measurement, if its protocol is the one in effect that day), `resting_hr [bpm]`, `rmssd [ms]`, `ln_rmssd [ln ms]`, `baseline_position` (`below`, `within`, `above`, `not_enough_data`; empty when not valid), `taken_blind` (`true`/`false`), `note_written_blind`, `note_written_blind_at`, `note_later`, `note_later_at`, `feeling_given_blind`, `feeling_given_blind_at`, `feeling_later`, `feeling_later_at` (feeling `1`–`5`, empty for none; times `yyyy-MM-dd HH:mm`, local) |
 
 The `morning-notes` view (morning measurement, blind mode) has one row per measurement attempt, oldest first;
 figures that are not valid are empty. `note_written_blind` is the note as written while the values were hidden;
-`note_later` is the note as changed afterwards (for a measurement not taken blind: its note). It is offered for
-export only while blind mode is off.
+`note_later` is the note as changed afterwards (for a measurement not taken blind: its note). The `feeling_*`
+columns do the same for the 5-point feeling rating (1 very bad, 2 bad, 3 okay, 4 good, 5 very good); an empty
+cell means no rating, never the middle point, and an empty `feeling_later` with a `feeling_later_at` means the
+rating was cleared then. The view is offered for export only while blind mode is off.
 
 Running and walking minutes: with an interval program, its steps decide (rest counts as neither and not as
 aerobic); time beyond the program, and sessions without one, count by sport. Hiking counts as walking. Aerobic is

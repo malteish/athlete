@@ -37,7 +37,7 @@ import malteish.athlete.ui.plan.TableCard
 
 /**
  * Measurements beside their notes (spec 3.11 "Blindmodus"): after a blind period, each attempt with validity,
- * figures, baseline position and the note as written blind and any later edit, as a table with CSV export.
+ * figures, baseline position, the note and the feeling rating as given blind and any later change, as a table with CSV export.
  * While values are hidden only the placeholder is shown: no table and no export.
  */
 @Composable
@@ -87,7 +87,11 @@ private fun columnLabel(name: String): Int = when (name) {
     "note_written_blind" -> R.string.blind_col_note_blind
     "note_written_blind_at" -> R.string.blind_col_note_blind_at
     "note_later" -> R.string.blind_col_note_later
-    else -> R.string.blind_col_note_later_at
+    "note_later_at" -> R.string.blind_col_note_later_at
+    "feeling_given_blind" -> R.string.blind_col_feeling_blind
+    "feeling_given_blind_at" -> R.string.blind_col_feeling_blind_at
+    "feeling_later" -> R.string.blind_col_feeling_later
+    else -> R.string.blind_col_feeling_later_at
 }
 
 /** Status codes of the CSV in the app's language; dates, numbers and notes unchanged. */
@@ -96,6 +100,7 @@ private fun displayValue(res: android.content.res.Resources, column: String, val
         val o = BlindOutcome.of(value.uppercase(), noContactCount)
         if (o.valid) res.getString(R.string.blind_valid) else res.getString(blindShortReason(o.reason))
     }
+    "feeling_given_blind", "feeling_later" -> feelingText(res, value.toIntOrNull())
     "counted_for_baseline", "taken_blind" -> res.getString(if (value == "true") R.string.blind_yes else R.string.blind_no)
     "baseline_position" -> res.getString(
         when (value) {

@@ -152,6 +152,10 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
                 OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
             }
         }
+        SectionCard(stringResource(R.string.blind_note_title)) {
+            BlindFeelingLines(d.measurement, zone)
+            FeelingPicker(id, d.measurement.feeling, vm)
+        }
         SectionCard(stringResource(R.string.morning_note)) {
             BlindNoteLines(d.measurement, zone)
             NoteEditor(id, d.measurement.note, vm, saveOnLeave = false)

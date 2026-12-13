@@ -65,6 +65,7 @@ class DatabaseDumpTest {
         withTraining: Boolean = withPlans,
         withDays: Boolean = withTraining,
         withBlind: Boolean = withDays,
+        withFeeling: Boolean = withBlind,
         withInstallRecord: Boolean = true,
     ) {
         if (withInstallRecord) c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
@@ -92,7 +93,9 @@ class DatabaseDumpTest {
                 "INSERT INTO morning_measurement VALUES ('$mid', 1, 'COMPLETE', 1765090000000, 1765090060000, 1765090180000, 1765090180000, " +
                     "'Europe/Berlin', '2026-12-07', 1, 1765090180000, NULL, 'Polar H10', 'woken by alarm'" +
                     // Version 10: taken blind, the note as written blind and when, the later edit.
-                    (if (withBlind) ", 'period-1', 'slept badly', 1765090300000, 1765190000000" else "") + ")",
+                    (if (withBlind) ", 'period-1', 'slept badly', 1765090300000, 1765190000000" else "") +
+                    // Version 11: the feeling rating, given blind (2) and changed later (4).
+                    (if (withFeeling) ", 4, 2, 1765090290000, 1765190100000" else "") + ")",
             )
             c.execSQL("INSERT INTO morning_hr_sample VALUES ('$mid', 1, 1765090061000, 5, 58, x'0004', 1)")
             c.execSQL(
@@ -481,6 +484,29 @@ class DatabaseDumpTest {
     }
 
     @Test
+    fun version10BackupIsMigratedWithoutRatings() = runTest {
+        val source = open("v10.db")
+        createFromSchema(source, 10)
+        fill(source, withV4 = true, withFeeling = false)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "x10")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        assertEquals(10, summary.manifest.database.schemaVersion)
+
+        val target = open("staged10.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 10 }.forEach { it.migrate(target) }
+        target.prepare("SELECT blind_note, feeling, blind_feeling, blind_feeling_utc_ms, feeling_edited_utc_ms FROM morning_measurement").use {
+            check(it.step())
+            assertEquals("slept badly", it.getText(0))
+            check((1..4).all { i -> it.isNull(i) })
+        }
+        assertNull(DatabaseDump.referenceProblem(target))
+        source.close()
+        target.close()
+    }
+
+    @Test
     fun blindNotesSurviveTheRoundTripUnchanged() = runTest {
         val source = open("blind.db")
         createFromSchema(source, AppDatabase.VERSION)
@@ -497,6 +523,14 @@ class DatabaseDumpTest {
             assertEquals("slept badly", it.getText(2))
             assertEquals(1765090300000, it.getLong(3))
             assertEquals(1765190000000, it.getLong(4))
+        }
+        // The feeling rating likewise: as given blind, and the later change with its time.
+        target.prepare("SELECT feeling, blind_feeling, blind_feeling_utc_ms, feeling_edited_utc_ms FROM morning_measurement").use {
+            check(it.step())
+            assertEquals(4, it.getLong(0))
+            assertEquals(2, it.getLong(1))
+            assertEquals(1765090290000, it.getLong(2))
+            assertEquals(1765190100000, it.getLong(3))
         }
         source.close()
         target.close()

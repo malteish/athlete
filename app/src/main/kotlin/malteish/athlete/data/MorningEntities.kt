@@ -64,6 +64,16 @@ data class MorningMeasurementEntity(
     @ColumnInfo(name = "blind_note_utc_ms") val blindNoteUtcMs: Long? = null,
     /** When [note] was last changed after its values could be seen; null if never (or before version 10). */
     @ColumnInfo(name = "note_edited_utc_ms") val noteEditedUtcMs: Long? = null,
+    /**
+     * How the user felt, on the scale 1 (very bad) … 5 (very good); null when not given, which is not the same as 3
+     * (version 11). The current rating: the one given blind ([blindFeeling]) or a later change of it.
+     */
+    val feeling: Int? = null,
+    /** The rating as given while the values had not been shown yet, frozen like [blindNote]; [blindFeelingUtcMs] is when. */
+    @ColumnInfo(name = "blind_feeling") val blindFeeling: Int? = null,
+    @ColumnInfo(name = "blind_feeling_utc_ms") val blindFeelingUtcMs: Long? = null,
+    /** When [feeling] was last changed after its values could be seen; null if never. */
+    @ColumnInfo(name = "feeling_edited_utc_ms") val feelingEditedUtcMs: Long? = null,
 )
 
 /** One heart-rate notification of a morning measurement, stored exactly like [HrSampleEntity]. */
