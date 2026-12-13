@@ -17,7 +17,7 @@ data class PlanRows(
     val goals: List<GoalEntity> = emptyList(),
     val milestones: List<GoalMilestoneEntity> = emptyList(),
     val entries: List<GoalEntryEntity> = emptyList(),
-    /** Stored finished weeks (version 11). */
+    /** Stored finished weeks (version 12). */
     val weeks: List<PlanWeekEntity> = emptyList(),
 )
 

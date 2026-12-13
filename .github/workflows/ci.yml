@@ -37,5 +37,7 @@ jobs:
           path: |
             **/build/reports/
             **/build/test-results/
+            app/schemas/
+            app/build/generated/ksp/**/AppDatabase_Impl.kt
           if-no-files-found: ignore
           retention-days: 7

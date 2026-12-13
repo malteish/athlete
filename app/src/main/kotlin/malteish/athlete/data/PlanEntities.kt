@@ -49,7 +49,7 @@ data class PlanDocumentEntity(
  * Links a workout (endurance session or strength workout) to a planned session or a weekly quota, with the target pinned
  * at that moment ("Soll-Fassung", spec 3.4) as full text. Rows are only added; unlinking revokes a row. The link in
  * force for an activity is its newest row that is not revoked, so a workout counts for at most one session or quota.
- * For a quota ([targetType] `quota`, version 11) [sessionKey] and [sessionInternalId] hold the quota's key and
+ * For a quota ([targetType] `quota`, version 12) [sessionKey] and [sessionInternalId] hold the quota's key and
  * internal ID and [target] a [malteish.athlete.plan.QuotaTarget]. A workout with any row, even a revoked one, is
  * never counted for a quota automatically: detaching an automatic count writes a revoked quota row. A workout is
  * identified by [activityKind] and [activityId] together; deleting the workout deletes its rows.
@@ -75,7 +75,7 @@ const val LINK_SESSION = "session"
 const val LINK_QUOTA = "quota"
 
 /**
- * A finished week of a plan, stored at the first evaluation after it ended (version 11; core:plan Quotas.kt): its days
+ * A finished week of a plan, stored at the first evaluation after it ended (version 12; core:plan Quotas.kt): its days
  * and the weekly quotas it asked for. [content] is a [malteish.athlete.plan.ClosedWeek] as JSON. Rows are only added;
  * deleting the plan deletes them. The workouts that counted in the week are links in `plan_link`.
  */

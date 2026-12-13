@@ -314,6 +314,34 @@ class MigrationTest {
     }
 
     @Test
+    fun migration10To12KeepsMeasurementsUnratedAndPlanLinksAsSessionLinks() = withConnection { connection ->
+        createFromSchema(connection, version = 10)
+        connection.execSQL("INSERT INTO morning_protocol VALUES (1, 1765000000000, 'LYING', 'AFTER_WAKING', 'SPONTANEOUS', NULL, 60, 120)")
+        connection.execSQL(
+            "INSERT INTO morning_measurement VALUES ('m', 1, 'COMPLETE', 1765090000000, 1765090060000, 1765090180000, 1765090180000, " +
+                "'Europe/Berlin', '2026-12-07', 1, 1765090180000, NULL, 'H10', 'later', 'period-1', 'tired', 1765090200000, 1765190000000)",
+        )
+        connection.execSQL("INSERT INTO plan_link VALUES ('l', 'w', 'strength', 'p', 'strength-a1', 'i', '{}', 1, NULL)")
+
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 10 }.forEach { it.migrate(connection) }
+
+        assertSchema(connection, version = 12)
+        connection.prepare("SELECT blind_note, feeling, blind_feeling FROM morning_measurement WHERE id = 'm'").use { row ->
+            check(row.step())
+            assertEquals("tired", row.getText(0))
+            check(row.isNull(1) && row.isNull(2))
+        }
+        connection.prepare("SELECT target_type FROM plan_link WHERE id = 'l'").use { row ->
+            check(row.step())
+            assertEquals("session", row.getText(0))
+        }
+        connection.prepare("SELECT COUNT(*) FROM plan_week").use { row ->
+            check(row.step())
+            assertEquals(0, row.getLong(0))
+        }
+    }
+
+    @Test
     fun fullChainFromVersion1() = withConnection { connection ->
         createFromSchema(connection, version = 1)
         AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }
