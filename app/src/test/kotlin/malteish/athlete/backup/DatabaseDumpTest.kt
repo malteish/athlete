@@ -410,7 +410,7 @@ class DatabaseDumpTest {
         assertNull(DatabaseDump.referenceProblem(target))
         // After the migration the restored database takes plan rows.
         target.execSQL("INSERT INTO plan_revision VALUES ('p', 'r1-000000000000', 1, NULL, '{}', 'LOCAL', NULL, 1)")
-        target.execSQL("INSERT INTO plan_link VALUES ('l', '$wid', 'strength', 'p', 'k', 'i', '{}', 1, NULL)")
+        target.execSQL("INSERT INTO plan_link (id, activity_id, activity_kind, plan_id, session_key, session_internal_id, target, created_utc_ms, revoked_utc_ms) VALUES ('l', '$wid', 'strength', 'p', 'k', 'i', '{}', 1, NULL)")
         assertNull(DatabaseDump.referenceProblem(target))
         source.close()
         target.close()
