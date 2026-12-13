@@ -46,28 +46,30 @@ class QuotaTest {
 
         fun stored(): List<ClosedWeek> = repository.planIds().flatMap { repository.closedWeeks(it) }
 
-        fun facts() = WeekFacts(activities.toList(), repository.planIds().flatMap { repository.quotaLinks(it) }, repository.linkedActivities(), paused.toSet())
-
         /** The first evaluation after a week ended: what the app does when the plan data is shown. */
-        fun evaluate() = repository.storeWeeks(StoredWeeks.close(book().pendingWeeks(), stored(), facts()))
+        fun evaluate() = repository.storeWeeks(book().pendingWeeks(paused.toSet()))
 
-        /** A user action on workouts or days dated [dates]; the stored weeks it touches are counted again with it. */
-        fun act(vararg dates: LocalDate, block: () -> Unit) {
+        /**
+         * A user action on the workouts [refs] or the pause markers of [days]: the ended weeks are stored first, then
+         * the action writes, then the stored weeks are updated for exactly these workouts and days.
+         */
+        fun act(refs: List<ActivityRef> = emptyList(), days: List<LocalDate> = emptyList(), block: () -> Unit) {
             evaluate()
             block()
-            repository.storeWeeks(StoredWeeks.update(stored(), dates.toList(), facts()))
+            repository.storeWeeks(book().settle(refs))
+            repository.storeWeeks(StoredWeeks.pause(stored(), days, paused.toSet()))
         }
 
-        fun add(vararg list: PlanActivity) = act(*list.map { it.localDate }.toTypedArray()) { activities += list }
+        fun add(vararg list: PlanActivity) = act(list.map { it.ref }) { activities += list }
 
-        fun delete(a: PlanActivity) = act(a.localDate) {
+        fun delete(a: PlanActivity) = act(listOf(a.ref)) {
             activities.remove(a)
             repository.deleteActivity(a.ref)
         }
 
-        fun unlink(a: PlanActivity) = act(a.localDate) { repository.unlink(a.ref) }
+        fun unlink(a: PlanActivity) = act(listOf(a.ref)) { repository.unlink(a.ref) }
 
-        fun pause(vararg dates: LocalDate, on: Boolean = true) = act(*dates) { if (on) paused += dates else paused -= dates.toSet() }
+        fun pause(vararg dates: LocalDate, on: Boolean = true) = act(days = dates.toList()) { if (on) paused += dates else paused -= dates.toSet() }
 
         fun <T> change(block: () -> T): T {
             evaluate()
@@ -105,7 +107,7 @@ class QuotaTest {
         fun quota(planId: String, key: String): Quota = state(planId).toQuota(EntityId(EntityKind.QUOTA, key))
 
         /** Links a workout to a quota as starting from it or assigning it would. */
-        fun link(planId: String, key: String, activity: PlanActivity, by: CountedBy) = act(activity.localDate) {
+        fun link(planId: String, key: String, activity: PlanActivity, by: CountedBy) = act(listOf(activity.ref)) {
             val target = tracker.pinQuota(planId, key, activity.localDate, by) ?: fail("no quota $key on ${activity.localDate}")
             repository.linkQuota(QuotaLink(activity.ref, target, now))
         }
@@ -543,7 +545,7 @@ class QuotaTest {
         assertEquals(before.view(), after.view())
 
         // The user's own action on a workout of that week does change it: "do not count".
-        app.act(r1.localDate) {
+        app.act(listOf(r1.ref)) {
             app.repository.linkQuota(QuotaLink(r1.ref, app.tracker.pinQuota(planId, "easy-run", r1.localDate, CountedBy.AUTOMATIC)!!, app.now))
             app.repository.unlink(r1.ref)
         }
@@ -560,10 +562,13 @@ class QuotaTest {
         app.import(edited(fixture, "/planId" to text("aa-plan"), "/plan/quotas/1/validFrom" to text("2027-01-01")))
         assertEquals(listOf("r1"), app.quotaRow("zz-plan", week, "easy-run").counted.map { it.activityId }, "finished week")
         assertEquals(listOf("r2"), app.quotaRow("zz-plan", d("2027-02-08"), "easy-run").counted.map { it.activityId }, "running week")
-        // The new plan owes nothing for a week that ended before it existed here, and a new run goes to it.
+        // The new plan owes nothing for a week that ended before it existed here. A new run fits both plans' run
+        // quotas: it counts for neither until the user assigns it (decision D1).
         assertTrue(app.balance("aa-plan", week).quotas.isEmpty())
-        app.activities += run("r3", "2027-02-10")
-        assertEquals(listOf("r3"), app.quotaRow("aa-plan", d("2027-02-08"), "easy-run").counted.map { it.activityId })
+        val r3 = run("r3", "2027-02-10")
+        app.activities += r3
+        assertNull(app.book().countOf(r3.ref))
+        assertEquals(setOf("aa-plan", "zz-plan"), app.book().undecided(r3.ref).map { it.first.planId }.toSet())
     }
 
     @Test
@@ -939,45 +944,211 @@ class QuotaTest {
     }
 
     @Test
-    fun `every allowed action changes a stored week exactly as if it had happened before the week ended`() {
-        // Each action once on the stored week and once on the same data before the week ended; both must show alike.
+    fun `each allowed action on a stored week changes exactly its own item, nothing reshuffles (D2)`() {
+        // Run (specific, 1) and any endurance (generic, 1): r1 goes to Run, r2 to Any. Deleting r1 must not move r2.
         val r1 = run("r1", "2027-02-01")
         val r2 = run("r2", "2027-02-02")
-        val s1 = strength("s1", "2027-02-03")
-        val o1 = run("o1", "2027-02-04", sport = "other")
-        val actions: List<Pair<String, (App) -> Unit>> = listOf(
-            "record late" to { a -> a.add(run("late", "2027-02-01").copy(startUtcMs = ms("2027-02-01T06:00:00Z"))) },
-            "delete" to { a -> a.delete(r1) },
-            "assign" to { a -> a.link(planId, "functional", o1, CountedBy.ASSIGNED) },
-            "assign another quota" to { a -> a.link(planId, "functional", s1, CountedBy.ASSIGNED) },
-            "detach" to { a -> a.unlink(r2) },
-            "do not count" to { a ->
-                a.act(r1.localDate) {
-                    a.repository.linkQuota(QuotaLink(r1.ref, a.tracker.pinQuota(planId, "easy-run", r1.localDate, CountedBy.AUTOMATIC)!!, a.now))
+        val b1 = run("b1", "2027-02-03", sport = "bike")
+        fun prepared(): App = twoRunQuotas().also { a ->
+            a.now = ms("2027-02-05T12:00:00Z")
+            a.add(r1, r2)
+            a.now = ms("2027-02-09T12:00:00Z")
+            a.evaluate()
+            assertEquals(listOf("r1" to "run", "r2" to "any-run"), a.storedWeek().keyed())
+        }
+        val actions: List<Triple<String, String?, (App) -> Unit>> = listOf(
+            Triple("record late", "late", { a -> a.add(run("late", "2027-02-04")) }),
+            Triple("record late, other sport", "b1", { a -> a.add(b1) }),
+            Triple("delete", "r1", { a -> a.delete(r1) }),
+            Triple("assign", "r1", { a -> a.link(planId, "any-run", r1, CountedBy.ASSIGNED) }),
+            Triple("assign, then detach", "r1", { a ->
+                a.link(planId, "any-run", r1, CountedBy.ASSIGNED)
+                a.unlink(r1)
+            }),
+            Triple("do not count", "r1", { a ->
+                a.act(listOf(r1.ref)) {
+                    a.repository.linkQuota(QuotaLink(r1.ref, a.tracker.pinQuota(planId, "run", r1.localDate, CountedBy.AUTOMATIC)!!, a.now))
                     a.repository.unlink(r1.ref)
                 }
-            },
-            "pause" to { a -> a.pause(*(0L..6L).map { week.plusDays(it) }.toTypedArray()) },
+            }),
+            Triple("pause", null, { a -> a.pause(*(0L..6L).map { week.plusDays(it) }.toTypedArray()) }),
         )
-        for ((label, action) in actions) {
-            fun prepared(): App = app().also { a ->
-                a.now = ms("2027-02-05T12:00:00Z")
-                a.add(r1, r2, s1, o1)
-                a.link(planId, "easy-run", r2, CountedBy.STARTED)
-            }
-            val early = prepared()
-            action(early)
-            early.now = ms("2027-02-09T12:00:00Z")
-            early.evaluate()
-            val late = prepared()
-            late.now = ms("2027-02-09T12:00:00Z")
-            late.evaluate()
-            val before = late.balance(planId, week).view()
-            action(late)
-            assertEquals(early.balance(planId, week).view(), late.balance(planId, week).view(), label)
-            assertTrue(before != late.balance(planId, week).view(), "$label changes the stored week")
-            assertEquals(early.storedWeek().normal(), late.storedWeek().normal(), label)
+        val expected = mapOf(
+            "record late" to listOf("r1" to "run", "r2" to "any-run", "late" to "run"),
+            "record late, other sport" to listOf("r1" to "run", "r2" to "any-run", "b1" to "any-run"),
+            "delete" to listOf("r2" to "any-run"),
+            "assign" to listOf("r1" to "any-run", "r2" to "any-run"),
+            "assign, then detach" to listOf("r2" to "any-run"),
+            "do not count" to listOf("r2" to "any-run"),
+            "pause" to listOf("r1" to "run", "r2" to "any-run"),
+        )
+        for ((label, item, action) in actions) {
+            val app = prepared()
+            val before = app.storedWeek()
+            action(app)
+            val after = app.storedWeek()
+            assertEquals(expected.getValue(label), after.keyed(), label)
+            // Every other counted workout is exactly where it was, and nothing else in the record changed.
+            assertEquals(before.counts.filter { it.id != item }, after.counts.filter { it.id != item }, label)
+            assertEquals(before.copy(counts = emptyList(), pausedDays = emptyList(), notOwed = emptyList()), after.copy(counts = emptyList(), pausedDays = emptyList(), notOwed = emptyList()), label)
+            if (label != "pause") assertEquals(before.pausedDays, after.pausedDays, label) else assertEquals(week.let { w -> (0L..6L).map { w.plusDays(it).toString() } }, after.pausedDays)
         }
+    }
+
+    @Test
+    fun `an action that is about nothing stored leaves every stored week alone, byte for byte (D2)`() {
+        val app = twoRunQuotas()
+        app.now = ms("2027-02-05T12:00:00Z")
+        app.add(run("r1", "2027-02-01"))
+        app.now = ms("2027-02-09T12:00:00Z")
+        app.evaluate()
+        val json = app.storedWeek().toJson()
+        // Pause markers that do not change whether a day is paused, actions on workouts of another week, and an
+        // action on a workout that does not exist.
+        app.pause(week.plusDays(3), on = false)
+        app.add(run("r9", "2027-02-09"))
+        app.act(listOf(ActivityRef(ACTIVITY_ENDURANCE, "gone"))) {}
+        assertEquals(json, app.storedWeek().toJson())
+    }
+
+    private fun ClosedWeek.keyed(): List<Pair<String, String>> {
+        val keys = (quotas + notOwed).associate { it.internalId to it.quota.key }
+        return counts.map { it.id to keys.getValue(it.quotaInternalId) }
+    }
+
+    /** A plan [id] in [zone] with one run quota, created on 27 January. */
+    private fun App.runPlan(id: String, zone: String, validFrom: String? = null, weeks: List<Week> = emptyList()) {
+        change { exchange.create(id, id, zone) }
+        edit(id, PlanEdits.putQuota(state(id), Quota("run", "Run", QuotaKind.ENDURANCE, 1, sport = "run", validFrom = validFrom)))
+        weeks.forEach { edit(id, PlanEdits.putWeek(state(id), it)) }
+    }
+
+    @Test
+    fun `a workout that fits two plans is counted for neither, whenever the app is opened (scenario 1, D1)`() {
+        // Plans a (New York) and z (Berlin) with the same run quota, a run on Sunday 7 February.
+        fun installation(): App = App(ms("2027-01-27T12:00:00Z")).also { a ->
+            a.runPlan("a", "America/New_York")
+            a.runPlan("z", "Europe/Berlin")
+            a.now = ms("2027-02-07T10:00:00Z")
+            a.add(run("sun", "2027-02-07"))
+        }
+        val sun = ActivityRef(ACTIVITY_ENDURANCE, "sun")
+        // Opened at 23:15 UTC on Sunday (Berlin's week has ended, New York's has not), then on Monday at noon.
+        val early = installation()
+        early.now = ms("2027-02-07T23:15:00Z")
+        early.evaluate()
+        assertEquals(listOf("z"), early.stored().filter { it.start == "2027-02-01" }.map { it.planId })
+        assertNull(early.book().countOf(sun))
+        early.now = ms("2027-02-08T12:00:00Z")
+        early.evaluate()
+        // Opened only on Monday at noon.
+        val late = installation()
+        late.now = ms("2027-02-08T12:00:00Z")
+        late.evaluate()
+        for ((label, app) in listOf("early" to early, "late" to late)) {
+            assertNull(app.book().countOf(sun), label)
+            assertTrue(app.stored().all { w -> w.counts.isEmpty() }, label)
+            assertEquals(listOf("a" to "run", "z" to "run"), app.book().undecided(sun).map { it.first.planId to it.second.quota.key }, label)
+            assertEquals(setOf("a", "z"), app.book().assignable(d("2027-02-07")).map { it.first.planId }.toSet(), "$label: assignable to both")
+        }
+        assertEquals(early.stored().map { it.normal() }.sortedBy { it.planId }, late.stored().map { it.normal() }.sortedBy { it.planId })
+        // Assigning decides: the run counts for z, in z's stored week.
+        early.link("z", "run", run("sun", "2027-02-07"), CountedBy.ASSIGNED)
+        assertEquals(listOf("sun"), early.stored().single { it.planId == "z" && it.start == "2027-02-01" }.counts.map { it.id })
+        assertTrue(early.undecided().isEmpty())
+    }
+
+    private fun App.undecided(): List<ActivityRef> = activities.map { it.ref }.filter { book().undecided(it).isNotEmpty() }
+
+    @Test
+    fun `deleting a run before or after its week was stored gives the same weeks (scenario 2, D1, D2)`() {
+        // Plan A: Monday weeks. Plan B: a plan week from Wednesday 3 February, its run quota valid from that day.
+        // Runs on Monday 1 (fits A only) and Wednesday 3 February (fits A and B).
+        val mon = run("mon", "2027-02-01")
+        val wed = run("wed", "2027-02-03")
+        fun installation(): App = App(ms("2027-01-27T12:00:00Z")).also { a ->
+            a.runPlan("plan-a", "Europe/Berlin")
+            a.runPlan("plan-b", "Europe/Berlin", validFrom = "2027-02-03", weeks = listOf(Week("w1", "2027-02-03", WeekType.LOAD)))
+            a.now = ms("2027-02-05T12:00:00Z")
+            a.add(mon, wed)
+            assertEquals("plan-a", a.book().countOf(mon.ref)?.planId)
+            assertNull(a.book().countOf(wed.ref), "wed fits A and B: the user decides")
+        }
+        val before = installation()
+        before.delete(mon)
+        before.now = ms("2027-02-11T12:00:00Z")
+        before.evaluate()
+        val after = installation()
+        after.now = ms("2027-02-08T12:00:00Z")
+        after.evaluate()
+        assertEquals(listOf("mon"), after.stored().single { it.planId == "plan-a" && it.start == "2027-02-01" }.counts.map { it.id })
+        after.delete(mon)
+        after.now = ms("2027-02-11T12:00:00Z")
+        after.evaluate()
+        for ((label, app) in listOf("before" to before, "after" to after)) {
+            assertNull(app.book().countOf(wed.ref), label)
+            assertTrue(app.stored().all { it.counts.isEmpty() }, label)
+            assertEquals(listOf("plan-a", "plan-b"), app.book().undecided(wed.ref).map { it.first.planId }, label)
+        }
+        assertEquals(before.stored().map { it.normal() }.sortedBy { it.planId + it.start }, after.stored().map { it.normal() }.sortedBy { it.planId + it.start })
+    }
+
+    private val tempo = Session("tempo", "Tempo run", SessionKind.ENDURANCE, sport = "run", localDate = "2027-02-03")
+
+    @Test
+    fun `a dated session added later for a day of a stored week does not change its totals (scenario 3, D3)`() {
+        val app = app()
+        app.now = ms("2027-02-05T12:00:00Z")
+        app.add(run("r1", "2027-02-02"))
+        app.now = ms("2027-02-09T12:00:00Z")
+        app.evaluate()
+        val shown = app.balance(planId, week)
+        val json = app.storedWeek().toJson()
+        // On 10 February a session is added for 3 February, inside the stored week.
+        app.now = ms("2027-02-10T12:00:00Z")
+        app.edit(planId, PlanEdits.addSession(app.state(planId), tempo))
+        assertEquals(json, app.storedWeek().toJson())
+        assertEquals(shown, app.balance(planId, week))
+        assertEquals(shown.completed to shown.planned, app.balance(planId, week).let { it.completed to it.planned })
+        assertTrue(app.balance(planId, week).entries.isEmpty(), "it stays a plan item, outside the stored totals")
+        // A workout linked to it does not enter the stored week either.
+        val r2 = run("r2", "2027-02-03")
+        app.add(r2)
+        app.act(listOf(r2.ref)) { app.repository.linkSession(r2.ref, app.tracker.pin(planId, "tempo")!!, app.now) }
+        assertEquals(json, app.storedWeek().toJson())
+        assertTrue(app.balance(planId, week).entries.isEmpty())
+    }
+
+    @Test
+    fun `a stored week keeps its dated sessions and their pause state, changed only by its own actions (D3)`() {
+        val app = app()
+        app.now = ms("2027-01-28T12:00:00Z")
+        app.edit(planId, PlanEdits.addSession(app.state(planId), tempo))
+        app.now = ms("2027-02-09T12:00:00Z")
+        app.evaluate()
+        fun entry() = app.balance(planId, week).entries.single()
+        assertEquals(BalanceStatus.OPEN, entry().status)
+        assertEquals(listOf("tempo"), app.storedWeek().sessions.map { it.key })
+        // Changing or removing the session in the plan later does not touch the record.
+        app.edit(planId, PlanEdits.replaceSession(app.state(planId), tempo.copy(title = "Intervals")))
+        assertEquals("Tempo run", entry().target.title)
+        // Markers written without the action do not reach it; the action does.
+        app.paused += d("2027-02-03")
+        assertEquals(BalanceStatus.OPEN, app.balance(planId, week, setOf("2027-02-03")).entries.single().status)
+        app.pause(d("2027-02-03"))
+        assertEquals(BalanceStatus.PAUSED, entry().status)
+        assertEquals(1, app.balance(planId, week).paused, "the session on the paused day, read from the record")
+        // Assigning a workout completes it in the record; detaching opens it again.
+        val r1 = run("r1", "2027-02-03")
+        app.add(r1)
+        app.act(listOf(r1.ref)) { app.repository.linkSession(r1.ref, app.tracker.pin(planId, "tempo")!!, app.now) }
+        assertEquals(BalanceStatus.COMPLETED, entry().status)
+        assertEquals(r1.ref, app.storedWeek().sessions.single().done)
+        assertTrue(app.storedWeek().counts.none { it.id == "r1" })
+        app.unlink(r1)
+        assertEquals(BalanceStatus.PAUSED, entry().status)
+        app.delete(r1)
+        assertEquals(BalanceStatus.PAUSED, entry().status)
     }
 
     @Test

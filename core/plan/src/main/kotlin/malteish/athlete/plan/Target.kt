@@ -138,9 +138,11 @@ class PlanTracker(
      * Planned against done for [week] (Weeks.kt). Completed sessions count in the week and against the target they
      * were pinned with, whatever the plan says today; a completed session never shows up as open again. An open
      * session on one of the [pausedDays] (ISO dates) is [BalanceStatus.PAUSED] (spec 3.4: "markierte Tage zählen im
-     * Soll-Ist als pausiert statt als ausgelassen"). Weekly quotas are added as described in Quotas.kt.
+     * Soll-Ist als pausiert statt als ausgelassen"). Weekly quotas are added as described in Quotas.kt. A stored week
+     * is read from its record alone: its dated sessions, quotas, counts and paused days as stored (Quotas.kt).
      */
     fun weeklyBalance(planId: String, week: PlanWeek, pausedDays: Set<String> = emptySet(), book: QuotaBook = quotas()): WeeklyBalance {
+        book.storedWeek(planId, week)?.let { return storedBalance(it, book) }
         val state = repository.head(planId)?.state ?: PlanState.EMPTY
         val days = week.start.toString()..week.end.toString()
         val completions = repository.completions(planId)
@@ -165,5 +167,18 @@ class PlanTracker(
             week.start.toString(), (done + open).sortedWith(compareBy({ it.localDate }, { it.sessionKey })),
             book.balance(planId, week, pausedDays), week.end.toString(),
         )
+    }
+
+    /** A stored week from its record alone; nothing from the current plan, markers or links. */
+    private fun storedBalance(w: ClosedWeek, book: QuotaBook): WeeklyBalance {
+        val entries = w.sessions.map { s ->
+            val status = when {
+                s.completed -> BalanceStatus.COMPLETED
+                s.localDate in w.pausedDays -> BalanceStatus.PAUSED
+                else -> BalanceStatus.OPEN
+            }
+            BalanceEntry(s.key, s.localDate, status, s.session, s.session, currentTargetDiffers = false)
+        }.sortedWith(compareBy({ it.localDate }, { it.sessionKey }))
+        return WeeklyBalance(w.start, entries, book.balance(w.planId, w.week, w.pausedDays.toSet()), w.end)
     }
 }

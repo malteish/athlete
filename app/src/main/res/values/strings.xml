@@ -543,6 +543,8 @@
     <string name="backup_fail_recording">Backups wait while a session or morning measurement is recording.</string>
     <string name="backup_fail_passphrase">The stored passphrase cannot be read. Please set the passphrase again.</string>
     <string name="backup_fail_verify">The written file did not read back correctly and was deleted. The previous backup is kept.</string>
+    <string name="backup_fail_invalid">The app\'s data did not pass the check a restore makes, so this backup could never be restored. No backup was written; the previous backups are kept.</string>
+    <string name="backup_fail_plan_weeks">Finished plan weeks could not be saved before the backup. No backup was written; the previous backups are kept.</string>
     <string name="backup_fail_already_running">A backup or restore was already running, so no new backup was started.</string>
     <string name="backup_fail_write">Writing the backup failed. The previous backup is kept.</string>
     <string name="today_backup_title">Backup needs attention</string>

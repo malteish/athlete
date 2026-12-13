@@ -53,9 +53,9 @@ fun PlanTodayCard(navigator: Navigator, vm: PlanViewModel = viewModel()) {
                 Text(stringResource(R.string.today_open_session))
             }
         }
-        d.plans.forEach { p ->
-            // The plan's own week (core:plan Weeks.kt), as on the plan page.
-            val b = d.tracker.weeklyBalance(p.planId, d.weekOf(p.planId, today), paused, d.quotas)
+        // Each plan's own week (core:plan Weeks.kt), as on the plan page; worked out on a background thread.
+        val balances = rememberOffMain(d, today, paused) { d.plans.map { p -> p to d.tracker.weeklyBalance(p.planId, d.weekOf(p.planId, today), paused, d.quotas) } }
+        balances.orEmpty().forEach { (p, b) ->
             if (!b.isEmpty) Text(
                 p.plan.name + " · " + balanceText(b),
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanDetail(p.planId)) }.padding(vertical = 4.dp),

@@ -146,7 +146,14 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
             if (content.isNotEmpty()) Text(content, style = MaterialTheme.typography.bodyMedium)
             if (shown.abilities.isNotEmpty()) Muted(stringResource(R.string.plan_abilities, shown.abilities.joinToString { d.abilityName(it) }))
             shown.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Text(stringResource(if (link != null) R.string.plan_status_done else R.string.plan_status_open), style = MaterialTheme.typography.titleSmall)
+            // Only a finished workout completes the session; one started from it and not finished yet is shown as such.
+            val finished = linked != null && d.activities.any { it.ref == linked && it.finished }
+            val status = when {
+                link == null -> R.string.plan_status_open
+                finished -> R.string.plan_status_done
+                else -> R.string.plan_status_running
+            }
+            Text(stringResource(status), style = MaterialTheme.typography.titleSmall)
             if (current == null) Muted(stringResource(R.string.plan_done_archived))
         }
 

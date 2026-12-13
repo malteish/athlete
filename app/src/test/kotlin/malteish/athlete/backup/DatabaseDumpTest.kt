@@ -37,6 +37,7 @@ import malteish.athlete.plan.Quota
 import malteish.athlete.plan.QuotaCountOf
 import malteish.athlete.plan.QuotaKind
 import malteish.athlete.plan.QuotaTarget
+import malteish.athlete.plan.StoredCount
 import malteish.athlete.plan.WeekQuota
 import malteish.athlete.plan.toJson
 import org.junit.After
@@ -641,6 +642,47 @@ class DatabaseDumpTest {
             fill(c, withV4 = true)
             c.execSQL(sql)
             val problem = DatabaseDump.referenceProblem(c)
+            assertNotNull(problem, expected)
+            kotlin.test.assertContains(problem, expected)
+            c.close()
+        }
+    }
+
+    /** The stored week of 23 to 29 November of [planId], counting [id] (endurance) for the easy run. */
+    private fun counting(planId: String, id: String) = ClosedWeek(
+        planId, "2026-11-23", "2026-11-29", "r4-333333333333", "Europe/Berlin", listOf(WeekQuota(EASY_RUN_ID, EASY_RUN)), 1765200000000,
+        counts = listOf(StoredCount("endurance", id, "2026-11-24", EASY_RUN_ID, CountedBy.AUTOMATIC.id)),
+    ).toJson()
+
+    @Test
+    fun storedWeeksAreCheckedAcrossRecordsAndAgainstTheWorkouts() = runTest {
+        // Review 4, finding 7: a workout is claimed by at most one stored week of any plan, and only a finished workout
+        // that exists. The backup runs the same check (restoreProblem) before it writes and reports anything.
+        val tampers = listOf(
+            "does not exist or is not finished" to listOf("UPDATE plan_week SET content = '${counting("winter-a", "gone")}'"),
+            "does not exist or is not finished" to listOf(
+                "UPDATE plan_week SET content = '${counting("winter-a", sid)}'",
+                "UPDATE session SET state = 'RECORDING' WHERE id = '$sid'",
+            ),
+            "is counted here and in" to listOf(
+                "UPDATE plan_week SET content = '${counting("winter-a", sid)}'",
+                "INSERT INTO plan_revision VALUES ('plan-b', 'rb-1', 1, NULL, '$QUOTA_STATE', 'IMPORT', NULL, 1765000300000)",
+                "INSERT INTO plan_week VALUES ('plan-b', '2026-11-23', '2026-11-29', '${counting("plan-b", sid)}', 1)",
+            ),
+        )
+        val clean = open("clean-cross.db")
+        createFromSchema(clean, AppDatabase.VERSION)
+        fill(clean, withV4 = true)
+        clean.execSQL("UPDATE plan_week SET content = '${counting("winter-a", sid)}'")
+        assertNull(DatabaseDump.referenceProblem(clean), "one record counting a finished workout is fine")
+        clean.close()
+        for ((i, tamper) in tampers.withIndex()) {
+            val (expected, sqls) = tamper
+            val c = open("cross-$i.db")
+            createFromSchema(c, AppDatabase.VERSION)
+            fill(c, withV4 = true)
+            sqls.forEach(c::execSQL)
+            val problem = DatabaseDump.restoreProblem(c, DatabaseDump.rawFileReferences(c).toSet())
             assertNotNull(problem, expected)
             kotlin.test.assertContains(problem, expected)
             c.close()

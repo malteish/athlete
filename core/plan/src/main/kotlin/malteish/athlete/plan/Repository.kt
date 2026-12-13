@@ -115,7 +115,7 @@ class InMemoryPlanRepository : PlanRepository {
     /** Links [activity] to the dated session of [target], as the app's link table does; replaces the link in force. */
     fun linkSession(activity: ActivityRef, target: TargetVersion, utcMs: Long) {
         unlink(activity)
-        sessionLinks[activity] = Completion(target.planId, target.sessionInternalId, target, utcMs)
+        sessionLinks[activity] = Completion(target.planId, target.sessionInternalId, target, utcMs, activity)
         linked += activity
     }
 

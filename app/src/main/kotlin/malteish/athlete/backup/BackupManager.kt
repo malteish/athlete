@@ -55,6 +55,15 @@ enum class BackupFailure {
     VERIFY_FAILED,
     WRITE_FAILED,
 
+    /**
+     * The data would not pass the check a restore makes (DatabaseDump.restoreProblem), so the backup could never be
+     * restored: nothing was written, the previous backups are kept.
+     */
+    INVALID_DATA,
+
+    /** Finished plan weeks could not be stored before the snapshot (spec 3.4): nothing was written, the previous backups are kept. */
+    PLAN_WEEKS,
+
     /** Another backup was already running; this request did nothing. Returned only, never recorded as a failure. */
     ALREADY_RUNNING,
 }
@@ -263,13 +272,14 @@ class BackupManager @Inject constructor(
         val dbBytes = listOf("", "-wal").sumOf { File(dbFile.path + it).takeIf(File::exists)?.length() ?: 0L }
         if (work.usableSpace < dbBytes * 2 + MARGIN_BYTES) return fail(BackupFailure.LOCAL_SPACE, null)
         // Plan weeks that have ended are stored first, as before an export, so the backup never carries a finished
-        // week that is still to be stored (spec 3.4). A failure here does not stop the backup.
+        // week that is still to be stored (spec 3.4). If that fails, there is no backup this time.
         try {
             malteish.athlete.plan.closePlanWeeksForBackup(plans.get())
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             android.util.Log.e("BackupManager", "closing plan weeks before the backup", e)
+            return fail(BackupFailure.PLAN_WEEKS, e.message)
         }
         // Wait for starts and continuations, then capture immutable raw prefixes before letting either proceed.
         val raw = RestoreSwitch.recordingStart.withLock {
@@ -279,6 +289,11 @@ class BackupManager @Inject constructor(
                 RawSnapshot.capture(context.filesDir, DatabaseDump.sessionIds(conn), DatabaseDump.rawFileLengths(conn))
             }
         }
+        // The rows about to be written get the same check a restore makes (spec 4): a backup that restore would refuse
+        // is never written, never reported as made, and no older backup is pruned for it. The read-back below then
+        // proves the archive holds exactly these rows.
+        BundledSQLiteDriver().open(snapshot.path).use { conn -> DatabaseDump.restoreProblem(conn, raw.paths.toSet()) }
+            ?.let { return fail(BackupFailure.INVALID_DATA, it) }
 
         val resolver = context.contentResolver
         val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -426,13 +441,8 @@ class BackupManager @Inject constructor(
                 val dbFile = File(staged, AppDatabase.FILE_NAME)
                 BundledSQLiteDriver().open(dbFile.path).use { conn ->
                     DatabaseDump.load(conn, info, archive, schema)
-                    DatabaseDump.referenceProblem(conn)?.let { throw BackupException(BackupException.Kind.CORRUPT, it) }
-                    val rawPaths = summary.manifest.files.mapTo(HashSet()) { it.path }
-                    for (ref in DatabaseDump.rawFileReferences(conn)) {
-                        if (!ref.startsWith("raw/") || ref !in rawPaths) {
-                            throw BackupException(BackupException.Kind.CORRUPT, "raw file missing: $ref")
-                        }
-                    }
+                    DatabaseDump.restoreProblem(conn, summary.manifest.files.mapTo(HashSet()) { it.path })
+                        ?.let { throw BackupException(BackupException.Kind.CORRUPT, it) }
                 }
                 File(archive, "db").deleteRecursively()
                 migrate(dbFile)

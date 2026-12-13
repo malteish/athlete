@@ -18,6 +18,7 @@ import malteish.athlete.data.LINK_QUOTA
 import malteish.athlete.data.PlanWeekEntity
 import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.StrengthRows
+import malteish.athlete.data.StrengthTemplateEntity
 import malteish.athlete.data.StrengthWorkoutEntity
 import malteish.athlete.training.DayRepository
 import org.junit.After
@@ -33,7 +34,10 @@ class PlanStoreTest {
     private val weeks = StoredWeekUpdater(db)
     private val days = DayRepository(db.dayDao(), weeks)
     private var clock = ms("2027-01-27T12:00:00Z")
-    private val store = PlanStore(db.planDao(), db.strengthDao(), days, db, weeks).also { it.now = { clock } }
+    private val store = PlanStore(db.planDao(), db.strengthDao(), days, db, weeks).also {
+        it.now = { clock }
+        weeks.now = { clock }
+    }
 
     private val planId = "weekly"
     private val week = PlanWeek(d("2027-02-01"), d("2027-02-07"))
@@ -146,6 +150,15 @@ class PlanStoreTest {
         assertEquals(listOf("r3" to "easy-run"), counted())
         store.link("r3", KIND_ENDURANCE, store.pin(planId, "run-1")!!)
         assertEquals(emptyList(), counted())
+        // The dated session of the stored week is completed in the record (D3), and opened again by detaching.
+        assertEquals(ActivityRef(KIND_ENDURANCE, "r3"), storedWeek().sessions.single { it.key == "run-1" }.done)
+        fun status() = data().tracker.weeklyBalance(planId, week, emptySet(), data().quotas).entries.single().status
+        assertEquals(BalanceStatus.COMPLETED, status())
+        store.unlink(KIND_ENDURANCE, "r3")
+        assertEquals(BalanceStatus.OPEN, status())
+        // Its pause state comes from the record's paused days, set by the marker action.
+        days.setDay(d("2027-02-03"), PauseKind.SICK, null)
+        assertEquals(BalanceStatus.PAUSED, status())
     }
 
     @Test
@@ -181,21 +194,25 @@ class PlanStoreTest {
     }
 
     @Test
-    fun deletingAPlanRemovesItsWeeksAndItsCountsAndAReimportStartsEmpty() = runBlocking {
-        // Finding 7.
+    fun deletingAPlanDeletesItsWeeksAndLinksAndItsWorkoutsAreFreeAgain() = runBlocking {
+        // D4: stored weeks, quota links and dated-session links of the plan are deleted, not revoked.
         storedWithWorkouts()
         weeks.insertManualSession(run("r2", "2027-02-09"), emptyList(), emptyList())
         store.linkQuota("r2", KIND_ENDURANCE, store.pinQuota(planId, "easy-run", d("2027-02-09"), CountedBy.ASSIGNED)!!)
+        weeks.insertManualSession(run("r3", "2027-02-10"), emptyList(), emptyList())
+        store.link("r3", KIND_ENDURANCE, store.pin(planId, "run-1")!!)
         store.deletePlan(planId)
         assertTrue(stored().isEmpty())
-        assertTrue(links().filter { it.targetType == LINK_QUOTA }.all { it.revokedUtcMs != null })
+        assertTrue(links().none { it.planId == planId }, "no link to the deleted plan is left, in force or taken back")
         importPlan()
         val after = data()
-        for ((kind, id) in listOf(KIND_ENDURANCE to "r1", KIND_STRENGTH to "w1", KIND_ENDURANCE to "r2")) {
-            assertNull(after.quotaCount(kind, id), "$id counted for the deleted plan and counts for nothing now")
-        }
-        assertTrue(after.quotas.balance(planId, after.weekOf(planId, d("2027-02-09")), emptySet()).all { it.counted.isEmpty() })
-        assertTrue(after.quotas.balance(planId, week, emptySet()).isEmpty(), "the week before the import asks for nothing")
+        // The week of 1 to 7 February ended before the plan was imported again: it asks for nothing.
+        assertNull(after.quotaCount(KIND_ENDURANCE, "r1"))
+        assertNull(after.quotaCount(KIND_STRENGTH, "w1"))
+        // r2 and r3 are free again and count automatically, like any workout never linked.
+        assertEquals(QuotaCountOf(planId, "easy-run", after.plan(planId)!!.quotas.first { it.key == "easy-run" }, CountedBy.AUTOMATIC), after.quotaCount(KIND_ENDURANCE, "r2"))
+        assertEquals("easy-run", after.quotaCount(KIND_ENDURANCE, "r3")?.quotaKey)
+        assertNull(after.link(KIND_ENDURANCE, "r3"), "the old completion of run-1 is gone; run-1 is open in the new plan")
     }
 
     @Test
@@ -266,5 +283,215 @@ class PlanStoreTest {
         val after = data()
         assertFalse(after.plan(planId)!!.quotas.any { it.key == "bike" })
         assertTrue(after.repository.internalId(planId, EntityId(EntityKind.QUOTA, "bike")) != after.repository.internalId(planId, EntityId(EntityKind.QUOTA, "bike-2")))
+    }
+
+    // ------------------------------------------------------------------ review 4: one installation per variant
+
+    /** A separate installation with its own database and clock, for comparing two orders of events. */
+    private class Install(var clock: Long) {
+        val db = Room.inMemoryDatabaseBuilder<AppDatabase>().setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).build()
+        val weeks = StoredWeekUpdater(db).also { it.now = { clock } }
+        val days = DayRepository(db.dayDao(), weeks)
+        val store = PlanStore(db.planDao(), db.strengthDao(), days, db, weeks).also { it.now = { clock } }
+
+        fun import(text: String) = runBlocking {
+            val preview = (store.preview(text) as? PreviewResult.Ready)?.preview ?: fail("not importable")
+            assertTrue(store.apply(preview, emptyMap()) is ApplyResult.Applied)
+        }
+
+        fun data(): PlanData = runBlocking { store.data.first() }
+        fun rows() = runBlocking { db.planDao().weeks() }
+
+        /** Every stored week as plan, start and the workouts it counts or completed sessions with. */
+        fun counts(): List<Triple<String, String, List<String>>> = rows().map { r ->
+            val w = closedWeekFromJson(r.content)
+            Triple(w.planId, w.start, w.counts.map { it.id } + w.sessions.mapNotNull { it.done?.id })
+        }
+
+        fun run(id: String, date: String, hour: Int = 17) = SessionEntity(
+            id, "RUNNING", false, "FINISHED", Instant.parse("${date}T%02d:00:00Z".format(hour)).toEpochMilli(),
+            Instant.parse("${date}T%02d:30:00Z".format(hour)).toEpochMilli(), "Europe/Berlin", date, 0, null, null, null, manual = true,
+        )
+
+        fun addRun(id: String, date: String, hour: Int = 17) = runBlocking { weeks.insertManualSession(run(id, date, hour), emptyList(), emptyList()) }
+    }
+
+    private fun runPlan(id: String, zone: String, validFrom: String? = null, weeks: String = "[]") = """
+        {"schemaVersion":1,"mode":"snapshot","planId":"$id","baseRevision":null,"plan":{"name":"$id","timeZone":"$zone","weeks":$weeks,
+         "quotas":[{"key":"run","title":"Run","kind":"endurance","timesPerWeek":1,"sport":"run"${validFrom?.let { ",\"validFrom\":\"$it\"" } ?: ""}}]}}
+    """.trimIndent()
+
+    @Test
+    fun aRunFittingTwoPlansWaitsForTheUserWheneverTheAppIsOpenedAndANoteChangesNothing() = runBlocking {
+        // Scenario 1 (D1): plans a (New York) and z (Berlin) with the same run quota, a run on Sunday 7 February.
+        fun install(): Install = Install(ms("2027-01-27T12:00:00Z")).also {
+            it.import(runPlan("a", "America/New_York"))
+            it.import(runPlan("z", "Europe/Berlin"))
+            it.clock = ms("2027-02-07T10:00:00Z")
+            it.addRun("sun", "2027-02-07", hour = 9)
+        }
+        val early = install()
+        early.clock = ms("2027-02-07T23:15:00Z")
+        early.store.closeWeeks()
+        assertEquals(listOf("z"), early.counts().filter { it.second == "2027-02-01" }.map { it.first }, "only Berlin's week has ended")
+        early.clock = ms("2027-02-08T12:00:00Z")
+        early.store.closeWeeks()
+        val late = install()
+        late.clock = ms("2027-02-08T12:00:00Z")
+        late.store.closeWeeks()
+        for ((label, i) in listOf("23:15 first" to early, "Monday noon only" to late)) {
+            val pd = i.data()
+            assertNull(pd.quotaCount(KIND_ENDURANCE, "sun"), label)
+            assertEquals(listOf("a" to "run", "z" to "run"), pd.undecided(KIND_ENDURANCE, "sun").map { it.first.planId to it.second.quota.key }, label)
+            assertEquals(setOf("a", "z"), pd.assignable(d("2027-02-07"), emptySet()).map { it.first.planId }.toSet(), label)
+        }
+        assertEquals(early.counts(), late.counts())
+        // Saving a note on Tuesday (of a stored week and of the running week) changes no stored week, byte for byte.
+        val before = early.rows()
+        early.days.setDay(d("2027-02-02"), null, "felt tired")
+        early.days.setDay(d("2027-02-09"), null, "felt fine")
+        early.days.setDay(d("2027-02-04"), PauseKind.SICK, null)
+        val paused = early.rows()
+        early.days.setDay(d("2027-02-04"), PauseKind.SICK, "still sick")
+        assertEquals(before.filter { it.startDate != "2027-02-01" }, paused.filter { it.startDate != "2027-02-01" }, "a marker changes only its own week")
+        assertEquals(paused, early.rows(), "a note on a day that stays paused changes nothing")
+        early.db.close()
+        late.db.close()
+    }
+
+    @Test
+    fun deletingARunBeforeOrAfterItsWeekWasStoredGivesTheSameWeeks() = runBlocking {
+        // Scenario 2 (D1, D2): plan A in Monday weeks, plan B with a plan week from Wednesday 3 February and its run quota
+        // valid from that day. Monday's run fits A only; Wednesday's fits A and B.
+        fun install(): Install = Install(ms("2027-01-27T12:00:00Z")).also {
+            it.import(runPlan("plan-a", "Europe/Berlin"))
+            it.import(runPlan("plan-b", "Europe/Berlin", validFrom = "2027-02-03", weeks = """[{"key":"w1","startDate":"2027-02-03","type":"load"}]"""))
+            it.clock = ms("2027-02-05T12:00:00Z")
+            it.addRun("mon", "2027-02-01")
+            it.addRun("wed", "2027-02-03")
+            assertEquals("plan-a", it.data().quotaCount(KIND_ENDURANCE, "mon")?.planId)
+            assertNull(it.data().quotaCount(KIND_ENDURANCE, "wed"))
+        }
+        val before = install()
+        before.weeks.deleteSession("mon")
+        before.clock = ms("2027-02-11T12:00:00Z")
+        before.store.closeWeeks()
+        val after = install()
+        after.clock = ms("2027-02-08T12:00:00Z")
+        after.store.closeWeeks()
+        assertEquals(listOf("mon"), after.counts().single { it.first == "plan-a" && it.second == "2027-02-01" }.third)
+        after.weeks.deleteSession("mon")
+        after.clock = ms("2027-02-11T12:00:00Z")
+        after.store.closeWeeks()
+        assertEquals(before.counts(), after.counts())
+        for (i in listOf(before, after)) {
+            assertTrue(i.counts().all { it.third.isEmpty() })
+            assertNull(i.data().quotaCount(KIND_ENDURANCE, "wed"))
+            assertEquals(listOf("plan-a", "plan-b"), i.data().undecided(KIND_ENDURANCE, "wed").map { it.first.planId })
+        }
+        before.db.close()
+        after.db.close()
+    }
+
+    @Test
+    fun aDatedSessionAddedLaterForADayOfAStoredWeekLeavesItsTotals() = runBlocking {
+        // Scenario 3 (D3): stored week 1 to 7 February; on 10 February a session is added for 3 February.
+        storedWithWorkouts()
+        val shown = data().let { it.tracker.weeklyBalance(planId, week, emptySet(), it.quotas) }
+        val json = storedJson()
+        clock = ms("2027-02-10T12:00:00Z")
+        val head = data().plan(planId)!!.head.state
+        val added = Session("extra", "Extra run", SessionKind.ENDURANCE, sport = "run", localDate = "2027-02-03")
+        assertTrue(store.edit(planId, (PlanEdits.addSession(head, added) as EditResult.Ok).operations) is ApplyResult.Applied)
+        assertEquals(json, storedJson())
+        val now = data().let { it.tracker.weeklyBalance(planId, week, emptySet(), it.quotas) }
+        assertEquals(shown, now)
+        assertEquals(listOf("run-1"), now.entries.map { it.sessionKey }, "the new session stays a plan item outside the stored totals")
+        assertTrue(data().plan(planId)!!.sessions.any { it.key == "extra" })
+    }
+
+    @Test
+    fun deletingAndImportingAPlanAgainGivesTheSameWhetherOrNotAnEditPinnedACountFirst() = runBlocking {
+        // Scenario 4 (D4), with and without plan B, which has a run quota too.
+        val planB = runPlan("other", "Europe/Berlin")
+        fun outcome(edit: Boolean, withB: Boolean): Pair<QuotaCountOf?, List<String>> {
+            val i = Install(ms("2027-01-27T12:00:00Z"))
+            i.import(plan)
+            if (withB) i.import(planB)
+            i.clock = ms("2027-02-03T12:00:00Z")
+            i.addRun("r1", "2027-02-02")
+            if (edit) assertTrue(runBlocking { i.store.edit(planId, PlanEdits.setPlanField("notes", kotlinx.serialization.json.JsonPrimitive("unrelated"))) } is ApplyResult.Applied)
+            runBlocking { i.store.deletePlan(planId) }
+            i.import(plan)
+            val d = i.data()
+            val result = d.quotaCount(KIND_ENDURANCE, "r1") to runBlocking { i.db.planDao().links() }.filter { it.activityId == "r1" && it.revokedUtcMs == null }.map { it.planId }
+            i.db.close()
+            return result
+        }
+        for (withB in listOf(false, true)) {
+            val plain = outcome(edit = false, withB = withB)
+            assertEquals(plain, outcome(edit = true, withB = withB), "withB=$withB")
+            assertEquals(if (withB) "other" else planId, plain.first?.planId, "withB=$withB")
+        }
+    }
+
+    @Test
+    fun aTemplateRenamedAfterTheWeekEndedKeepsItsOldNameInThatWeek() = runBlocking {
+        // Scenario 5 (D5): the week of 1 to 7 February is not stored yet when the template is renamed on Tuesday.
+        db.strengthDao().saveTemplate(StrengthTemplateEntity("upper", "Upper A", null, clock), emptyList())
+        importPlan(
+            """
+            {"schemaVersion":1,"mode":"snapshot","planId":"weekly","baseRevision":null,"plan":{"name":"Weekly","timeZone":"Europe/Berlin",
+             "quotas":[{"key":"upper","title":"Upper","kind":"strength","timesPerWeek":1,"strengthTemplateId":"upper"}]}}
+            """.trimIndent(),
+        )
+        clock = ms("2027-02-09T09:00:00Z")
+        assertTrue(stored().none { it.start == "2027-02-01" })
+        // The same path StrengthRepository.saveTemplate takes.
+        store.afterClosingWeeks { db.strengthDao().saveTemplate(StrengthTemplateEntity("upper", "Renamed", null, 1), emptyList()) }
+        assertEquals("Upper A", storedWeek().quotas.single().templateName)
+        val pd = data()
+        assertEquals("Upper A", pd.tracker.weeklyBalance(planId, week, emptySet(), pd.quotas).quotas.single().templateName)
+        assertEquals("Renamed", pd.tracker.weeklyBalance(planId, d("2027-02-09"), emptySet()).quotas.single().templateName)
+    }
+
+    @Test
+    fun anActionOnAWorkoutDeletedMeanwhileDoesNothing() = runBlocking {
+        // Finding 6: a dialog opened before the workout was deleted.
+        storedWithWorkouts()
+        val target = store.pinQuota(planId, "strength", d("2027-02-02"), CountedBy.ASSIGNED)!!
+        val session = store.pin(planId, "run-1")!!
+        weeks.deleteSession("r1")
+        val json = storedJson()
+        val linkRows = links()
+        assertFalse(store.linkQuota("r1", KIND_ENDURANCE, target))
+        assertFalse(store.link("r1", KIND_ENDURANCE, session))
+        assertFalse(store.unlink(KIND_ENDURANCE, "r1"))
+        assertFalse(store.detachAutomatic("r1", KIND_ENDURANCE, d("2027-02-02")))
+        assertEquals(linkRows, links(), "no orphan link is written")
+        assertEquals(json, storedJson())
+    }
+
+    @Test
+    fun deletingAWorkoutMovesNoOtherCount() = runBlocking {
+        // D2 through the store: Run (specific, 1) and Any endurance (generic, 1); Monday's run goes to Run, Tuesday's to Any.
+        importPlan(
+            """
+            {"schemaVersion":1,"mode":"snapshot","planId":"weekly","baseRevision":null,"plan":{"name":"Weekly","timeZone":"Europe/Berlin",
+             "quotas":[{"key":"run","title":"Run","kind":"endurance","timesPerWeek":1,"sport":"run"},
+                       {"key":"any","title":"Any","kind":"endurance","timesPerWeek":1}]}}
+            """.trimIndent(),
+        )
+        clock = ms("2027-02-05T12:00:00Z")
+        weeks.insertManualSession(run("r1", "2027-02-01"), emptyList(), emptyList())
+        weeks.insertManualSession(run("r2", "2027-02-02"), emptyList(), emptyList())
+        clock = ms("2027-02-09T12:00:00Z")
+        store.closeWeeks()
+        assertEquals(listOf("r1" to "run", "r2" to "any"), counted())
+        weeks.deleteSession("r1")
+        assertEquals(listOf("r2" to "any"), counted(), "r2 stays where it was; nothing reshuffles")
+        val json = storedJson()
+        days.setDay(d("2027-02-03"), null, "a note only")
+        assertEquals(json, storedJson())
     }
 }

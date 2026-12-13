@@ -180,6 +180,8 @@ fun backupFailureText(f: BackupFailure): Int = when (f) {
     BackupFailure.NO_PASSPHRASE -> R.string.backup_fail_passphrase
     BackupFailure.VERIFY_FAILED -> R.string.backup_fail_verify
     BackupFailure.WRITE_FAILED -> R.string.backup_fail_write
+    BackupFailure.INVALID_DATA -> R.string.backup_fail_invalid
+    BackupFailure.PLAN_WEEKS -> R.string.backup_fail_plan_weeks
     BackupFailure.ALREADY_RUNNING -> R.string.backup_fail_already_running
 }
 

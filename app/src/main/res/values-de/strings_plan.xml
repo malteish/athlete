@@ -21,6 +21,11 @@
     <string name="plan_week_type">%1$s · Phase %2$s</string>
     <string name="plan_balance">%1$d von %2$d geplanten Einheiten erledigt</string>
     <string name="plan_week_empty">In diesem Zeitraum sind keine Einheiten geplant.</string>
+    <string name="plan_week_unreadable">Die gespeicherte Fassung dieser abgeschlossenen Woche lässt sich nicht lesen. Sie bleibt unverändert und zeigt hier nichts.</string>
+    <string name="plan_status_running">begonnen, noch nicht beendet</string>
+    <string name="plan_link_undecided">Nicht gezählt: Es passt zu Wochenvorgaben von mehr als einem Plan, deshalb wählst du, wofür es zählt. Es passt zu:</string>
+    <string name="plan_link_workout_gone">Dieses Training gibt es nicht mehr. Es wurde nichts geändert.</string>
+    <string name="delete_assignment_quota_running">Es wurde für die Wochenvorgabe „%1$s“ begonnen und hat noch nicht gezählt; diese Verknüpfung entfällt.</string>
     <string name="plan_status_done">erledigt</string>
     <string name="plan_balance_paused">%1$d von %2$d geplanten Einheiten erledigt, %3$d pausiert</string>
     <string name="plan_status_paused">pausiert</string>
@@ -37,7 +42,7 @@
     <string name="plan_delete">Plan löschen</string>
     <string name="plan_export_hint">Die Datei enthält den Plan mit seiner Fassung. Ändere sie woanders und importiere sie wieder: Die App vergleicht sie mit dieser Fassung und zeigt jeden Unterschied, bevor sich etwas ändert.</string>
     <string name="plan_copy_name">Kopie von %s</string>
-    <string name="plan_delete_text">„%s“ mit allen Fassungen und den abgeschlossenen Wochen löschen? Aufgezeichnete Trainings bleiben. Trainings zu geplanten Einheiten behalten, wogegen sie gemacht wurden. Trainings, die für seine Wochenvorgaben gezählt haben, zählen danach für keine Vorgabe mehr; du kannst sie von Hand neu zuordnen.</string>
+    <string name="plan_delete_text">„%s“ mit allen Fassungen und abgeschlossenen Wochen löschen? Alles, was dieser Plan gezählt hat, geht verloren: die Zählungen für seine Wochenvorgaben, seine abgeschlossenen Wochen und welche Trainings für seine geplanten Einheiten gemacht wurden. Deine aufgezeichneten Trainings bleiben. Sie sind wieder frei und können für einen anderen Plan zählen, oder für diesen Plan, wenn du ihn wieder importierst.</string>
     <string name="plan_delete_confirm">Löschen</string>
     <string name="plan_zone">Zeitzone (IANA, z. B. Europe/Berlin)</string>
 

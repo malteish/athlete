@@ -90,7 +90,8 @@ fun quotaContent(q: Quota, d: PlanData, week: QuotaBalance? = null): String = li
     quotaKindText(q.kind),
     stringResource(R.string.quota_times, q.timesPerWeek),
     when (q.kind) {
-        QuotaKind.STRENGTH -> q.strengthTemplateId?.let { (if (week?.stored == true) week.templateName else d.templateName(it)) ?: stringResource(R.string.quota_template_missing) }
+        // The name the week has for the template (a stored week: as stored); today's name only without a week.
+        QuotaKind.STRENGTH -> q.strengthTemplateId?.let { (if (week != null) week.templateName else d.templateName(it)) ?: stringResource(R.string.quota_template_missing) }
             ?: stringResource(R.string.quota_template_none)
         QuotaKind.ENDURANCE -> q.sport?.let { sportText(it) } ?: stringResource(R.string.quota_sport_any)
         QuotaKind.OTHER -> null
@@ -181,7 +182,9 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
             return@Column
         }
         val week = d.weekOf(planId, weekText.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today)
-        val balance = d.tracker.weeklyBalance(planId, week, paused, d.quotas).quotas.firstOrNull { it.quotaKey == key }
+        // Worked out on a background thread, not while drawing; a stored week is read from its record.
+        val weekBalance = rememberOffMain(d, planId, week, paused) { d.tracker.weeklyBalance(planId, week, paused, d.quotas) }
+        val balance = weekBalance?.quotas?.firstOrNull { it.quotaKey == key }
         // A week shows the quota as it asked for it then (a finished week: as it was stored); today's plan only where
         // there is no such week row.
         val shown = balance?.quota ?: current
@@ -201,7 +204,10 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
                     Text(stringResource(R.string.plan_week_next))
                 }
             }
-            if (balance == null) {
+            if (d.unreadable(planId, week)) Muted(stringResource(R.string.plan_week_unreadable))
+            if (weekBalance == null) {
+                Muted(stringResource(R.string.plan_loading))
+            } else if (balance == null) {
                 Muted(stringResource(R.string.quota_not_this_week))
             } else {
                 Text(stringResource(R.string.quota_count, balance.count, balance.times), style = MaterialTheme.typography.titleMedium)

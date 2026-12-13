@@ -41,6 +41,8 @@ class StrengthRepository @Inject constructor(
     private val dao: StrengthDao,
     private val settings: SettingDao,
     private val weeks: malteish.athlete.plan.StoredWeekUpdater,
+    /** Weeks that have ended are stored before a template or exercise changes (spec 3.4): they keep the old wording. */
+    private val plans: dagger.Lazy<malteish.athlete.plan.PlanStore>,
 ) {
     var now: () -> Long = System::currentTimeMillis
 
@@ -210,10 +212,10 @@ class StrengthRepository @Inject constructor(
             val groups = normaliseSupersets(list.map { it.supersetGroup })
             list.mapIndexed { i, it -> it.copy(supersetGroup = groups[i]) }
         }).toEntities()
-        dao.saveTemplate(t, items)
+        plans.get().afterClosingWeeks { dao.saveTemplate(t, items) }
     }
 
-    suspend fun deleteTemplate(id: String) = dao.deleteTemplate(id)
+    suspend fun deleteTemplate(id: String) = plans.get().afterClosingWeeks { dao.deleteTemplate(id) }
 
     suspend fun templateFromWorkout(workout: Workout, name: String): String {
         val t = templateFrom(workout, id(), name, now())
@@ -224,7 +226,7 @@ class StrengthRepository @Inject constructor(
     fun newTemplate(name: String): Template = Template(id = id(), name = name, createdUtcMs = now())
 
     /** Creates or updates one of the user's own exercises. */
-    suspend fun saveExercise(exercise: Exercise) = dao.saveExercise(exercise.toEntity())
+    suspend fun saveExercise(exercise: Exercise) = plans.get().afterClosingWeeks { dao.saveExercise(exercise.toEntity()) }
 
     fun newExerciseCreatedUtcMs(): Long = now()
 
@@ -241,7 +243,11 @@ class StrengthRepository @Inject constructor(
         val result = withContext(Dispatchers.Default) { importStrength(text, existing, now()) }
         // Imported workouts dated in a stored plan week update that week in the same transaction, counted against the
         // week's stored quotas (spec 3.4), exactly as recording them late would.
-        if (result is StrengthImport.Ready && !result.isEmpty) weeks.importStrength(result.toAdd.toRows())
+        if (result is StrengthImport.Ready && !result.isEmpty) {
+            // It may bring templates and exercises: weeks that have ended are stored first, as before any such change.
+            plans.get().closeWeeks()
+            weeks.importStrength(result.toAdd.toRows())
+        }
         return result
     }
 

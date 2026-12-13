@@ -183,7 +183,9 @@ fun PlanVsActualScreen(vm: PlanViewModel, navigator: Navigator) {
             Muted(stringResource(R.string.plan_vs_actual_hint))
             if (balances.isEmpty()) Muted(stringResource(R.string.plan_week_empty))
             balances.forEach { b ->
-                Text(weekTitle(malteish.athlete.plan.PlanWeek(LocalDate.parse(b.weekStart), LocalDate.parse(b.weekEnd))) + " · " + balanceText(b), style = MaterialTheme.typography.titleSmall)
+                val span = malteish.athlete.plan.PlanWeek(LocalDate.parse(b.weekStart), LocalDate.parse(b.weekEnd))
+                Text(weekTitle(span) + " · " + balanceText(b), style = MaterialTheme.typography.titleSmall)
+                if (d.unreadable(info.planId, span)) Muted(stringResource(R.string.plan_week_unreadable))
                 b.entries.forEach { e ->
                     val status = statusText(e.status)
                     val changed = if (e.currentTargetDiffers) " · " + stringResource(R.string.plan_done_changed) else if (e.current == null) " · " + stringResource(R.string.plan_done_archived) else ""

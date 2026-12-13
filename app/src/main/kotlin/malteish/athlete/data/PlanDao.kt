@@ -213,9 +213,9 @@ interface PlanDao {
     )
     suspend fun activityDate(kind: String, id: String): String?
 
-    /** Takes back every quota link of [planId] in force (deleting the plan). */
-    @Query("UPDATE plan_link SET revoked_utc_ms = :utcMs WHERE plan_id = :planId AND target_type = 'quota' AND revoked_utc_ms IS NULL")
-    suspend fun revokeQuotaLinks(planId: String, utcMs: Long)
+    /** Deletes every link to [planId], to quotas and dated sessions, in force or taken back (deleting the plan). */
+    @Query("DELETE FROM plan_link WHERE plan_id = :planId")
+    suspend fun deleteLinksOfPlan(planId: String)
 
     @Query("DELETE FROM plan_week WHERE plan_id = :planId")
     suspend fun deleteWeeks(planId: String)
@@ -229,10 +229,7 @@ interface PlanDao {
     @Query("DELETE FROM plan_document WHERE plan_id = :planId")
     suspend fun deleteDocuments(planId: String)
 
-    /**
-     * Final deletion of a plan with its stored weeks. Links to dated sessions keep their pinned targets, so done workouts
-     * keep what they were done against; quota links are taken back by the caller in the same transaction.
-     */
+    /** Final deletion of a plan with its stored weeks; its links are deleted by the caller in the same transaction. */
     @Transaction
     suspend fun deletePlan(planId: String) {
         deleteRevisions(planId)

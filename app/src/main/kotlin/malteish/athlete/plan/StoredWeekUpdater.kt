@@ -18,32 +18,37 @@ import malteish.athlete.strength.WorkoutState
 
 /**
  * The one path by which a stored (finished) plan week changes after it was stored (core:plan Quotas.kt, spec 3.4): every
- * action of the user on workouts or days runs through [change], and the stored weeks containing the dates it touched
- * are counted again ([StoredWeeks.update]) in the same database transaction, with the weeks' stored quotas only.
+ * action of the user on workouts or days runs through [change], and the stored weeks are updated for exactly the
+ * workouts and days the action is about ([QuotaBook.settle], [StoredWeeks.pause]) in the same database transaction.
+ * Nothing else in any stored week moves.
  *
  * Writers: finishing a recording or strength workout, entering one by hand, importing workouts, deleting a workout
- * (all below), pause markers (DayRepository), and in [PlanStore] assigning, detaching and "do not count". A workout's
- * date never changes once stored, so there is no re-dating.
+ * (all below), pause markers (DayRepository, only when a day's pause state changes), and in [PlanStore] assigning,
+ * detaching and "do not count". A workout's date never changes once stored, so there is no re-dating.
  */
 @Singleton
 class StoredWeekUpdater @Inject constructor(private val database: AppDatabase) {
-    /** The dates an action touches; a workout's date is read when [activity] is called (before deleting it). */
-    class Touched internal constructor(private val database: AppDatabase) {
-        internal val dates = HashSet<LocalDate>()
+    /** What an action is about: the workouts it adds, changes or deletes, and the days whose pause state it changes. */
+    class Touched internal constructor() {
+        internal val activities = LinkedHashSet<ActivityRef>()
+        internal val pauseDays = HashSet<LocalDate>()
 
+        /** The pause state of [date] changed (set or removed). */
         fun day(date: LocalDate) {
-            dates += date
+            pauseDays += date
         }
 
         fun days(list: Collection<LocalDate>) {
-            dates += list
+            pauseDays += list
         }
 
-        /** The date of workout [kind]/[id] as it is stored now. */
-        suspend fun activity(kind: String, id: String) {
-            database.planDao().activityDate(kind, id)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { dates += it }
+        /** The action is about workout [kind]/[id]. */
+        fun activity(kind: String, id: String) {
+            activities += ActivityRef(kind, id)
         }
     }
+
+    var now: () -> Long = System::currentTimeMillis
 
     // ---------------------------------------------------------------- the writers (each in one transaction)
 
@@ -59,10 +64,10 @@ class StoredWeekUpdater @Inject constructor(private val database: AppDatabase) {
         activity(ACTIVITY_ENDURANCE, session.id)
     }
 
-    /** An endurance session is deleted with its plan links. */
+    /** An endurance session is deleted with its plan links; its count leaves the stored week, nothing else moves. */
     suspend fun deleteSession(id: String) = change {
-        activity(ACTIVITY_ENDURANCE, id)
         database.sessionDao().deleteSession(id)
+        activity(ACTIVITY_ENDURANCE, id)
     }
 
     /** A strength workout entered by hand. */
@@ -77,44 +82,51 @@ class StoredWeekUpdater @Inject constructor(private val database: AppDatabase) {
         activity(ACTIVITY_STRENGTH, id)
     }
 
-    /** A strength workout is deleted with its plan links. */
+    /** A strength workout is deleted with its plan links; its count leaves the stored week, nothing else moves. */
     suspend fun deleteWorkout(id: String) = change {
-        activity(ACTIVITY_STRENGTH, id)
         database.strengthDao().deleteWorkout(id)
+        activity(ACTIVITY_STRENGTH, id)
     }
 
-    /** Workouts (and templates, exercises) from a strength import, counted like workouts recorded late. */
+    /** Workouts (and templates, exercises) from a strength import, each placed like a workout recorded late. */
     suspend fun importStrength(rows: StrengthRows) = change {
         database.strengthDao().insertAll(rows)
         for (w in rows.workouts) activity(ACTIVITY_STRENGTH, w.id)
     }
 
-    /** Runs [block] and counts again the stored weeks it touched, all in one write transaction. */
+    /** Runs [block] and updates the stored weeks for what it touched, all in one write transaction. */
     suspend fun <T> change(block: suspend Touched.() -> T): T = database.withWriteTransaction {
-        val touched = Touched(database)
+        val touched = Touched()
         val result = touched.block()
-        updateLocked(touched.dates)
+        val t = now()
+        settleLocked(t, touched.activities)
+        pauseLocked(touched.pauseDays)
         result
     }
 
-    /** Counts again the stored weeks containing [dates]; the caller is inside a write transaction. */
-    internal suspend fun updateLocked(dates: Set<LocalDate>) {
-        if (dates.isEmpty()) return
-        val dao = database.planDao()
-        val rows = dao.weeks()
-        // A row that cannot be read is never written over; it keeps its boundaries (PlanStore.repository).
-        val stored = rows.mapNotNull { r -> runCatching { closedWeekFromJson(r.content) }.getOrNull() }
-        if (StoredWeeks.touching(stored, dates).isEmpty()) return
-        val facts = facts()
-        val changed = withContext(Dispatchers.Default) { StoredWeeks.update(stored, dates, facts) }
-        if (changed.isNotEmpty()) dao.upsertWeeks(changed.map { it.toRow() })
+    /** The stored weeks that can be read; a row that cannot be read is never written over (PlanStore.repository). */
+    private suspend fun readable(): Pair<List<ClosedWeek>, Set<Pair<String, String>>> {
+        val stored = database.planDao().weeks().mapNotNull { r -> runCatching { closedWeekFromJson(r.content) }.getOrNull() }
+        return stored to stored.map { it.planId to it.start }.toSet()
     }
 
-    /** The facts stored weeks are counted from, read now (inside the caller's transaction). */
-    internal suspend fun facts(): WeekFacts {
-        val dao = database.planDao()
+    /** Updates the stored weeks for the workouts [refs] (core:plan QuotaBook.settle); the caller is inside a write transaction. */
+    internal suspend fun settleLocked(t: Long, refs: Collection<ActivityRef>) {
+        if (refs.isEmpty()) return
+        val (stored, keys) = readable()
+        if (stored.isEmpty()) return
+        val data = loadPlanData(database, t)
+        val changed = withContext(Dispatchers.Default) { data.quotas.settle(refs) }.filter { (it.planId to it.start) in keys }
+        if (changed.isNotEmpty()) database.planDao().upsertWeeks(changed.map { it.toRow() })
+    }
+
+    /** Takes the paused days of the stored weeks containing [dates] from the markers; the caller is inside a write transaction. */
+    private suspend fun pauseLocked(dates: Set<LocalDate>) {
+        if (dates.isEmpty()) return
+        val (stored, _) = readable()
         val paused = database.dayDao().pausedDates().mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
-        return PlanStore.weekFacts(dao.links(), dao.activities(), paused)
+        val changed = StoredWeeks.pause(stored, dates, paused)
+        if (changed.isNotEmpty()) database.planDao().upsertWeeks(changed.map { it.toRow() })
     }
 }
 

@@ -236,4 +236,6 @@ data class Completion(
     val sessionInternalId: String,
     val target: TargetVersion,
     val completedAtUtcMs: Long,
+    /** The workout that completed the session, where known (the app's link row); not part of the stored form. */
+    @kotlinx.serialization.Transient val activity: ActivityRef? = null,
 )

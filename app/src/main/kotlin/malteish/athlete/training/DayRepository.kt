@@ -32,14 +32,16 @@ class DayRepository @Inject constructor(private val dao: DayDao, private val wee
     }.toSet()
 
     /**
-     * Sets the marker and note of [date]; a day with neither is removed. A pause marker on a day of a stored plan week
-     * updates that week in the same transaction (spec 3.4).
+     * Sets the marker and note of [date]; a day with neither is removed. Only when the day's pause state changes (paused
+     * or not) is a stored plan week containing it updated, in the same transaction (spec 3.4); a note alone never
+     * touches one.
      */
     suspend fun setDay(date: LocalDate, pause: PauseKind?, note: String?) = weeks.change {
         val text = note?.trim()?.ifEmpty { null }
+        val wasPaused = date.toString() in dao.pausedDates()
         if (pause == null && text == null) dao.deleteDay(date.toString())
         else dao.putDay(DayEntryEntity(date.toString(), pause?.id, text, System.currentTimeMillis()))
-        day(date)
+        if (wasPaused != (date.toString() in dao.pausedDates())) day(date)
     }
 
     /** Marks every day from [from] to [to] (inclusive) with [pause], keeping each day's note. */
@@ -47,8 +49,10 @@ class DayRepository @Inject constructor(private val dao: DayDao, private val wee
         val dates = generateSequence(from.takeIf { it <= to }) { date -> date.takeIf { it < to }?.plusDays(1) }
             .map { it.toString() }.toList()
         weeks.change {
+            val before = dao.pausedDates().toSet()
             dao.setPause(dates, pause?.id, System.currentTimeMillis())
-            days(dates.map(LocalDate::parse))
+            val after = dao.pausedDates().toSet()
+            days(dates.filter { (it in before) != (it in after) }.map(LocalDate::parse))
         }
     }
 

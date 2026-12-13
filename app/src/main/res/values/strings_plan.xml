@@ -22,6 +22,11 @@
     <string name="plan_week_type">%1$s · phase %2$s</string>
     <string name="plan_balance">%1$d of %2$d planned sessions done</string>
     <string name="plan_week_empty">No sessions planned in this period.</string>
+    <string name="plan_week_unreadable">The saved record of this finished week cannot be read. It is kept unchanged and shows nothing here.</string>
+    <string name="plan_status_running">started, not finished yet</string>
+    <string name="plan_link_undecided">Not counted: it fits weekly quotas of more than one plan, so you choose which one it counts for. It fits:</string>
+    <string name="plan_link_workout_gone">This workout no longer exists. Nothing was changed.</string>
+    <string name="delete_assignment_quota_running">It was started for the weekly quota \"%1$s\" and has not counted yet; that link is removed.</string>
     <string name="plan_status_done">done</string>
     <string name="plan_balance_paused">%1$d of %2$d planned sessions done, %3$d paused</string>
     <string name="plan_status_paused">paused</string>
@@ -38,7 +43,7 @@
     <string name="plan_delete">Delete plan</string>
     <string name="plan_export_hint">The file contains the plan with its version. Change it elsewhere and import it again: the app compares it with this version and shows every difference before anything changes.</string>
     <string name="plan_copy_name">Copy of %s</string>
-    <string name="plan_delete_text">Delete \"%s\" with all its versions and its finished weeks? Logged workouts stay. Workouts done for its planned sessions keep what they were done against. Workouts that counted for its weekly quotas no longer count for any quota; you can assign them again by hand.</string>
+    <string name="plan_delete_text">Delete \"%s\" with all its versions and finished weeks? Everything it counted is lost: its weekly quota counts, its finished weeks and which workouts were done for its planned sessions. Your logged workouts stay. They are free again and can count for another plan, or for this plan if you import it again.</string>
     <string name="plan_delete_confirm">Delete</string>
     <string name="plan_zone">Time zone (IANA, e.g. Europe/Berlin)</string>
 

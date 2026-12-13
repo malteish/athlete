@@ -275,15 +275,20 @@ class PlanViewModel @Inject constructor(
         }
     }
 
+    /** The workout was deleted while its page or a dialog was open: nothing was changed, and the user is told so. */
+    private fun workoutGone(done: Boolean) {
+        if (!done) Toast.makeText(context, R.string.plan_link_workout_gone, Toast.LENGTH_LONG).show()
+    }
+
     fun link(activityId: String, kind: String, planId: String, sessionKey: String) {
         viewModelScope.launch {
             val target = store.pin(planId, sessionKey) ?: return@launch
-            store.link(activityId, kind, target)
+            workoutGone(store.link(activityId, kind, target))
         }
     }
 
     fun unlink(kind: String, activityId: String) {
-        viewModelScope.launch { store.unlink(kind, activityId) }
+        viewModelScope.launch { workoutGone(store.unlink(kind, activityId)) }
     }
 
     // ------------------------------------------------------------ weekly quotas
@@ -344,13 +349,13 @@ class PlanViewModel @Inject constructor(
     fun linkQuota(activityId: String, kind: String, planId: String, quotaKey: String, date: LocalDate) {
         viewModelScope.launch {
             val target = store.pinQuota(planId, quotaKey, date, CountedBy.ASSIGNED) ?: return@launch
-            store.linkQuota(activityId, kind, target)
+            workoutGone(store.linkQuota(activityId, kind, target))
         }
     }
 
     /** Stops an automatic count ("do not count"); the workout can still be assigned by hand. */
     fun detachAutomatic(activityId: String, kind: String, date: LocalDate) {
-        viewModelScope.launch { store.detachAutomatic(activityId, kind, date) }
+        viewModelScope.launch { workoutGone(store.detachAutomatic(activityId, kind, date)) }
     }
 
     // ------------------------------------------------------------ abilities and goals
@@ -407,8 +412,9 @@ class PlanViewModel @Inject constructor(
     suspend fun evaluation(o: EvaluationOptions): String = withContext(Dispatchers.Default) {
         // Read fresh from the database, never the flows' cached last values: those stop following Room a few seconds
         // after the screen is left, so they could still hold a distance revoked since. Weeks that ended are stored first,
-        // so the export shows them as they will stay. Quotas are counted once for the whole export (PlanData).
-        val d = if (o.planVsActual) store.closeWeeks() else null
+        // with every export, so it shows them as they will stay. Quotas are counted once for the whole export (PlanData).
+        val stored = store.closeWeeks()
+        val d = if (o.planVsActual) stored else null
         val sessions = planDao.enduranceSnapshot()
         val strengthNow = strength.snapshot()
         val acts = Activity.build(sessions.endurance, sessions.corrections, strengthNow)
