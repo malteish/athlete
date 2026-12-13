@@ -2,7 +2,7 @@ package malteish.athlete.ui.morning
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -209,7 +209,7 @@ private fun ResultTachogram(d: MorningDetails) {
     val res = LocalResources.current
     val locale = LocalConfiguration.current.locales[0]
     var raw by rememberSaveable { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ChoiceChip(!raw, onClick = { raw = false }, label = { Text(stringResource(R.string.hrv_show_corrected)) })
         ChoiceChip(raw, onClick = { raw = true }, label = { Text(stringResource(R.string.hrv_show_raw)) })
     }

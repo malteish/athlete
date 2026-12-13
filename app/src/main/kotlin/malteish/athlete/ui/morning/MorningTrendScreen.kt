@@ -3,7 +3,7 @@ package malteish.athlete.ui.morning
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -75,7 +75,7 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
             rows.isEmpty() -> item { Muted(stringResource(R.string.morning_trend_empty)) }
             trend != null -> {
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TrendMetric.entries.forEach { m ->
                             ChoiceChip(metric == m, onClick = { metric = m }, label = { Text(stringResource(metricLabel(m))) })
                         }

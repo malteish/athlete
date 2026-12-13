@@ -7,8 +7,8 @@ package malteish.athlete.ui
  *
  * Dark only, neutral greys with a faint blue cast, no accent. Layers from dark to light: page (BACKGROUND), card fill
  * (CARD), dialogs and pop-ups (CONTAINER_HIGH), tracks and chart bands (CONTAINER_HIGHEST), the running banner
- * (SELECTED). Selected chips and the active bottom-bar tab are filled with TEXT and carry dark text, plus a checkmark
- * on chips, so a selection never depends on a subtle shade.
+ * (SELECTED). Selected chips and the active bottom-bar tab's indicator are filled with TEXT and carry a dark label or
+ * icon (the tab's label sits on the bar and stays light), plus a checkmark on chips, so a selection never depends on a subtle shade.
  *
  * WCAG 2 contrast ratios, rounded down to one decimal (the test asserts the minimum in brackets):
  * - BORDER (card border, dividers, chip and outlined-button outlines) on BACKGROUND 4.9, CARD 3.8, CONTAINER_HIGH 3.3 [3.0].

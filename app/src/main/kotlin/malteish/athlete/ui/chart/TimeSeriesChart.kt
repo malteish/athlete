@@ -349,7 +349,9 @@ private fun DrawScope.drawChart(
             val x1 = x(b.endX).coerceAtMost(right)
             drawRect(shade, Offset(x0, top), Size(x1 - x0, bottom - top))
             // The fill alone is faint; solid edges in the muted text colour make the band readable (>= 3:1).
+            // The top edge spans the visible part, so a view zoomed entirely inside a band still shows it.
             val edge = 1.dp.toPx()
+            drawLine(muted, Offset(x0, top + edge / 2), Offset(x1, top + edge / 2), edge)
             if (b.startX >= from) drawLine(muted, Offset(x0, top), Offset(x0, bottom), edge)
             if (b.endX <= to) drawLine(muted, Offset(x1, top), Offset(x1, bottom), edge)
         }
