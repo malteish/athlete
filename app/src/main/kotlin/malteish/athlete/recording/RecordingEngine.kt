@@ -228,16 +228,22 @@ class RecordingEngine @Inject constructor(
             program = request.program?.encode(),
         )
         // The transaction writes both rows or neither; should the link row fail, the recording still starts unlinked.
+        // A dated session another workout took meanwhile is no failure: nothing is started, and the user is told.
         if (link == null) {
             dao.insertSession(session)
         } else {
-            try {
+            val written = try {
                 dao.insertSessionWithLink(session, link)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "plan link", e)
                 dao.insertSession(session)
+                true
+            }
+            if (!written) {
+                reportStartError(context.getString(R.string.plan_session_taken))
+                return@withSessionStart null
             }
         }
         val a = Active(id, request.sport, request.outdoor, SessionState.RECORDING, mutableListOf(), 0, TrackBuilder(request.sport), request.program)

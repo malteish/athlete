@@ -25,6 +25,7 @@
     <string name="plan_status_running">begonnen, noch nicht beendet</string>
     <string name="plan_link_undecided">Nicht gezählt: Es passt zu Wochenvorgaben von mehr als einem Plan, deshalb wählst du, wofür es zählt. Es passt zu:</string>
     <string name="plan_link_workout_gone">Dieses Training gibt es nicht mehr. Es wurde nichts geändert.</string>
+    <string name="plan_session_taken">Dieser Termin ist schon mit einem anderen Training verbunden. Es wurde nichts geändert.</string>
     <string name="delete_assignment_quota_running">Es wurde für die Wochenvorgabe „%1$s“ begonnen und hat noch nicht gezählt; diese Verknüpfung entfällt.</string>
     <string name="plan_status_done">erledigt</string>
     <string name="plan_balance_paused">%1$d von %2$d geplanten Einheiten erledigt, %3$d pausiert</string>

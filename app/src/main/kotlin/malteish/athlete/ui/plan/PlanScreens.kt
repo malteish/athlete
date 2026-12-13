@@ -434,14 +434,22 @@ fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: Pla
                     }
                     if (list.isNotEmpty() && quotas.isNotEmpty()) Text(stringResource(R.string.plan_link_sessions), style = MaterialTheme.typography.labelLarge)
                     list.forEach { (p, s) ->
-                        val taken = d.internalId(p.planId, s.key)?.let { d.activityFor(p.planId, it) } != null
+                        // Held by a finished workout or by one still running: either way not free.
+                        val status = d.sessionStatus(p.planId, s.key)
+                        val taken = status != malteish.athlete.plan.SessionStatus.OPEN
                         Column(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .clickable(enabled = !taken, role = Role.Button) { confirmKey = "${p.planId}|${s.key}"; choosing = false }
                                 .padding(vertical = 6.dp),
                         ) {
                             Text("${s.title} · ${dateText(s.localDate)}")
-                            Muted(p.plan.name + if (taken) " · " + stringResource(R.string.plan_status_done) else "")
+                            Muted(
+                                p.plan.name + when (status) {
+                                    malteish.athlete.plan.SessionStatus.OPEN -> ""
+                                    malteish.athlete.plan.SessionStatus.RUNNING -> " · " + stringResource(R.string.plan_status_running)
+                                    malteish.athlete.plan.SessionStatus.DONE -> " · " + stringResource(R.string.plan_status_done)
+                                },
+                            )
                         }
                     }
                 }

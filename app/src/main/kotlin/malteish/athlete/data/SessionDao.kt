@@ -89,11 +89,19 @@ interface SessionDao {
     @Insert
     suspend fun insertPlanLink(link: PlanLinkEntity)
 
-    /** A new session from the plan and its link, written together. */
+    @Query(SESSION_TAKEN_SQL)
+    suspend fun planSessionTaken(planId: String, internalId: String, kind: String, activityId: String): Boolean
+
+    /**
+     * A new session from the plan and its link, written together. A link to a dated session another workout holds
+     * already ([SESSION_TAKEN_SQL]) writes nothing and returns false; a quota takes any number of workouts.
+     */
     @Transaction
-    suspend fun insertSessionWithLink(session: SessionEntity, link: PlanLinkEntity) {
+    suspend fun insertSessionWithLink(session: SessionEntity, link: PlanLinkEntity): Boolean {
+        if (link.targetType == LINK_SESSION && planSessionTaken(link.planId, link.sessionInternalId, link.activityKind, link.activityId)) return false
         insertSession(session)
         insertPlanLink(link)
+        return true
     }
 
     @Query("SELECT * FROM session WHERE id = :id")

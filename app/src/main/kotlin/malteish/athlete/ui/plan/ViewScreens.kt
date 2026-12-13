@@ -92,10 +92,13 @@ fun CalendarScreen(vm: PlanViewModel, navigator: Navigator) {
             any = true
             SectionCard(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).format(day)) {
                 p.forEach { (info, s) ->
-                    val internal = d.internalId(info.planId, s.key)
-                    val done = internal != null && d.activityFor(info.planId, internal) != null
+                    val status = when (d.sessionStatus(info.planId, s.key)) {
+                        malteish.athlete.plan.SessionStatus.OPEN -> R.string.plan_status_open
+                        malteish.athlete.plan.SessionStatus.RUNNING -> R.string.plan_status_running
+                        malteish.athlete.plan.SessionStatus.DONE -> R.string.plan_status_done
+                    }
                     Text(
-                        stringResource(R.string.plan_calendar_planned, s.title, stringResource(if (done) R.string.plan_status_done else R.string.plan_status_open)),
+                        stringResource(R.string.plan_calendar_planned, s.title, stringResource(status)),
                         Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlannedSession(info.planId, s.key)) }.padding(vertical = 4.dp),
                     )
                 }

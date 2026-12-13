@@ -628,8 +628,12 @@ class QuotaBook(
                     val k = completion.planId to stored.start
                     val w = work.getValue(k)
                     // A session added to the plan after the week was stored is not part of it (it stays a plan item).
-                    if (w.sessions.none { it.internalId == completion.sessionInternalId }) continue
-                    work[k] = w.copy(sessions = w.sessions.map { if (it.internalId == completion.sessionInternalId) it.doneBy(ref) else it })
+                    // Only one row is marked, an open one: a database upgraded from version 11 may hold two links to
+                    // one dated session (now refused when written), stored as one row each, and the other workout's
+                    // row keeps its claim.
+                    val rows = w.sessions.withIndex().filter { it.value.internalId == completion.sessionInternalId }
+                    val row = rows.firstOrNull { !it.value.completed } ?: rows.firstOrNull { it.value.done == null } ?: continue
+                    work[k] = w.copy(sessions = w.sessions.mapIndexed { i, s -> if (i == row.index) s.doneBy(ref) else s })
                 }
                 free -> {
                     val p = plans[fittingPlans(a).singleOrNull() ?: continue] ?: continue

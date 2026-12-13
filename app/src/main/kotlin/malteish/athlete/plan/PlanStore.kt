@@ -59,6 +59,20 @@ object BuiltinAbilities {
 /** A link in force between an activity and a planned session. */
 data class PlanLink(val row: PlanLinkEntity, val target: TargetVersion)
 
+/** Where a dated session stands ([PlanData.sessionStatus]). */
+enum class SessionStatus { OPEN, RUNNING, DONE }
+
+/** What [PlanStore.link] did. */
+enum class LinkResult {
+    LINKED,
+
+    /** The workout no longer exists (deleted while a dialog was open); nothing was written. */
+    WORKOUT_GONE,
+
+    /** Another workout holds the dated session already; nothing was written and the workout keeps its link. */
+    SESSION_TAKEN,
+}
+
 /** One plan with its history. */
 data class PlanInfo(val planId: String, val head: Revision, val revisions: List<Revision>) {
     val plan: Plan by lazy { head.state.toPlan() }
@@ -190,6 +204,18 @@ class PlanData(
         links.entries.firstOrNull { it.value.target.planId == planId && it.value.target.sessionInternalId == sessionInternalId }?.key
 
     fun internalId(planId: String, sessionKey: String): String? = repository.internalId(planId, EntityId(EntityKind.SESSION, sessionKey))
+
+    /** Whether [ref] is a finished workout: only a finished one completes a dated session or counts for a quota. */
+    fun isFinished(ref: ActivityRef): Boolean = ref in finished
+
+    /**
+     * Where dated session [sessionKey] of [planId] stands: open, linked to a workout still running or interrupted, or
+     * done by a finished one. Only an open session can be assigned; a running one is held as well.
+     */
+    fun sessionStatus(planId: String, sessionKey: String): SessionStatus {
+        val linked = internalId(planId, sessionKey)?.let { activityFor(planId, it) } ?: return SessionStatus.OPEN
+        return if (isFinished(linked)) SessionStatus.DONE else SessionStatus.RUNNING
+    }
 
     fun exerciseName(ref: String): String = catalog.exercise(ref)?.name ?: ref
     fun abilityName(ref: String): String = catalog.abilities.firstOrNull { it.ref == ref }?.name ?: ref
@@ -382,23 +408,29 @@ class PlanStore @Inject constructor(
      * weeks are updated for this workout only, all in one write transaction (StoredWeekUpdater). A workout that no
      * longer exists (deleted while a dialog was open) is left alone: nothing is written and the result is false.
      */
-    private suspend fun action(kind: String, activityId: String, block: suspend (Long, PlanData) -> Unit): Boolean = lock.withLock {
+    private suspend fun action(kind: String, activityId: String, block: suspend (Long, PlanData) -> Unit): Boolean =
+        guardedAction(kind, activityId) { t, data -> block(t, data); true } == LinkResult.LINKED
+
+    /** As [action]; [block] returns false when it wrote nothing (refused), and then nothing is settled either. */
+    private suspend fun guardedAction(kind: String, activityId: String, block: suspend (Long, PlanData) -> Boolean): LinkResult = lock.withLock {
         val t = now()
         database.withWriteTransaction {
             val data = closeLocked(t)
-            if (dao.activityDate(kind, activityId) == null) return@withWriteTransaction false
-            block(t, data)
+            if (dao.activityDate(kind, activityId) == null) return@withWriteTransaction LinkResult.WORKOUT_GONE
+            if (!block(t, data)) return@withWriteTransaction LinkResult.SESSION_TAKEN
             updater.settleLocked(t, listOf(ActivityRef(kind, activityId)))
-            true
+            LinkResult.LINKED
         }
     }
 
     /**
      * Links [activityId] to the planned session of [target]; replaces the link in force. Revertible with [unlink].
-     * False if the workout no longer exists.
+     * A dated session is done by one workout only: if another workout, finished or not, holds it already (checked in
+     * the write transaction, so two assignments prepared while it was free cannot both win), nothing is written and
+     * the workout keeps the link it had.
      */
-    suspend fun link(activityId: String, kind: String, target: TargetVersion): Boolean = action(kind, activityId) { t, _ ->
-        dao.relink(PlanLinkEntity(newId(), activityId, kind, target.planId, target.sessionKey, target.sessionInternalId, target.toJson(), t, null))
+    suspend fun link(activityId: String, kind: String, target: TargetVersion): LinkResult = guardedAction(kind, activityId) { t, _ ->
+        dao.relinkToSession(PlanLinkEntity(newId(), activityId, kind, target.planId, target.sessionKey, target.sessionInternalId, target.toJson(), t, null))
     }
 
     /** A new link row for an activity being created now, written together with the activity. */

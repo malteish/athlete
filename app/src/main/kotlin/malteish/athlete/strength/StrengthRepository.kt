@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import malteish.athlete.backup.RestoreSwitch
+import malteish.athlete.data.LinkedStart
 import malteish.athlete.data.PlanLinkEntity
 import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
@@ -100,9 +101,10 @@ class StrengthRepository @Inject constructor(
 
     /**
      * Starts a workout from a planned session and writes its plan link ([link] builds it for the new id) in the same
-     * transaction. Returns null when a workout is active already.
+     * transaction. Nothing is started when a workout is active already or another workout holds the dated session
+     * ([LinkedStart]).
      */
-    suspend fun startFromPlan(template: Template, link: (String) -> PlanLinkEntity, zone: ZoneId = ZoneId.systemDefault()): String? {
+    suspend fun startFromPlan(template: Template, link: (String) -> PlanLinkEntity, zone: ZoneId = ZoneId.systemDefault()): LinkedStart {
         val start = now()
         val w = Workout(
             id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
@@ -126,7 +128,7 @@ class StrengthRepository @Inject constructor(
                 localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
                 entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
             )
-            dao.startLinkedWorkout(StrengthData(workouts = listOf(w)).toRows(), link(w.id))
+            (dao.startLinkedWorkout(StrengthData(workouts = listOf(w)).toRows(), link(w.id)) as? LinkedStart.Started)?.id
         }
 
     /** A past workout entered afterwards (spec 3.3); its sets are added on its page. */

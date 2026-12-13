@@ -19,6 +19,17 @@ data class StrengthRows(
     val templateItems: List<StrengthTemplateItemEntity> = emptyList(),
 )
 
+/** What starting a linked strength workout did ([StrengthDao.startLinkedWorkout]). */
+sealed interface LinkedStart {
+    data class Started(val id: String) : LinkedStart
+
+    /** A workout is active already; nothing was written. */
+    data object Active : LinkedStart
+
+    /** The dated session is held by another workout already; nothing was written. */
+    data object SessionTaken : LinkedStart
+}
+
 @Dao
 interface StrengthDao {
     @Query("SELECT * FROM strength_exercise ORDER BY ref")
@@ -144,16 +155,23 @@ interface StrengthDao {
     @Insert
     suspend fun insertPlanLink(link: PlanLinkEntity)
 
+    @Query(SESSION_TAKEN_SQL)
+    suspend fun planSessionTaken(planId: String, internalId: String, kind: String, activityId: String): Boolean
+
     /**
-     * Starts [rows] (one active workout) linked to a planned session by [link], both in one transaction. Returns null
-     * and writes nothing when a workout is active already, so a double tap cannot link the same workout twice.
+     * Starts [rows] (one active workout) linked to a planned session or a quota by [link], both in one transaction.
+     * Writes nothing when a workout is active already, so a double tap cannot link the same workout twice, or when
+     * [link] is to a dated session another workout holds already ([SESSION_TAKEN_SQL]).
      */
     @Transaction
-    suspend fun startLinkedWorkout(rows: StrengthRows, link: PlanLinkEntity): String? {
-        if (activeWorkout() != null) return null
+    suspend fun startLinkedWorkout(rows: StrengthRows, link: PlanLinkEntity): LinkedStart {
+        if (activeWorkout() != null) return LinkedStart.Active
+        if (link.targetType == LINK_SESSION && planSessionTaken(link.planId, link.sessionInternalId, link.activityKind, link.activityId)) {
+            return LinkedStart.SessionTaken
+        }
         insertAll(rows)
         insertPlanLink(link)
-        return rows.workouts.single().id
+        return LinkedStart.Started(rows.workouts.single().id)
     }
 
     @Query("UPDATE strength_correction SET revoked_utc_ms = :nowUtcMs WHERE id = :id AND revoked_utc_ms IS NULL")

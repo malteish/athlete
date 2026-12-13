@@ -75,6 +75,16 @@ const val ACTIVITY_ROWS_SQL = """
            (state = 'finished') AS finished FROM strength_workout
 """
 
+/**
+ * Whether the dated session `(planId, internalId)` is held by an unrevoked link of a workout other than
+ * `(kind, activityId)`, finished or not. A dated session is claimed by one workout only; quotas take several, so quota
+ * links are not looked at. Used inside each write transaction that links a workout to a dated session.
+ */
+const val SESSION_TAKEN_SQL = """
+    SELECT EXISTS(SELECT 1 FROM plan_link WHERE target_type = '$LINK_SESSION' AND plan_id = :planId
+      AND session_internal_id = :internalId AND revoked_utc_ms IS NULL AND NOT (activity_kind = :kind AND activity_id = :activityId))
+"""
+
 class EnduranceSnapshot(val endurance: List<EnduranceRow>, val corrections: List<StoredCorrection>)
 
 @Dao
@@ -244,6 +254,21 @@ interface PlanDao {
     /** A workout is its kind and ID together: an endurance session and a strength workout may share an ID. */
     @Query("UPDATE plan_link SET revoked_utc_ms = :utcMs WHERE activity_kind = :kind AND activity_id = :activityId AND revoked_utc_ms IS NULL")
     suspend fun revokeLinks(kind: String, activityId: String, utcMs: Long)
+
+    @Query(SESSION_TAKEN_SQL)
+    suspend fun sessionTaken(planId: String, internalId: String, kind: String, activityId: String): Boolean
+
+    /**
+     * Replaces the link in force of a workout with [link], a link to a dated session, unless another workout holds
+     * that session already ([SESSION_TAKEN_SQL]): then nothing is written, the workout keeps its link, and the result
+     * is false.
+     */
+    @Transaction
+    suspend fun relinkToSession(link: PlanLinkEntity): Boolean {
+        if (sessionTaken(link.planId, link.sessionInternalId, link.activityKind, link.activityId)) return false
+        relink(link)
+        return true
+    }
 
     /** Replaces the link in force of an activity with [link] in one step. */
     @Transaction

@@ -26,6 +26,7 @@
     <string name="plan_status_running">started, not finished yet</string>
     <string name="plan_link_undecided">Not counted: it fits weekly quotas of more than one plan, so you choose which one it counts for. It fits:</string>
     <string name="plan_link_workout_gone">This workout no longer exists. Nothing was changed.</string>
+    <string name="plan_session_taken">This session is already linked to another workout. Nothing was changed.</string>
     <string name="delete_assignment_quota_running">It was started for the weekly quota \"%1$s\" and has not counted yet; that link is removed.</string>
     <string name="plan_status_done">done</string>
     <string name="plan_balance_paused">%1$d of %2$d planned sessions done, %3$d paused</string>

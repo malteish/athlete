@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.backup.RestoreSwitch
+import malteish.athlete.data.LinkedStart
 import malteish.athlete.data.PlanDao
 import java.util.Locale
 import malteish.athlete.plan.Activity
@@ -38,6 +39,7 @@ import malteish.athlete.plan.EvalQuotaCount
 import malteish.athlete.plan.EvalSet
 import malteish.athlete.plan.EvalVolume
 import malteish.athlete.plan.EvalWeek
+import malteish.athlete.plan.LinkResult
 import malteish.athlete.plan.Evaluation
 import malteish.athlete.plan.EvaluationOptions
 import malteish.athlete.plan.KIND_ENDURANCE
@@ -267,11 +269,12 @@ class PlanViewModel @Inject constructor(
                 }
                 strength.startFromPlan(target.session.toTemplate("plan", now()), { store.linkRow(it, KIND_STRENGTH, target) })
             }
-            if (id == null) {
-                Toast.makeText(context, R.string.plan_start_strength_active, Toast.LENGTH_LONG).show()
-                return@launch
+            when (id) {
+                is LinkedStart.Started -> onStarted(id.id)
+                LinkedStart.Active -> Toast.makeText(context, R.string.plan_start_strength_active, Toast.LENGTH_LONG).show()
+                // Another workout took the session meanwhile: nothing is started, unlinked or otherwise.
+                LinkedStart.SessionTaken -> Toast.makeText(context, R.string.plan_session_taken, Toast.LENGTH_LONG).show()
             }
-            onStarted(id)
         }
     }
 
@@ -283,7 +286,11 @@ class PlanViewModel @Inject constructor(
     fun link(activityId: String, kind: String, planId: String, sessionKey: String) {
         viewModelScope.launch {
             val target = store.pin(planId, sessionKey) ?: return@launch
-            workoutGone(store.link(activityId, kind, target))
+            when (store.link(activityId, kind, target)) {
+                LinkResult.LINKED -> Unit
+                LinkResult.WORKOUT_GONE -> workoutGone(false)
+                LinkResult.SESSION_TAKEN -> Toast.makeText(context, R.string.plan_session_taken, Toast.LENGTH_LONG).show()
+            }
         }
     }
 

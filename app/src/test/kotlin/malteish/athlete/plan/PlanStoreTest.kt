@@ -1,7 +1,9 @@
 package malteish.athlete.plan
 
 import androidx.room3.Room
+import androidx.room3.useWriterConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -13,8 +15,11 @@ import kotlin.test.fail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import malteish.athlete.backup.DatabaseDump
 import malteish.athlete.data.AppDatabase
 import malteish.athlete.data.LINK_QUOTA
+import malteish.athlete.data.LinkedStart
+import malteish.athlete.data.PlanLinkEntity
 import malteish.athlete.data.PlanWeekEntity
 import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.StrengthRows
@@ -469,7 +474,7 @@ class PlanStoreTest {
         val json = storedJson()
         val linkRows = links()
         assertFalse(store.linkQuota("r1", KIND_ENDURANCE, target))
-        assertFalse(store.link("r1", KIND_ENDURANCE, session))
+        assertEquals(LinkResult.WORKOUT_GONE, store.link("r1", KIND_ENDURANCE, session))
         assertFalse(store.unlink(KIND_ENDURANCE, "r1"))
         assertFalse(store.detachAutomatic("r1", KIND_ENDURANCE, d("2027-02-02")))
         assertEquals(linkRows, links(), "no orphan link is written")
@@ -497,5 +502,188 @@ class PlanStoreTest {
         val json = storedJson()
         days.setDay(d("2027-02-03"), null, "a note only")
         assertEquals(json, storedJson())
+    }
+
+    // ------------------------------------------------------------------ a dated session is held by one workout
+
+    /** The weekly plan with a dated strength session on Thursday 4 February besides the dated run. */
+    private val datedPlan = plan.replace(
+        """"localDate":"2027-02-03"}]""",
+        """"localDate":"2027-02-03"},{"key":"lift-1","title":"Lift","kind":"strength","localDate":"2027-02-04"}]""",
+    )
+
+    private fun activeLift(id: String, date: String) =
+        StrengthWorkoutEntity(id, "active", ms("${date}T07:00:00Z"), null, "Europe/Berlin", date, null, null, null, false)
+
+    /** Links in force (not revoked) of one workout. */
+    private fun inForce(id: String) = links().filter { it.activityId == id && it.revokedUtcMs == null }
+
+    /** The backup's check (BackupManager.writeBackup) on a snapshot of the database as it is now. */
+    private fun backupProblem(): String? = runBlocking {
+        val file = File.createTempFile("plan-store", ".db").also { it.delete() }
+        try {
+            db.useWriterConnection { c -> c.usePrepared("VACUUM INTO ?") { st -> st.bindText(1, file.path); st.step() } }
+            BundledSQLiteDriver().open(file.path).use { DatabaseDump.restoreProblem(it, emptySet()) }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun twoAssignmentsPreparedWhileTheSessionWasFreeOnlyTheFirstWins() = runBlocking {
+        importPlan()
+        clock = ms("2027-02-03T19:00:00Z")
+        weeks.insertManualSession(run("r1", "2027-02-03"), emptyList(), emptyList())
+        weeks.insertManualSession(run("r2", "2027-02-03", hour = 18), emptyList(), emptyList())
+        store.linkQuota("r2", KIND_ENDURANCE, store.pinQuota(planId, "easy-run", d("2027-02-03"), CountedBy.ASSIGNED)!!)
+        val before = inForce("r2")
+        // Both dialogs pinned the session while it was free.
+        val first = store.pin(planId, "run-1")!!
+        val second = store.pin(planId, "run-1")!!
+        assertEquals(LinkResult.LINKED, store.link("r1", KIND_ENDURANCE, first))
+        assertEquals(LinkResult.SESSION_TAKEN, store.link("r2", KIND_ENDURANCE, second))
+        assertEquals(before, inForce("r2"), "the losing workout keeps its previous link")
+        assertEquals(ActivityRef(KIND_ENDURANCE, "r1"), data().activityFor(planId, data().internalId(planId, "run-1")!!))
+        // The holder itself may be linked again (same session or another): it is not held against itself.
+        assertEquals(LinkResult.LINKED, store.link("r1", KIND_ENDURANCE, store.pin(planId, "run-1")!!))
+        assertEquals(1, inForce("r1").size)
+        assertNull(backupProblem())
+    }
+
+    @Test
+    fun startingARecordingFromAHeldSessionWritesNothing() = runBlocking {
+        importPlan(datedPlan)
+        clock = ms("2027-02-03T19:00:00Z")
+        val target = store.pin(planId, "run-1")!!
+        // Start first, still running: an assignment of another workout is refused.
+        assertTrue(db.sessionDao().insertSessionWithLink(run("live", "2027-02-03", finished = false), store.linkRow("live", KIND_ENDURANCE, target)))
+        weeks.insertManualSession(run("r1", "2027-02-03", hour = 12), emptyList(), emptyList())
+        assertEquals(LinkResult.SESSION_TAKEN, store.link("r1", KIND_ENDURANCE, store.pin(planId, "run-1")!!))
+        assertTrue(inForce("r1").isEmpty())
+        // Assignment first: a start prepared while the session was free writes neither the recording nor its link.
+        weeks.deleteSession("live")
+        val prepared = store.pin(planId, "run-1")!!
+        assertEquals(LinkResult.LINKED, store.link("r1", KIND_ENDURANCE, store.pin(planId, "run-1")!!))
+        assertFalse(db.sessionDao().insertSessionWithLink(run("late", "2027-02-03", finished = false), store.linkRow("late", KIND_ENDURANCE, prepared)))
+        assertNull(db.sessionDao().session("late"))
+        assertTrue(links().none { it.activityId == "late" })
+    }
+
+    @Test
+    fun startingAStrengthWorkoutFromAHeldSessionWritesNothing() = runBlocking {
+        importPlan(datedPlan)
+        clock = ms("2027-02-04T07:00:00Z")
+        val target = store.pin(planId, "lift-1")!!
+        // Start first: the running workout holds the session; a finished one assigned afterwards is refused.
+        val started = db.strengthDao().startLinkedWorkout(StrengthRows(workouts = listOf(activeLift("s1", "2027-02-04"))), store.linkRow("s1", KIND_STRENGTH, target))
+        assertEquals(LinkedStart.Started("s1"), started)
+        weeks.insertManualWorkout(lift("w1", "2027-02-04"))
+        assertEquals(LinkResult.SESSION_TAKEN, store.link("w1", KIND_STRENGTH, store.pin(planId, "lift-1")!!))
+        assertTrue(inForce("w1").isEmpty())
+        // Assignment first: a start prepared while the session was free starts nothing.
+        weeks.deleteWorkout("s1")
+        val prepared = store.pin(planId, "lift-1")!!
+        assertEquals(LinkResult.LINKED, store.link("w1", KIND_STRENGTH, store.pin(planId, "lift-1")!!))
+        val refused = db.strengthDao().startLinkedWorkout(StrengthRows(workouts = listOf(activeLift("s2", "2027-02-04"))), store.linkRow("s2", KIND_STRENGTH, prepared))
+        assertEquals(LinkedStart.SessionTaken, refused)
+        assertNull(db.strengthDao().activeWorkout())
+        assertTrue(links().none { it.activityId == "s2" })
+        assertNull(backupProblem())
+    }
+
+    @Test
+    fun aQuotaStillTakesSeveralWorkouts() = runBlocking {
+        importPlan()
+        clock = ms("2027-02-03T19:00:00Z")
+        val quota = store.pinQuota(planId, "easy-run", d("2027-02-03"), CountedBy.STARTED)!!
+        assertTrue(db.sessionDao().insertSessionWithLink(run("q1", "2027-02-03", hour = 7), store.quotaLinkRow("q1", KIND_ENDURANCE, quota)))
+        assertTrue(db.sessionDao().insertSessionWithLink(run("q2", "2027-02-03", hour = 9), store.quotaLinkRow("q2", KIND_ENDURANCE, quota)))
+        weeks.insertManualSession(run("q3", "2027-02-03", hour = 11), emptyList(), emptyList())
+        assertTrue(store.linkQuota("q3", KIND_ENDURANCE, store.pinQuota(planId, "easy-run", d("2027-02-03"), CountedBy.ASSIGNED)!!))
+        val strengthQuota = store.pinQuota(planId, "strength", d("2027-02-03"), CountedBy.STARTED)!!
+        assertEquals(LinkedStart.Started("s1"), db.strengthDao().startLinkedWorkout(StrengthRows(workouts = listOf(activeLift("s1", "2027-02-03"))), store.quotaLinkRow("s1", KIND_STRENGTH, strengthQuota)))
+        weeks.finishWorkout("s1", ms("2027-02-03T08:00:00Z"))
+        assertEquals(LinkedStart.Started("s2"), db.strengthDao().startLinkedWorkout(StrengthRows(workouts = listOf(activeLift("s2", "2027-02-03"))), store.quotaLinkRow("s2", KIND_STRENGTH, strengthQuota)))
+        val pd = data()
+        assertEquals(listOf("q1", "q2", "q3"), listOf("q1", "q2", "q3").filter { pd.quotaLink(KIND_ENDURANCE, it)?.target?.quotaKey == "easy-run" })
+        assertEquals(listOf("s1", "s2"), listOf("s1", "s2").filter { pd.quotaLink(KIND_STRENGTH, it)?.target?.quotaKey == "strength" })
+    }
+
+    /** Two links in force to one dated session, as a database upgraded from version 11 may hold. */
+    private fun legacyLinks(vararg ids: String) = runBlocking {
+        val target = store.pin(planId, "run-1")!!
+        ids.forEachIndexed { i, id ->
+            db.planDao().insertLink(PlanLinkEntity("legacy-$i", id, KIND_ENDURANCE, planId, target.sessionKey, target.sessionInternalId, target.toJson(), clock + i, null))
+        }
+    }
+
+    @Test
+    fun twoLegacyLinksToOneSessionSurviveClosingUnlinkAndReassign() = runBlocking {
+        importPlan()
+        clock = ms("2027-02-03T19:00:00Z")
+        weeks.insertManualSession(run("r1", "2027-02-03", hour = 7), emptyList(), emptyList())
+        weeks.insertManualSession(run("r2", "2027-02-03", hour = 9), emptyList(), emptyList())
+        legacyLinks("r1", "r2")
+        clock = ms("2027-02-09T12:00:00Z")
+        store.closeWeeks()
+        fun holders() = storedWeek().sessions.filter { it.key == "run-1" }.map { it.done?.id }
+        assertEquals(listOf("r1", "r2"), holders().sortedBy { it })
+        assertNull(backupProblem())
+        // Unlink one: only its own row opens; the other keeps its claim.
+        assertTrue(store.unlink(KIND_ENDURANCE, "r1"))
+        assertEquals(listOf(null, "r2"), holders().sortedBy { it ?: "" })
+        assertNull(backupProblem())
+        // Reassigning it while the other holds the session is refused; nothing moves.
+        val json = storedJson()
+        assertEquals(LinkResult.SESSION_TAKEN, store.link("r1", KIND_ENDURANCE, store.pin(planId, "run-1")!!))
+        assertEquals(json, storedJson())
+        // Once the other is detached too, it can be assigned again and takes one row only.
+        assertTrue(store.unlink(KIND_ENDURANCE, "r2"))
+        assertEquals(LinkResult.LINKED, store.link("r1", KIND_ENDURANCE, store.pin(planId, "run-1")!!))
+        assertEquals(listOf("r1"), holders().filterNotNull())
+        assertNull(backupProblem())
+    }
+
+    @Test
+    fun aLegacySecondLinkFinishedLaterDoesNotTakeTheStoredRow() = runBlocking {
+        // Before the fix, settling the late workout marked every stored row of the session: the first workout lost its
+        // claim, and the backup check refused the week.
+        importPlan()
+        clock = ms("2027-02-03T19:00:00Z")
+        weeks.insertManualSession(run("r1", "2027-02-03", hour = 7), emptyList(), emptyList())
+        db.sessionDao().insertSession(run("live", "2027-02-03", finished = false, hour = 18))
+        legacyLinks("r1", "live")
+        clock = ms("2027-02-09T12:00:00Z")
+        store.closeWeeks()
+        assertEquals(listOf("r1"), storedWeek().sessions.filter { it.key == "run-1" }.map { it.done?.id })
+        weeks.finishSession("live", clock)
+        assertEquals(listOf("r1"), storedWeek().sessions.filter { it.key == "run-1" }.map { it.done?.id })
+        assertNull(backupProblem())
+    }
+
+    // ------------------------------------------------------------------ an unfinished linked workout is not done
+
+    @Test
+    fun aSessionHeldByAnUnfinishedWorkoutIsRunningAndNotFree() = runBlocking {
+        importPlan(datedPlan)
+        clock = ms("2027-02-03T17:10:00Z")
+        assertEquals(SessionStatus.OPEN, data().sessionStatus(planId, "run-1"))
+        assertEquals(SessionStatus.OPEN, data().sessionStatus(planId, "lift-1"))
+        // A recording started from the dated run.
+        db.sessionDao().insertSessionWithLink(run("live", "2027-02-03", finished = false), store.linkRow("live", KIND_ENDURANCE, store.pin(planId, "run-1")!!))
+        // A strength workout started from the dated lift.
+        db.strengthDao().startLinkedWorkout(StrengthRows(workouts = listOf(activeLift("s1", "2027-02-04"))), store.linkRow("s1", KIND_STRENGTH, store.pin(planId, "lift-1")!!))
+        var pd = data()
+        assertEquals(SessionStatus.RUNNING, pd.sessionStatus(planId, "run-1"))
+        assertEquals(SessionStatus.RUNNING, pd.sessionStatus(planId, "lift-1"))
+        assertFalse(pd.isFinished(ActivityRef(KIND_ENDURANCE, "live")))
+        // Held, so not offered as free (the assignment picker's rule).
+        assertTrue(pd.sessionStatus(planId, "run-1") != SessionStatus.OPEN)
+        weeks.finishSession("live", ms("2027-02-03T17:30:00Z"))
+        weeks.finishWorkout("s1", ms("2027-02-04T08:00:00Z"))
+        pd = data()
+        assertEquals(SessionStatus.DONE, pd.sessionStatus(planId, "run-1"))
+        assertEquals(SessionStatus.DONE, pd.sessionStatus(planId, "lift-1"))
+        assertTrue(pd.isFinished(ActivityRef(KIND_STRENGTH, "s1")))
     }
 }
