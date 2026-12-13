@@ -146,7 +146,8 @@ Today. Switching it off asks first, because it shows every value at once.
   saved. Nothing is written back afterwards, so `off` is never stored while something taken under hidden values is
   neither stored nor discarded: after an app restart at any point before (4) blind mode is still on. A reveal asked
   for a period that is no longer current (blind mode switched on again meanwhile, or an earlier reveal already showed
-  the values) does nothing; switching on while a reveal runs waits for it. The one loss: a write still pending, or
+  the values) does nothing; one asked for before the setting was read at app start applies to the setting as read;
+  switching on while a reveal runs waits for it. The one loss: a write still pending, or
   editor text, when the app process ends is not kept (only the editor's draft, where Android restores it) – blind
   mode is then still on after the restart. A backup copies the database as committed, so it holds `off` only after
   everything taken was stored.

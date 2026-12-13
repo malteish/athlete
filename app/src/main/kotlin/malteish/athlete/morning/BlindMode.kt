@@ -529,7 +529,8 @@ class BlindNoteWriter internal constructor(
      * Switches blind mode in the order asked for. Switching on starts a new blind period (staying on keeps it).
      * Switching off is the reveal described at the class, bound to the mode shown when it was asked for: if that is
      * no longer the setting (switched on again meanwhile, or an earlier reveal already showed the values), it does
-     * nothing.
+     * nothing. A reveal asked for before the setting was read (cold start) applies to the setting as it is then read,
+     * so an early tap is not lost.
      */
     fun requestBlind(on: Boolean): Deferred<Result<Unit>> {
         val seen = blindMode.mode.value
@@ -549,7 +550,7 @@ class BlindNoteWriter internal constructor(
 
     private suspend fun reveal(seen: BlindMode) {
         val from = blindMode.current()
-        if (from == BlindMode.Off || from != seen) return
+        if (from == BlindMode.Off || (from != seen && seen != BlindMode.Loading)) return
         val drained = synchronized(lock) {
             // (b) Text an editor holds that was not handed over yet is handed over now, as typed under hidden values.
             for ((id, d) in drafts) {

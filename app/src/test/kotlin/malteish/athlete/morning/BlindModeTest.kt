@@ -681,6 +681,23 @@ class BlindModeTest {
     }
 
     @Test
+    fun aRevealAskedForWhileTheSettingLoadsShowsTheValuesOnceItIsRead() = writerTest { scope ->
+        val settings = FakeSettings("on:p1", ready = false)
+        val mode = HrvBlindMode(settings)
+        val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+        val w = BlindNoteWriter(notes, mode, scope, clock = { 7 })
+        val saved = w.save("m", "early", BlindMode.Loading)
+        val reveal = w.requestBlind(false) // asked for on a cold start, before the setting was read
+        assertEquals(BlindMode.Loading, mode.mode.value)
+        settings.gate.complete(Unit)
+        assertTrue(reveal.await().isSuccess)
+        assertTrue(saved.await().isSuccess)
+        assertEquals(BlindMode.Off, mode.mode.value, "the early tap is not lost")
+        assertEquals(listOf("off"), settings.puts)
+        assertEquals(NoteFields("early", "early", 7, null), notes.rows.getValue("m").first, "stored blind before the values show")
+    }
+
+    @Test
     fun aNoteSavedWhileTheSettingLoadsWaitsForIt() = writerTest { scope ->
         val settings = FakeSettings("on:p1", ready = false)
         val mode = HrvBlindMode(settings)
