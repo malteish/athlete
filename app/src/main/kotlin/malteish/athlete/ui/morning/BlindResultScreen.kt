@@ -37,6 +37,7 @@ import malteish.athlete.morning.BlindResultView
 import malteish.athlete.morning.MeasurementState
 import malteish.athlete.morning.NoteStatus
 import malteish.athlete.morning.NoteWrite
+import malteish.athlete.morning.hidesValues
 import malteish.athlete.morning.noteStatus
 import malteish.athlete.ui.BlindPlaceholder
 import malteish.athlete.ui.Format
