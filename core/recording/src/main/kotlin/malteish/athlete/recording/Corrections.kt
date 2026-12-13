@@ -18,7 +18,7 @@ enum class CorrectionField {
      * Metres. Not a user edit: the recorded distance, kept by the app. Written once, in the same transaction as the
      * first distance correction of a recorded session whose stored fixes cannot reproduce its cached distance (see
      * [CorrectionLayer.distanceToPreserve]), so that revoking the correction brings the recorded value back. A
-     * [DISTANCE_M] correction in force takes precedence; this row is never revoked.
+     * [DISTANCE_M] correction in force takes precedence; this row is never revoked (the revoke statement skips it).
      */
     RECORDED_DISTANCE_M,
     ;
@@ -70,10 +70,16 @@ class CorrectionLayer(rows: List<Correction>) {
         return c.value
     }
 
-    /** The distance in force: a correction, else a kept recorded distance, else [recordedM]. */
+    /**
+     * The distance in force: a correction, else [recordedM], else a kept recorded distance. The kept value is only a
+     * fallback for a session whose stored fixes give no distance; where fixes do give one (for example in a restored
+     * backup that holds both), the recomputed figure wins.
+     */
     fun distanceM(recordedM: Double?): Double? {
-        val c = active(CorrectionField.DISTANCE_M) ?: active(CorrectionField.RECORDED_DISTANCE_M) ?: return recordedM
-        return c.value?.toDoubleOrNull()
+        active(CorrectionField.DISTANCE_M)?.let { return it.value?.toDoubleOrNull() }
+        if (recordedM != null && recordedM > 0) return recordedM
+        val kept = history.lastOrNull { it.field == CorrectionField.RECORDED_DISTANCE_M } ?: return recordedM
+        return kept.value?.toDoubleOrNull() ?: recordedM
     }
 
     /**
@@ -87,7 +93,8 @@ class CorrectionLayer(rows: List<Correction>) {
         if (manual || !outdoor || fixCount > 0 || cachedVersion == null || cachedVersion < 1) return null
         if (cachedDistanceM == null || !(cachedDistanceM > 0)) return null
         if (active(CorrectionField.DISTANCE_M) != null || history.any { it.field == CorrectionField.RECORDED_DISTANCE_M }) return null
-        return CorrectionField.formatMetres(cachedDistanceM)
+        // Unrounded, so that revoking the correction restores exactly the figure that was cached.
+        return cachedDistanceM.toString()
     }
 
     fun rpe(): Int? = value(CorrectionField.RPE)?.toIntOrNull()

@@ -74,8 +74,9 @@ const val INVALIDATE_SUMMARY_FOR_CORRECTION_SQL = """
  */
 const val SUMMARY_DISTANCE_SQL = "CASE WHEN m.algorithm_version > 0 THEN m.distance_m END"
 
+/** A kept recorded distance is not a user edit and cannot be revoked. */
 const val REVOKE_CORRECTION_SQL =
-    "UPDATE session_correction SET revoked_utc_ms = :utcMs WHERE id = :correctionId AND revoked_utc_ms IS NULL"
+    "UPDATE session_correction SET revoked_utc_ms = :utcMs WHERE id = :correctionId AND revoked_utc_ms IS NULL AND field != 'RECORDED_DISTANCE_M'"
 
 /** Correction fields a summary depends on. */
 val DISTANCE_FIELDS = setOf(CorrectionField.DISTANCE_M.name, CorrectionField.RECORDED_DISTANCE_M.name)

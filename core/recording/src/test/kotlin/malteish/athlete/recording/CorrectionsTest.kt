@@ -83,7 +83,8 @@ class CorrectionsTest {
     fun keptRecordedDistanceComesBackWhenTheCorrectionIsRevoked() {
         val none = CorrectionLayer(emptyList())
         // Only the cached figure is left: keep it.
-        assertEquals("3000", none.distanceToPreserve(manual = false, outdoor = true, fixCount = 0, cachedVersion = 2, cachedDistanceM = 3000.0))
+        assertEquals("3000.0", none.distanceToPreserve(manual = false, outdoor = true, fixCount = 0, cachedVersion = 2, cachedDistanceM = 3000.0))
+        assertEquals(3000.04, none.distanceToPreserve(false, true, 0, 2, 3000.04)!!.toDouble())
         // Fixes still reproduce it, a manual or indoor session, an invalidated or empty cache: nothing to keep.
         assertNull(none.distanceToPreserve(false, true, fixCount = 10, cachedVersion = 2, cachedDistanceM = 3000.0))
         assertNull(none.distanceToPreserve(manual = true, outdoor = true, fixCount = 0, cachedVersion = 2, cachedDistanceM = 3000.0))
@@ -98,6 +99,9 @@ class CorrectionsTest {
         assertEquals(2500.0, CorrectionLayer(corrected).distanceM(0.0))
         val revoked = listOf(corrected[0], corrected[1].copy(revokedUtcMs = 20))
         assertEquals(3000.0, CorrectionLayer(revoked).distanceM(0.0))
+        // Fixes that do give a distance win over a kept value (e.g. a restored backup holding both).
+        assertEquals(3100.0, CorrectionLayer(revoked).distanceM(3100.0))
+        assertEquals(3000.0, CorrectionLayer(revoked).distanceM(null))
         assertFalse(CorrectionLayer(revoked).isCorrected(CorrectionField.DISTANCE_M))
     }
 }
