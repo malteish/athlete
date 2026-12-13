@@ -10,12 +10,15 @@ import malteish.athlete.backup.BackupManager
 import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.morning.MorningEngine
 import malteish.athlete.recording.RecordingEngine
+import malteish.athlete.recording.SessionSummaries
 
 @HiltAndroidApp
 class AthleteApp : Application() {
     @Inject lateinit var engine: Lazy<RecordingEngine>
 
     @Inject lateinit var backups: Lazy<BackupManager>
+
+    @Inject lateinit var summaries: Lazy<SessionSummaries>
 
     /** Created with the process: its recovery marks a morning measurement left by a dead process as interrupted. */
     @Inject lateinit var morning: Lazy<MorningEngine>
@@ -52,5 +55,8 @@ class AthleteApp : Application() {
         morning.get()
         // The daily backup job is not kept across reboots; schedule it again on every start.
         backups.get().schedule()
+        // Summaries of finished sessions computed by an older algorithm are recomputed in the background, so the
+        // history and the plan never mix distances of different filter versions.
+        summaries.get().startRefresh()
     }
 }

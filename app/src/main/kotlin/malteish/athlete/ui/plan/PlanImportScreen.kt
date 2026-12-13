@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,6 +33,7 @@ import malteish.athlete.plan.ChangeClass
 import malteish.athlete.plan.ChangeType
 import malteish.athlete.plan.Choice
 import malteish.athlete.plan.ImportPreview
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
@@ -169,8 +169,8 @@ private fun ChangeView(c: Change, choice: Choice?, onChoose: (Choice) -> Unit) {
         if (c.cls == ChangeClass.CONFLICT || c.cls == ChangeClass.UNCONFIRMED || c.cls == ChangeClass.PROPOSED) {
             val effective = choice ?: if (c.cls == ChangeClass.PROPOSED) Choice.INCOMING else null
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = effective == Choice.INCOMING, onClick = { onChoose(Choice.INCOMING) }, label = { Text(stringResource(R.string.change_take_incoming)) })
-                FilterChip(selected = effective == Choice.LOCAL, onClick = { onChoose(Choice.LOCAL) }, label = { Text(stringResource(R.string.change_keep_local)) })
+                ChoiceChip(selected = effective == Choice.INCOMING, onClick = { onChoose(Choice.INCOMING) }, label = { Text(stringResource(R.string.change_take_incoming)) })
+                ChoiceChip(selected = effective == Choice.LOCAL, onClick = { onChoose(Choice.LOCAL) }, label = { Text(stringResource(R.string.change_keep_local)) })
             }
         }
     }

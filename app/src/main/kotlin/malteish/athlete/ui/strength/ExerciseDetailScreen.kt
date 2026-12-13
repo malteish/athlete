@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +35,7 @@ import malteish.athlete.strength.hasStoredSets
 import malteish.athlete.strength.personalBests
 import malteish.athlete.strength.progress
 import malteish.athlete.strength.setsOf
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -129,7 +129,7 @@ fun ExerciseDetailScreen(ref: String, vm: StrengthViewModel, navigator: Navigato
             item {
                 SectionCard(stringResource(R.string.strength_progress)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        metrics.forEach { m -> FilterChip(metric == m, { metric = m }, { Text(metricLabel(m)) }) }
+                        metrics.forEach { m -> ChoiceChip(metric == m, { metric = m }, { Text(metricLabel(m)) }) }
                     }
                     ProgressChart(days, metric, metricUnit(metric, unit), metricLabel(metric))
                     Muted(stringResource(R.string.strength_progress_info))

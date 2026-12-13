@@ -14,7 +14,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -190,12 +189,12 @@ fun ManualEntryScreen(onSaved: (String) -> Unit) {
         SectionCard(stringResource(R.string.manual_what)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sport.entries.forEach { s ->
-                    FilterChip(selected = sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) })
+                    ChoiceChip(selected = sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) })
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor)) })
-                FilterChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor)) })
+                ChoiceChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor)) })
+                ChoiceChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor)) })
             }
         }
         SectionCard(stringResource(R.string.manual_when)) {
@@ -394,6 +393,7 @@ fun SessionEditScreen(sessionId: String) {
                     Muted(stringResource(R.string.edit_history_at, Format.dateTime(c.createdUtcMs)))
                     when {
                         c.revokedUtcMs != null -> Muted(stringResource(R.string.edit_history_revoked, Format.dateTime(c.revokedUtcMs!!)))
+                        c.field == CorrectionField.RECORDED_DISTANCE_M -> Muted(stringResource(R.string.edit_history_recorded_kept))
                         l.active(c.field)?.id == c.id -> TextButton(onClick = { vm.revoke(c.id) }) { Text(stringResource(R.string.action_revoke)) }
                         else -> Muted(stringResource(R.string.edit_history_replaced))
                     }
@@ -407,11 +407,12 @@ private fun fieldLabel(f: CorrectionField): Int = when (f) {
     CorrectionField.DISTANCE_M -> R.string.edit_distance
     CorrectionField.RPE -> R.string.edit_rpe
     CorrectionField.NOTE -> R.string.edit_note
+    CorrectionField.RECORDED_DISTANCE_M -> R.string.edit_recorded_distance
 }
 
 private fun displayValue(f: CorrectionField, value: String?, locale: Locale): String = when {
     value == null -> "–"
-    f == CorrectionField.DISTANCE_M -> value.toDoubleOrNull()?.let { Format.distanceKm(it, locale) + " km" } ?: value
+    f == CorrectionField.DISTANCE_M || f == CorrectionField.RECORDED_DISTANCE_M -> value.toDoubleOrNull()?.let { Format.distanceKm(it, locale) + " km" } ?: value
     f == CorrectionField.NOTE -> "„" + value.take(80) + (if (value.length > 80) "…" else "") + "“"
     else -> value
 }

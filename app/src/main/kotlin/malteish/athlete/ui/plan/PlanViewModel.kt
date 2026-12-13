@@ -27,7 +27,6 @@ import malteish.athlete.R
 import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.PlanDao
 import java.util.Locale
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import malteish.athlete.plan.Activity
 import malteish.athlete.plan.BalanceStatus
@@ -330,9 +329,12 @@ class PlanViewModel @Inject constructor(
 
     /** The evaluation export for [o] (spec 3.5; docs/formats/evaluation-format.md). */
     suspend fun evaluation(o: EvaluationOptions): String {
-        val d = data.filterNotNull().first()
-        val acts = activities.filterNotNull().first()
+        // Read fresh from the database, never the flows' cached last values: those stop following Room a few seconds
+        // after the screen is left, so they could still hold a distance revoked since.
+        val d = store.data.first()
+        val sessions = planDao.enduranceSnapshot()
         val strengthNow = strength.snapshot()
+        val acts = Activity.build(sessions.endurance, sessions.corrections, strengthNow)
         val catalogue = Catalogue(strengthNow.exercises)
         val language = Locale.getDefault().language
         val list = acts.filter { it.finished && o.contains(it.localDate) }.map { a ->

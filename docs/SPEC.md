@@ -259,7 +259,7 @@ Als Zugabe, sofern gewünscht:
 | Rohdaten einer Einheit (RR, EKG, Beschleunigung als CSV) | MVP | – | – |
 | Fremdformate (Strong, Hevy, Polar Flow, Strava) | – | Ausbau | – |
 
-- **GPX:** Pausen und Lücken werden zu getrennten Streckenabschnitten, nie zu einer Verbindungslinie. Der Namensraum der Herzfrequenz-Erweiterung ist dokumentiert. Für die reine Kartenansicht gibt es eine Variante nur mit Standort.
+- **GPX:** Pausen und Lücken werden zu getrennten Streckenabschnitten, nie zu einer Verbindungslinie. Die über Empfangslücken geschätzte Distanz (Streckenfilter v2) steckt nur in der Zahl, nicht in der Geometrie; ein GPX-Programm, das die Linie nachmisst, kann deshalb eine kürzere Summe zeigen. Der Namensraum der Herzfrequenz-Erweiterung ist dokumentiert. Für die reine Kartenansicht gibt es eine Variante nur mit Standort.
 - **CSV:** Schema, Dezimalpunkt, Zeichensatz, Einheiten und Darstellung fehlender Werte sind dokumentiert.
 - **Katalogtexte:** Jeder weitergegebene Übungstext trägt die Quellen- und Lizenzangabe seiner Sprachfassung.
 - **FIT** ist nicht vorgesehen, solange kein Zielprogramm es braucht.
@@ -315,7 +315,8 @@ Als Zugabe, sofern gewünscht:
 - Standort kommt direkt vom Satellitenempfänger, weil die App nicht von Google-Diensten abhängen soll. Ein Fix je Sekunde ist angefordert, nicht garantiert.
 - Je Fix werden Fixzeit, monotone Zeit, Genauigkeiten, Geschwindigkeit und Höhe mit Bezugssystem gespeichert. Luftdruckwerte sind eine eigene Reihe mit eigenem Messzeitpunkt und Einheit.
 - Jeder Start und Neustart setzt einen Uhranker. Ein Sprung der Systemuhr oder verspätete Rückrufe erzeugen keine negativen Intervalle.
-- Distanz, geglättetes Tempo und Anstieg haben getrennte, versionierte Filter. Streckenfilter v1: Fixe mit Genauigkeit über 25 m verworfen; Lücke über 15 s trennt die Strecke; Distanz wächst erst, wenn die Position 5 m vom zuletzt gezählten Punkt entfernt ist (gegen Zittern im Stand); Sprünge über der Höchstgeschwindigkeit der Sportart (Laufen 12 m/s, Gehen 6 m/s, Rad und Sonstiges 30 m/s) verworfen, nach 5 Verwerfungen in Folge beginnt ein neues Teilstück. Lücken trennen die Strecke; Pausen werden weder überbrückt noch als Nulltempo gemittelt.
+- Distanz, geglättetes Tempo und Anstieg haben getrennte, versionierte Filter; ältere Versionen bleiben ausführbar (Methodenblatt [distance-filter.md](methods/distance-filter.md)). Streckenfilter v1: Fixe mit Genauigkeit über 25 m verworfen; Lücke über 15 s trennt die Strecke; Distanz wächst erst, wenn die Position 5 m vom zuletzt gezählten Punkt entfernt ist (gegen Zittern im Stand); Sprünge über der Höchstgeschwindigkeit der Sportart (Laufen 12 m/s, Gehen 6 m/s, Rad und Sonstiges 30 m/s) verworfen, nach 5 Verwerfungen in Folge beginnt ein neues Teilstück. Lücken trennen die Strecke; Pausen werden weder überbrückt noch als Nulltempo gemittelt.
+- Streckenfilter v2 (aktuell) wie v1, aber eine **Empfangslücke** über 15 s während laufender Aufzeichnung zählt mindestens die gerade Linie (Großkreis) zwischen dem letzten akzeptierten Fix davor und dem ersten danach: Wer erst in A und später in B war, hat mindestens diese Strecke zurückgelegt. Der Fix nach der Lücke muss vorher die Tempoprüfung bestehen (gerade Linie geteilt durch Lückendauer höchstens die Höchstgeschwindigkeit der Sportart); ein unplausibler Fix zählt als Verwerfung, und ein Neustart nach 5 Verwerfungen in Folge überbrückt nichts. Unter 5 m kommt nichts dazu; eine Obergrenze für die Lückendauer gibt es nicht, die gerade Linie bleibt eine Untergrenze. Pausen, Unterbrechungen und Fortsetzen nach Prozessende werden nie überbrückt. Ob ein Fix aktiv ist, entscheidet seine eigene Zeit zusammen mit der Sequenznummer gegenüber den aktiven Intervallen, nicht der Zustand bei der Zustellung; live und nachträglich gilt dieselbe Regel. Die Abschnitte bleiben getrennt; aktuelles Tempo, Tempo bei ähnlicher HF und Effizienz rechnen weiter nur innerhalb von Abschnitten. Die Zusammenfassung nennt den geschätzten Anteil und die Zahl der Lücken. Gespeicherte Zusammenfassungen abgeschlossener Einheiten werden beim App-Start im Hintergrund neu berechnet, eingegebene und korrigierte Distanzen bleiben in Kraft; jede Distanzkorrektur macht die Zusammenfassung in derselben Transaktion ungültig, sie wird sofort neu berechnet, und bis dahin zeigen Liste, Plan und Auswertungsexport keine Distanz statt einer veralteten.
 - Indoor, Tunnel, schlechter Fix und fehlendes Barometer bleiben unterscheidbar. Liefert das Barometer nur Nullen, wird das gemeldet, ohne die Ursache zu behaupten.
 
 ### 5.4 Weiteres
@@ -361,8 +362,9 @@ Eine laufende Einheit ist aus jedem Bereich mit einem Tipp erreichbar.
 
 **Gestaltung**
 
-- Dunkles Design als Standard, optional kontraststarkes helles Design für Sonnenlicht.
+- Vorerst nur ein dunkles Design, ohne dynamische Systemfarben. Ein kontraststarkes helles Design für Sonnenlicht ist eine spätere Option.
 - Farbe trägt nie allein eine Bedeutung.
+- Kacheln heben sich durch einen Rahmen (Kontrast mindestens 3:1 zum Seitenhintergrund und zur Kachelfüllung) und eine hellere Füllung von der Seite ab. Text erreicht mindestens 7:1, Nebentext mindestens 4,5:1; Umrisse von Bedienelementen, Diagrammlinien, Markierungen und die Ränder schattierter Diagrammbereiche mindestens 3:1 auf jeder Fläche, auf der sie stehen. Ausgewählte Chips und der aktive Reiter sind hell gefüllt (mindestens 3:1 zur Umgebung), Chips tragen zusätzlich ein Häkchen. Ein Unit-Test prüft diese Werte für die gesamte Farbpalette.
 - Deutsch und Englisch von Anfang an, metrische Einheiten als Voreinstellung.
 - Große Schrift, Querformat und Bildschirmleser gehören zur Abnahme.
 - Berechtigungen werden erst abgefragt, wenn sie gebraucht werden.

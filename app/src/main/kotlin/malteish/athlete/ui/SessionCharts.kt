@@ -3,7 +3,6 @@ package malteish.athlete.ui
 import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -166,14 +165,14 @@ internal fun HrvSection(d: SessionDetails, hrv: HrvResult, viewport: ChartViewpo
     var chart by rememberSaveable { mutableStateOf(HrvChart.RR) }
     var raw by rememberSaveable { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(chart == HrvChart.RR, onClick = { chart = HrvChart.RR }, label = { Text(stringResource(R.string.hrv_chart_rr)) })
-        FilterChip(chart == HrvChart.RMSSD, onClick = { chart = HrvChart.RMSSD }, label = { Text(stringResource(R.string.hrv_chart_rmssd)) })
+        ChoiceChip(chart == HrvChart.RR, onClick = { chart = HrvChart.RR }, label = { Text(stringResource(R.string.hrv_chart_rr)) })
+        ChoiceChip(chart == HrvChart.RMSSD, onClick = { chart = HrvChart.RMSSD }, label = { Text(stringResource(R.string.hrv_chart_rmssd)) })
     }
     when (chart) {
         HrvChart.RR -> {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!raw, onClick = { raw = false }, label = { Text(stringResource(R.string.hrv_show_corrected)) })
-                FilterChip(raw, onClick = { raw = true }, label = { Text(stringResource(R.string.hrv_show_raw)) })
+                ChoiceChip(!raw, onClick = { raw = false }, label = { Text(stringResource(R.string.hrv_show_corrected)) })
+                ChoiceChip(raw, onClick = { raw = true }, label = { Text(stringResource(R.string.hrv_show_raw)) })
             }
             RrChart(d, hrv, raw, viewport, zone)
         }

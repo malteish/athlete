@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -23,6 +22,7 @@ import malteish.athlete.training.RecoveryMode
 import malteish.athlete.training.RecoveryParams
 import malteish.athlete.training.RecoveryPosture
 import malteish.athlete.ui.AppViewModel
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Muted
 
 /**
@@ -49,10 +49,10 @@ fun RecoveryBlock(live: LiveState, now: Long, app: AppViewModel) {
             live.state == SessionState.RECORDING -> {
                 Muted(stringResource(R.string.recovery_offer_hint))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RecoveryPosture.entries.forEach { p -> FilterChip(posture == p, onClick = { posture = p }, label = { Text(postureText(p)) }) }
+                    RecoveryPosture.entries.forEach { p -> ChoiceChip(posture == p, onClick = { posture = p }, label = { Text(postureText(p)) }) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RecoveryMode.entries.forEach { m -> FilterChip(mode == m, onClick = { mode = m }, label = { Text(modeText(m)) }) }
+                    RecoveryMode.entries.forEach { m -> ChoiceChip(mode == m, onClick = { mode = m }, label = { Text(modeText(m)) }) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { open = false; app.markLoadEnd(posture, mode) }, modifier = Modifier.heightIn(min = 56.dp)) {
