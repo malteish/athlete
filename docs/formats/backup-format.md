@@ -240,7 +240,9 @@ migrated as usual, `formatVersion` stays 1.
 
 Schema version 12 (weekly quotas, decided 2026-12-13) added `plan_link.target_type` (`session` or `quota`; links of
 an older backup become `session`) and the table `plan_week`: one row per finished week of a plan. Its `content`
-(JSON) is the record of that week, and the only source of what it shows and adds up: `planId`, `start`, `end`, the
+(JSON) is the record of that week, and the source of its quota totals and of its weekly balance (spec 3.4 says what
+the app still takes from the current plan, such as week type and phase, or from the target pinned to a workout):
+`planId`, `start`, `end`, the
 quotas it asked for with their wording and template name, `counts` (each workout that counted: `kind`, `id`,
 `localDate`, the quota's internal ID and `countedBy`), `pausedDays`, `notOwed` (quotas a workout was assigned to that
 no longer applied that week) and `sessions` (the dated sessions due in the week: `key`, `internalId`, `localDate`,

@@ -91,10 +91,13 @@ Weekly volumes are always included.
   the period is listed whole.
 - Weekly quotas (`planWeeks[].quotas`, only when a week has any; added 2026-12-13 within version 1, readers ignore
   what they do not know): `timesPerWeek` is what the quota asked for in that week, as the plan said when the week
-  ended, not today. For a finished week everything (dated sessions with `completed`, `planned`, `open` and `paused`,
-  quotas, counts, `countedBy`) comes from the week as the app stored it; plan edits, a session added later for a day
-  of that week, time zone changes and later imports of the plan never change it. Only the user's own action on one of
-  that week's workouts or days changes it, and only that item (spec 3.4). Every export stores every ended week
+  ended, not today. For a finished week the week's figures (dated sessions with `completed`, `planned`, `open` and
+  `paused`, quotas, counts, `countedBy`) come from the week as the app stored it; later plan or template changes,
+  a session added later for a day of that week, time zone changes and later imports of the plan do not change them.
+  The user's own corrections to that week's workouts or days (late or imported workout, deleting, assigning,
+  detaching, "do not count", pause marker) do, each only its own entry (spec 3.4). A workout's own `planned` uses the
+  target pinned to that workout, not the stored week: after a later rename its title can differ from the one the
+  week's list was stored with. Every export stores every ended week
   before it is written, whatever parts are chosen; `counted` is how many finished workouts
   counted in the whole week, which may be more than asked. `completed` and `planned` of the week include each quota
   with what it asked for and at most that many done. `paused: true` means every day of the week on which the quota

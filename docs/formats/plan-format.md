@@ -155,9 +155,17 @@ quota with a template or sport goes before one without; then list position. So a
 template never blocks an open one without, and when all are full the extra workout goes to the quota
 with a template or sport.
 
-A finished week is stored in the app as it was (its quotas, what counted, its dated sessions and its
-paused days). A later import of the plan never changes it; only the user's own action on one of that
-week's workouts or days does, and only for that item (spec 3.4). A quota added in the app always gets a key that the plan never used before.
+A finished week is stored in the app (its quotas, what counted, its dated sessions and its paused
+days). Later plan or template changes, a later import included, do not change that week's quotas: their
+wording, target, template name, which workouts counted, and the totals. The user's own corrections to
+that week's workouts or days (a late or imported workout, deleting, assigning, detaching, "do not
+count", a pause marker) update the stored week, each only its own entry. Week type, phase and the
+numeric week targets are read from the current plan and shown as they are today, also for past weeks.
+Dated sessions of a finished week: the weekly balance uses the list and titles stored when the week
+closed, while a workout's page and its entry in the evaluation export use the target pinned to that
+workout; after a later rename the two can differ. When quotas of more than one plan fit a workout,
+nothing is counted automatically; the user assigns it. A dated session is held by at most one workout;
+a quota takes any number (spec 3.4). A quota added in the app always gets a key that the plan never used before.
 
 | Field | Required | Type | Meaning |
 |---|---|---|---|
