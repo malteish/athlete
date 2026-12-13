@@ -31,6 +31,13 @@ data class SessionListRow(
     val manual: Boolean = false,
 )
 
+/** Kept as a constant so the query can be tested against the exported schema without Room. */
+const val STALE_SUMMARIES_SQL = """
+    SELECT s.id FROM session s LEFT JOIN session_summary m ON m.session_id = s.id
+    WHERE s.state = :finishedState AND (m.session_id IS NULL OR m.algorithm_version < :version)
+    ORDER BY s.start_utc_ms
+"""
+
 @Dao
 interface SessionDao {
     @Insert
@@ -95,6 +102,10 @@ interface SessionDao {
 
     @Upsert
     suspend fun upsertSummary(summary: SessionSummaryEntity)
+
+    /** Sessions in [finishedState] whose summary is missing or older than [version]; see [STALE_SUMMARIES_SQL]. */
+    @Query(STALE_SUMMARIES_SQL)
+    suspend fun staleFinishedSummaries(finishedState: String, version: Int): List<String>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEvents(events: List<SessionEventEntity>)

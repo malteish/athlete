@@ -24,24 +24,39 @@ enum class Sport(val maxPlausibleSpeedMps: Double) {
 }
 
 /**
- * Parameters of the distance filter. Every change gets a new [version] so stored results stay explainable
- * (spec 1.3, 5.3). Version 1:
+ * Parameters of the distance filter (method sheet docs/methods/distance-filter.md). Every change gets a new
+ * [version] so stored results stay explainable (spec 1.3, 5.3); older versions stay executable. Both versions:
  * - a fix needs a horizontal accuracy of at most [maxAccuracyM];
  * - a fix implying a speed above the sport's plausible maximum since the last accepted fix is rejected;
  *   after [maxConsecutiveSpeedRejects] such rejections in a row the track restarts at the new fix
  *   (the earlier fix was probably the bad one);
- * - more than [maxGapMs] without an accepted fix, or a pause, starts a new segment; distance is never
- *   bridged across a segment boundary;
+ * - a pause, an interruption or an explicit [TrackBuilder.breakSegment] starts a new segment and is never bridged;
+ * - more than [maxGapMs] without an accepted fix while recording (a reception gap) starts a new segment;
  * - distance grows only once the position has moved [minStepM] from the last counted point, which
  *   suppresses jitter while standing.
+ *
+ * Version 1 adds no distance across a reception gap. Version 2 ([bridgesGaps]) adds the straight line between the
+ * last accepted fix before the gap and the first one after it: whoever was at A and later at B covered at least
+ * that. The arrival fix must pass the speed check over the gap's duration first, and a bridge shorter than
+ * [minStepM] adds nothing. The segments stay separate, so the geometry invents no line.
  */
 data class TrackFilterParams(
-    val version: Int = 1,
+    val version: Int = CURRENT_VERSION,
     val maxAccuracyM: Float = 25f,
     val maxGapMs: Long = 15_000,
     val minStepM: Double = 5.0,
     val maxConsecutiveSpeedRejects: Int = 5,
-)
+) {
+    init {
+        require(version in 1..CURRENT_VERSION) { "unknown distance filter version $version" }
+    }
+
+    val bridgesGaps: Boolean get() = version >= 2
+
+    companion object {
+        const val CURRENT_VERSION = 2
+    }
+}
 
 data class TrackSummary(
     val segments: List<List<Fix>>,
@@ -51,6 +66,10 @@ data class TrackSummary(
     val rejectedSpeed: Int,
     val ignoredWhilePaused: Int,
     val filterVersion: Int,
+    /** Part of [distanceM] estimated as straight lines across reception gaps (version 2); 0 in version 1. */
+    val bridgedDistanceM: Double = 0.0,
+    /** Number of reception gaps that added distance to [bridgedDistanceM]. */
+    val bridgedGapCount: Int = 0,
 )
 
 /** Incremental track filter; the live display and the stored summary use the same code. */
@@ -62,6 +81,9 @@ class TrackBuilder(private val sport: Sport, private val params: TrackFilterPara
 
     var distanceM: Double = 0.0
         private set
+    var bridgedDistanceM: Double = 0.0
+        private set
+    private var bridgedGapCount = 0
     private var accepted = 0
     private var rejectedAccuracy = 0
     private var rejectedSpeed = 0
@@ -86,19 +108,19 @@ class TrackBuilder(private val sport: Sport, private val params: TrackFilterPara
             return
         }
         val last = lastAccepted
-        if (breakPending || last == null || fix.utcMs - last.utcMs > params.maxGapMs) {
+        // Explicit breaks (pause, interruption, continuation) come first and are never bridged.
+        if (breakPending || last == null) {
             startSegment(fix)
             return
         }
         val dtMs = fix.utcMs - last.utcMs
-        if (dtMs <= 0) return // duplicate or out of order
-        val step = haversineM(last, fix)
-        if (step / (dtMs / 1000.0) > sport.maxPlausibleSpeedMps) {
-            rejectedSpeed++
-            if (++speedRejectsInRow >= params.maxConsecutiveSpeedRejects) startSegment(fix)
+        if (dtMs > params.maxGapMs) {
+            if (params.bridgesGaps) bridgeGap(last, fix, dtMs) else startSegment(fix)
             return
         }
-        speedRejectsInRow = 0
+        if (dtMs <= 0) return // duplicate or out of order
+        val step = haversineM(last, fix)
+        if (!plausible(step, dtMs, fix)) return
         segments.last() += fix
         accepted++
         val from = anchor!!
@@ -107,6 +129,35 @@ class TrackBuilder(private val sport: Sport, private val params: TrackFilterPara
             distanceM += moved
             anchor = fix
         }
+    }
+
+    /**
+     * Version 2: a reception gap while recording. The arrival fix starts a new segment; the straight line from the
+     * last accepted fix counts if the implied speed is plausible and the line is at least [TrackFilterParams.minStepM].
+     */
+    private fun bridgeGap(last: Fix, fix: Fix, dtMs: Long) {
+        val line = haversineM(last, fix)
+        if (!plausible(line, dtMs, fix)) return
+        startSegment(fix)
+        if (line >= params.minStepM) {
+            distanceM += line
+            bridgedDistanceM += line
+            bridgedGapCount++
+        }
+    }
+
+    /**
+     * Speed check against the last accepted fix. False when [fix] is rejected; after too many rejections in a row the
+     * track has restarted at [fix] (a new segment, nothing bridged).
+     */
+    private fun plausible(stepM: Double, dtMs: Long, fix: Fix): Boolean {
+        if (stepM / (dtMs / 1000.0) > sport.maxPlausibleSpeedMps) {
+            rejectedSpeed++
+            if (++speedRejectsInRow >= params.maxConsecutiveSpeedRejects) startSegment(fix)
+            return false
+        }
+        speedRejectsInRow = 0
+        return true
     }
 
     private fun startSegment(fix: Fix) {
@@ -144,6 +195,8 @@ class TrackBuilder(private val sport: Sport, private val params: TrackFilterPara
         rejectedSpeed = rejectedSpeed,
         ignoredWhilePaused = ignoredWhilePaused,
         filterVersion = params.version,
+        bridgedDistanceM = bridgedDistanceM,
+        bridgedGapCount = bridgedGapCount,
     )
 
     companion object {
