@@ -1,0 +1,242 @@
+package malteish.athlete.inspect
+
+import java.io.ByteArrayInputStream
+import java.io.File
+import malteish.athlete.backup.AppInfo
+import malteish.athlete.backup.ArchivePaths
+import malteish.athlete.backup.BackupArchiveWriter
+import malteish.athlete.backup.ColumnInfo
+import malteish.athlete.backup.DatabaseInfo
+import malteish.athlete.backup.Manifest
+import malteish.athlete.backup.RowCodec
+import malteish.athlete.backup.SqlValue
+import malteish.athlete.backup.TableInfo
+import malteish.athlete.hrv.HrvParams
+import malteish.athlete.hrv.MorningParams
+import malteish.athlete.hrv.RrCorrectionParams
+import malteish.athlete.hrv.RrNotification
+import malteish.athlete.hrv.analyseMorning
+import malteish.athlete.recording.EventType
+import malteish.athlete.recording.Fix
+import malteish.athlete.recording.HrPoint
+import malteish.athlete.recording.RawFrame
+import malteish.athlete.recording.RawStreamCodec
+import malteish.athlete.recording.Sport
+import malteish.athlete.recording.TimedEvent
+import malteish.athlete.recording.TrackBuilder
+import malteish.athlete.recording.activeIntervals
+import malteish.athlete.recording.hrStats
+import malteish.athlete.recording.totalMs
+
+/** Faults that can be injected into the synthetic session. */
+data class Faults(
+    val seqGap: Boolean = false,
+    val duplicateFrame: Boolean = false,
+    val clockJump: Boolean = false,
+    val gpsGap: Boolean = false,
+    val hrDropout: Boolean = false,
+)
+
+/**
+ * A synthetic, made-up backup built in code: one 10-minute outdoor run with heart rate, RR intervals, GPS and
+ * ECG, recorded the way the app's RecordingEngine stores it, plus one morning measurement. No real data.
+ */
+object SyntheticBackup {
+    const val SESSION = "01900000-0000-7000-8000-000000000001"
+    const val MORNING = "01900000-0000-7000-8000-0000000000aa"
+    private const val T0 = 1_765_000_000_000L
+    private const val E0 = 5_000_000_000_000L
+    private const val SENSOR0 = 820_000_000_000_000_000L
+    private const val ECG_RATE = 130.0
+    private const val DURATION_S = 600
+
+    private val columns = mapOf(
+        "session" to "id TEXT,sport TEXT,outdoor INTEGER,state TEXT,start_utc_ms INTEGER,end_utc_ms INTEGER,time_zone TEXT,local_date TEXT,last_seq INTEGER,last_persisted_utc_ms INTEGER,sensor_id TEXT,sensor_name TEXT,manual INTEGER,program TEXT",
+        "session_event" to "session_id TEXT,seq INTEGER,type TEXT,utc_ms INTEGER,elapsed_ns INTEGER,detail TEXT",
+        "hr_sample" to "session_id TEXT,seq INTEGER,utc_ms INTEGER,elapsed_ns INTEGER,bpm INTEGER,rr_1024 BLOB,contact INTEGER",
+        "location_fix" to "session_id TEXT,seq INTEGER,utc_ms INTEGER,elapsed_ns INTEGER,fix_time_utc_ms INTEGER,latitude REAL,longitude REAL,altitude_m REAL,msl_altitude_m REAL,horizontal_accuracy_m REAL,vertical_accuracy_m REAL,speed_mps REAL,speed_accuracy_mps REAL,bearing_deg REAL,provider TEXT",
+        "raw_stream" to "session_id TEXT,channel TEXT,file_name TEXT,codec TEXT,settings TEXT,frame_count INTEGER,sample_count INTEGER,byte_count INTEGER",
+        "session_summary" to "session_id TEXT,algorithm_version INTEGER,computed_utc_ms INTEGER,elapsed_ms INTEGER,active_ms INTEGER,distance_m REAL,avg_hr REAL,max_hr INTEGER,hr_valid_ms INTEGER",
+        "session_correction" to "id TEXT,session_id TEXT,field TEXT,value TEXT,created_utc_ms INTEGER,revoked_utc_ms INTEGER",
+        "morning_protocol" to "version INTEGER,created_utc_ms INTEGER,posture TEXT,timing TEXT,breathing TEXT,paced_breaths_per_min REAL,stabilisation_s INTEGER,measurement_s INTEGER",
+        "morning_measurement" to "id TEXT,protocol_version INTEGER,state TEXT,start_utc_ms INTEGER,window_start_utc_ms INTEGER,window_end_utc_ms INTEGER,end_utc_ms INTEGER,time_zone TEXT,local_date TEXT,last_seq INTEGER,last_persisted_utc_ms INTEGER,sensor_id TEXT,sensor_name TEXT,note TEXT",
+        "morning_hr_sample" to "measurement_id TEXT,seq INTEGER,utc_ms INTEGER,elapsed_ns INTEGER,bpm INTEGER,rr_1024 BLOB,contact INTEGER",
+        "morning_result" to "measurement_id TEXT,correction_version INTEGER,hrv_version INTEGER,morning_version INTEGER,computed_utc_ms INTEGER,validity TEXT,resting_hr_valid INTEGER,resting_hr_bpm REAL,rmssd_ms REAL,ln_rmssd REAL,sdnn_ms REAL,mean_nn_ms REAL,received_count INTEGER,analysed_count INTEGER,corrected_count INTEGER,missed_count INTEGER,extra_count INTEGER,long_count INTEGER,short_count INTEGER,removed_count INTEGER,no_contact_count INTEGER,short_segment_count INTEGER,artifact_percent REAL,valid_ms REAL,longest_ms REAL",
+    ).mapValues { (_, spec) -> spec.split(',').map { ColumnInfo(it.substringBefore(' '), it.substringAfter(' ')) } }
+
+    private val tables = columns.keys.associateWith { mutableListOf<Map<String, Any?>>() }
+
+    private fun rr(vararg ms: Int): ByteArray = ms.flatMap { v -> val u = Math.round(v * 1024 / 1000.0).toInt(); listOf(u.toByte(), (u shr 8).toByte()) }.toByteArray()
+
+    private fun value(c: ColumnInfo, v: Any?): SqlValue = when (v) {
+        null -> SqlValue.Null
+        is Boolean -> SqlValue.Integer(if (v) 1 else 0)
+        is Int -> SqlValue.Integer(v.toLong())
+        is Long -> SqlValue.Integer(v)
+        is Float -> SqlValue.Real(v.toDouble())
+        is Double -> SqlValue.Real(v)
+        is ByteArray -> SqlValue.Blob(v)
+        else -> SqlValue.Text(v.toString())
+    }
+
+    /** Writes the backup to [file]; returns the file. */
+    fun write(file: File, faults: Faults = Faults(), passphrase: CharArray? = null): File {
+        tables.values.forEach { it.clear() }
+        val ecg = buildSession(faults)
+        buildMorning()
+        file.outputStream().use { out ->
+            BackupArchiveWriter(out, passphrase, iterations = 1_000).use { w ->
+                val infos = columns.map { (name, cols) ->
+                    val rows = tables.getValue(name)
+                    w.write(ArchivePaths.table(name)) { o ->
+                        rows.forEach { r -> o.write((RowCodec.encode(cols, cols.map { c -> value(c, r[c.name]) }) + "\n").toByteArray()) }
+                    }
+                    TableInfo(name, "CREATE TABLE `$name` (…)", emptyList(), cols, rows.size.toLong(), ArchivePaths.table(name))
+                }
+                w.add("raw/$SESSION/ecg.athraw", ByteArrayInputStream(ecg))
+                w.finish(
+                    Manifest(
+                        createdUtcMs = T0 + 3_600_000, app = AppInfo("malteish.athlete", "0.5.1", 9), database = DatabaseInfo(9, infos),
+                        codecs = mapOf("rows" to RowCodec.CODEC, "raw" to RawStreamCodec.CODEC), files = emptyList(),
+                    ),
+                )
+            }
+        }
+        return file
+    }
+
+    /** Returns the ECG file bytes; fills the session tables. */
+    private fun buildSession(faults: Faults): ByteArray {
+        var seq = 0L
+        var anchorUtc = T0
+        var anchorEl = E0
+        fun utc(el: Long) = anchorUtc + Math.floorDiv(el - anchorEl, 1_000_000L)
+        val events = tables.getValue("session_event")
+        fun event(type: EventType, el: Long, detail: String? = null, utcMs: Long = utc(el)) {
+            events += mapOf("session_id" to SESSION, "seq" to ++seq, "type" to type.name, "utc_ms" to utcMs, "elapsed_ns" to el, "detail" to detail)
+        }
+        val settings = linkedMapOf("sampleRateHz" to "130", "resolutionBits" to "14", "unit" to "uV")
+        var ecg = RawStreamCodec.encodeHeader(mapOf("channel" to "ecg", "codec" to RawStreamCodec.CODEC) + settings)
+        var frameCount = 0L
+        var sampleCount = 0L
+        val period = 1e9 / ECG_RATE
+        var sampleIndex = 0L
+
+        event(EventType.START, E0)
+        event(EventType.CLOCK_ANCHOR, E0, "utcMs=$anchorUtc;elapsedNs=$anchorEl")
+        var el = E0
+        var lat = 52.0
+        val dLat = 3.0 / 111_195.0
+        for (k in 1..DURATION_S) {
+            el = E0 + k * 1_000_000_000L + (if (faults.clockJump && k > 300) 150_000_000_000L else 0L)
+            if (faults.clockJump && k == 301) {
+                // The process died after second 300; the session is continued 150 s later on a wall clock 30 s ahead.
+                val last = utc(E0 + 300 * 1_000_000_000L)
+                events += mapOf("session_id" to SESSION, "seq" to ++seq, "type" to "INTERRUPTED", "utc_ms" to last, "elapsed_ns" to -1L, "detail" to "state=RECORDING")
+                val contEl = el - 500_000_000L
+                anchorUtc = utc(contEl) + 30_000
+                anchorEl = contEl
+                event(EventType.CONTINUE, contEl)
+                event(EventType.CLOCK_ANCHOR, contEl, "utcMs=$anchorUtc;elapsedNs=$anchorEl")
+            }
+            if (faults.seqGap && k == 300) seq += 5
+            val dropped = faults.hrDropout && k in 400..429
+            if (faults.hrDropout && k == 400) event(EventType.SENSOR_LOST, el - 100_000_000L, "link loss")
+            if (faults.hrDropout && k == 430) event(EventType.SENSOR_STREAMING, el - 100_000_000L, "battery=80")
+            if (!dropped) {
+                tables.getValue("hr_sample") += mapOf(
+                    "session_id" to SESSION, "seq" to ++seq, "utc_ms" to utc(el), "elapsed_ns" to el,
+                    "bpm" to 120 + k % 7, "rr_1024" to rr(495, 505), "contact" to true,
+                )
+            }
+            lat += dLat
+            if (!(faults.gpsGap && k in 200..259)) {
+                val fixEl = el - 200_000_000L
+                tables.getValue("location_fix") += mapOf(
+                    "session_id" to SESSION, "seq" to ++seq, "utc_ms" to utc(fixEl), "elapsed_ns" to fixEl, "fix_time_utc_ms" to utc(fixEl),
+                    "latitude" to lat, "longitude" to 13.0, "altitude_m" to 80.0, "msl_altitude_m" to 40.0, "horizontal_accuracy_m" to 4.5f,
+                    "vertical_accuracy_m" to 3f, "speed_mps" to 3f, "speed_accuracy_mps" to 0.5f, "bearing_deg" to 0f, "provider" to "gps",
+                )
+            }
+            // Two ECG frames per second, 65 samples each; the strap keeps counting while the app is dead.
+            for (half in 0..1) {
+                val n = 65
+                val ts = LongArray(n) { SENSOR0 + Math.round((sampleIndex + it) * period) }
+                sampleIndex += n
+                if (dropped) continue
+                val frameEl = el + half * 500_000_000L
+                val frame = RawFrame(++seq, frameEl, utc(frameEl), ts, listOf(IntArray(n) { (200 * Math.sin((sampleIndex + it) / 7.0)).toInt() }))
+                val bytes = RawStreamCodec.encodeFrame(frame)
+                ecg += bytes
+                frameCount++
+                sampleCount += n
+                if (faults.duplicateFrame && k == 200 && half == 0) {
+                    ecg += bytes
+                    frameCount++
+                    sampleCount += n
+                }
+            }
+            if (faults.clockJump && k == 300) sampleIndex += (150 * ECG_RATE).toLong()
+        }
+        val endEl = el + 600_000_000L
+        val end = utc(endEl)
+        event(EventType.STOP, endEl)
+        tables.getValue("raw_stream") += mapOf(
+            "session_id" to SESSION, "channel" to "ecg", "file_name" to "raw/$SESSION/ecg.athraw", "codec" to RawStreamCodec.CODEC,
+            "settings" to settings.entries.joinToString(";") { "${it.key}=${it.value}" },
+            "frame_count" to frameCount, "sample_count" to sampleCount, "byte_count" to ecg.size.toLong(),
+        )
+        tables.getValue("session") += mapOf(
+            "id" to SESSION, "sport" to "RUNNING", "outdoor" to true, "state" to "FINISHED", "start_utc_ms" to T0, "end_utc_ms" to end,
+            "time_zone" to "UTC", "local_date" to "2025-12-06", "last_seq" to seq, "last_persisted_utc_ms" to end,
+            "sensor_id" to "SYNTH01", "sensor_name" to "Synthetic strap", "manual" to false, "program" to null,
+        )
+        // The stored summary, computed as the app does (SessionSummaries.store, algorithm version 1).
+        val timed = events.map { TimedEvent(EventType.valueOf(it["type"] as String), it["utc_ms"] as Long) }
+        val active = activeIntervals(timed)
+        val hr = tables.getValue("hr_sample").map { HrPoint(it["utc_ms"] as Long, it["bpm"] as Int, contact = true) }
+        val st = hrStats(hr, active)
+        val fixes = tables.getValue("location_fix").map { Fix(it["utc_ms"] as Long, it["latitude"] as Double, 13.0, 4.5f, 3f, 40.0) }
+        tables.getValue("session_summary") += mapOf(
+            "session_id" to SESSION, "algorithm_version" to 1, "computed_utc_ms" to end + 1_000, "elapsed_ms" to end - T0,
+            "active_ms" to active.totalMs(), "distance_m" to TrackBuilder.fromStored(Sport.RUNNING, fixes, active).summary().distanceM,
+            "avg_hr" to st.averageBpm, "max_hr" to st.maxBpm, "hr_valid_ms" to st.validMs,
+        )
+        return ecg
+    }
+
+    private fun buildMorning() {
+        val start = T0 - 3_600_000
+        tables.getValue("morning_protocol") += mapOf(
+            "version" to 1, "created_utc_ms" to start - 86_400_000, "posture" to "LYING", "timing" to "AFTER_WAKING", "breathing" to "SPONTANEOUS",
+            "paced_breaths_per_min" to null, "stabilisation_s" to 60, "measurement_s" to 120,
+        )
+        val ws = start + 60_000
+        val we = ws + 120_000
+        val notes = mutableListOf<RrNotification>()
+        for (k in 1..180) {
+            val t = start + k * 1_000L
+            val ms = if (k % 2 == 0) intArrayOf(980) else intArrayOf(1_020)
+            tables.getValue("morning_hr_sample") += mapOf(
+                "measurement_id" to MORNING, "seq" to k.toLong(), "utc_ms" to t, "elapsed_ns" to E0 - 3_600_000_000_000L + k * 1_000_000_000L,
+                "bpm" to 60, "rr_1024" to rr(*ms), "contact" to true,
+            )
+            notes += RrNotification(t, decodeRr(rr(*ms)), true)
+        }
+        tables.getValue("morning_measurement") += mapOf(
+            "id" to MORNING, "protocol_version" to 1, "state" to "COMPLETE", "start_utc_ms" to start, "window_start_utc_ms" to ws,
+            "window_end_utc_ms" to we, "end_utc_ms" to we, "time_zone" to "UTC", "local_date" to "2025-12-06", "last_seq" to 180L,
+            "last_persisted_utc_ms" to we, "sensor_id" to "SYNTH01", "sensor_name" to "Synthetic strap", "note" to null,
+        )
+        val r = analyseMorning(notes, ws, we, completed = true)
+        val c = r.correction
+        tables.getValue("morning_result") += mapOf(
+            "measurement_id" to MORNING, "correction_version" to RrCorrectionParams.VERSION, "hrv_version" to HrvParams.VERSION,
+            "morning_version" to MorningParams.VERSION, "computed_utc_ms" to we + 1, "validity" to r.validity.name, "resting_hr_valid" to r.restingHrValid,
+            "resting_hr_bpm" to r.restingHrBpm, "rmssd_ms" to r.rmssdMs, "ln_rmssd" to r.lnRmssd, "sdnn_ms" to r.hrv.sdnnMs, "mean_nn_ms" to r.hrv.meanNnMs,
+            "received_count" to c.raw.size, "analysed_count" to c.analysedRawCount, "corrected_count" to c.correctedRawCount, "missed_count" to 0,
+            "extra_count" to 0, "long_count" to 0, "short_count" to 0, "removed_count" to 0, "no_contact_count" to 0,
+            "short_segment_count" to c.shortSegmentRawCount, "artifact_percent" to c.artifactPercent, "valid_ms" to 0.0, "longest_ms" to c.longestSegmentMs,
+        )
+    }
+}

@@ -51,11 +51,12 @@ Nightly  23:A2:26:16:BD:A2:AF:80:6D:4D:E5:F0:0B:3D:20:3B:F2:5A:29:F8:1C:66:E1:16
 Requires JDK 21 and the Android SDK (`ANDROID_HOME`).
 
 ```
-./gradlew :core:plan:test :core:recording:test :core:backup:test :core:hrv:test :core:strength:test :app:testStableDebugUnitTest   # unit tests
+./gradlew :core:plan:test :core:recording:test :core:backup:test :core:hrv:test :core:strength:test :tools:inspect:test :app:testStableDebugUnitTest   # unit tests
 ./gradlew :app:assembleStableDebug                                             # debug APK
 ```
 
-Releasing is described in [docs/RELEASING.md](docs/RELEASING.md).
+Releasing is described in [docs/RELEASING.md](docs/RELEASING.md). To look for recording faults in a backup, see
+[docs/backup-inspection.md](docs/backup-inspection.md) (`tools/inspect`, a developer tool outside the app).
 
 ## Licence
 
