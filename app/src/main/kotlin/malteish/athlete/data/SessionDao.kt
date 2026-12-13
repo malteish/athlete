@@ -8,6 +8,8 @@ import androidx.room3.Query
 import androidx.room3.Transaction
 import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
+import malteish.athlete.recording.CorrectionField
+import malteish.athlete.recording.CorrectionLayer
 
 /**
  * A correction row with its SQLite rowid, the order corrections were stored in. Rows are only ever appended, and
@@ -49,8 +51,8 @@ const val WRITE_SUMMARY_IF_CURRENT_SQL = """
         (session_id, algorithm_version, computed_utc_ms, elapsed_ms, active_ms, distance_m, avg_hr, max_hr, hr_valid_ms)
     SELECT :sessionId, :algorithmVersion, :computedUtcMs, :elapsedMs, :activeMs, :distanceM, :avgHr, :maxHr, :hrValidMs
     WHERE EXISTS (SELECT 1 FROM session WHERE id = :sessionId)
-      AND (SELECT COUNT(*) FROM session_correction WHERE session_id = :sessionId AND field = 'DISTANCE_M') = :correctionCount
-      AND (SELECT COUNT(revoked_utc_ms) FROM session_correction WHERE session_id = :sessionId AND field = 'DISTANCE_M') = :revokedCount
+      AND (SELECT COUNT(*) FROM session_correction WHERE session_id = :sessionId AND field IN ('DISTANCE_M', 'RECORDED_DISTANCE_M')) = :correctionCount
+      AND (SELECT COUNT(revoked_utc_ms) FROM session_correction WHERE session_id = :sessionId AND field IN ('DISTANCE_M', 'RECORDED_DISTANCE_M')) = :revokedCount
 """
 
 /**
@@ -63,7 +65,7 @@ const val INVALIDATE_SUMMARY_SQL = "UPDATE session_summary SET algorithm_version
 const val INVALIDATE_SUMMARY_FOR_CORRECTION_SQL = """
     UPDATE session_summary SET algorithm_version = 0
     WHERE session_id = :sessionId
-      AND EXISTS (SELECT 1 FROM session_correction WHERE id = :correctionId AND field = 'DISTANCE_M')
+      AND EXISTS (SELECT 1 FROM session_correction WHERE id = :correctionId AND field IN ('DISTANCE_M', 'RECORDED_DISTANCE_M'))
 """
 
 /**
@@ -74,6 +76,9 @@ const val SUMMARY_DISTANCE_SQL = "CASE WHEN m.algorithm_version > 0 THEN m.dista
 
 const val REVOKE_CORRECTION_SQL =
     "UPDATE session_correction SET revoked_utc_ms = :utcMs WHERE id = :correctionId AND revoked_utc_ms IS NULL"
+
+/** Correction fields a summary depends on. */
+val DISTANCE_FIELDS = setOf(CorrectionField.DISTANCE_M.name, CorrectionField.RECORDED_DISTANCE_M.name)
 
 @Dao
 interface SessionDao {
@@ -237,7 +242,25 @@ interface SessionDao {
     @Transaction
     suspend fun insertCorrectionsInvalidating(rows: List<SessionCorrectionEntity>) {
         insertCorrections(rows)
-        rows.filter { it.field == "DISTANCE_M" }.map { it.sessionId }.distinct().forEach { invalidateSummary(it) }
+        rows.filter { it.field in DISTANCE_FIELDS }.map { it.sessionId }.distinct().forEach { invalidateSummary(it) }
+    }
+
+    /**
+     * Adds a distance correction. If the cached summary holds the only copy of the recorded distance (no stored fix;
+     * see [CorrectionLayer.distanceToPreserve]), that value is first kept as a
+     * [CorrectionField.RECORDED_DISTANCE_M] row, in the same transaction, so revoking the correction restores it.
+     */
+    @Transaction
+    suspend fun insertDistanceCorrection(row: SessionCorrectionEntity, preservedId: String) {
+        val id = row.sessionId
+        val s = session(id)
+        val cached = summary(id)
+        val layer = CorrectionLayer(corrections(id).mapNotNull { it.toCorrection() })
+        val keep = s?.let { layer.distanceToPreserve(it.manual, it.outdoor, locationFixCount(id), cached?.algorithmVersion, cached?.distanceM) }
+        if (keep != null) {
+            insertCorrections(listOf(SessionCorrectionEntity(preservedId, id, CorrectionField.RECORDED_DISTANCE_M.name, keep, row.createdUtcMs, null)))
+        }
+        insertCorrectionsInvalidating(listOf(row))
     }
 
     /** Revokes a correction of [sessionId]; a distance correction invalidates the cached summary in the same transaction. */

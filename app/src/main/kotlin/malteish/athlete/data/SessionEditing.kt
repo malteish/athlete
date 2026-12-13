@@ -98,7 +98,8 @@ class SessionEditing @Inject constructor(
 
     /** Adds a correction of [field]; [storedValue] must come from [CorrectionField.validate] or be null to clear. */
     suspend fun correct(sessionId: String, field: CorrectionField, storedValue: String?, nowUtcMs: Long) {
-        dao.insertCorrectionsInvalidating(listOf(SessionCorrectionEntity(Uuid7.generate(nowUtcMs), sessionId, field.name, storedValue, nowUtcMs, null)))
+        val row = SessionCorrectionEntity(Uuid7.generate(nowUtcMs), sessionId, field.name, storedValue, nowUtcMs, null)
+        if (field == CorrectionField.DISTANCE_M) dao.insertDistanceCorrection(row, Uuid7.generate(nowUtcMs)) else dao.insertCorrectionsInvalidating(listOf(row))
         refreshSummary(sessionId)
     }
 

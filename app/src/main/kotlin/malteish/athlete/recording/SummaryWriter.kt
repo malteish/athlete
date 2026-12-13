@@ -3,6 +3,7 @@ package malteish.athlete.recording
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import malteish.athlete.data.DISTANCE_FIELDS
 import malteish.athlete.data.HrSampleEntity
 import malteish.athlete.data.LocationFixEntity
 import malteish.athlete.data.SessionDao
@@ -89,7 +90,7 @@ class SummaryWriter(
         val corrections = db.corrections(id)
         if (keepsDistance(session, corrections)) return@withLock StoreOutcome.KEPT
         val row = SessionSummaries.summaryOf(session, db.events(id), db.hrSamples(id), db.locationFixes(id), corrections, nowUtcMs())
-        val distance = corrections.filter { it.row.field == CorrectionField.DISTANCE_M.name }
+        val distance = corrections.filter { it.row.field in DISTANCE_FIELDS }
         db.writeIfCurrent(row, distance.size, distance.count { it.row.revokedUtcMs != null })
         StoreOutcome.WRITTEN
     }

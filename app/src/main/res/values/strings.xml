@@ -783,4 +783,6 @@
     <string name="strength_workout_title">Strength workout</string>
     <string name="explain_distance_bridged">Of this, %1$d m across %2$d reception gaps are estimated as the straight line between accepted GPS fixes. That is an estimate: the true path is usually longer, and GPS error can also add a little. The track keeps these gaps as separate segments, so a GPX viewer that adds up the line may show a shorter total.</string>
     <string name="explain_distance_v2">Distance filter version %1$d: fixes with an accuracy worse than %2$d m and implausible jumps are dropped; distance only grows after %3$d m of movement from the last counted point, which ignores most jitter while standing (drift of more than %3$d m can still count); pauses and interruptions are never bridged; across a reception gap longer than 15 s while recording, the straight line between the last accepted fix before the gap and the first accepted fix after it counts, if that speed is plausible for the sport. No individual error is known; GPS distance is usually a few percent off.</string>
+    <string name="edit_recorded_distance">Recorded distance (kept by the app)</string>
+    <string name="edit_history_recorded_kept">Kept by the app because the GPS data can no longer reproduce it; undoing a distance correction brings it back.</string>
 </resources>

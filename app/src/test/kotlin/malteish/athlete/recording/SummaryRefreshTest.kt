@@ -14,7 +14,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import malteish.athlete.backup.DatabaseDump
 import malteish.athlete.data.AppDatabase
+import malteish.athlete.data.DISTANCE_FIELDS
 import malteish.athlete.data.HrSampleEntity
 import malteish.athlete.data.INVALIDATE_SUMMARY_FOR_CORRECTION_SQL
 import malteish.athlete.data.INVALIDATE_SUMMARY_SQL
@@ -28,6 +30,7 @@ import malteish.athlete.data.SessionEventEntity
 import malteish.athlete.data.SessionSummaryEntity
 import malteish.athlete.data.StoredCorrection
 import malteish.athlete.data.WRITE_SUMMARY_IF_CURRENT_SQL
+import malteish.athlete.data.toCorrection
 import org.junit.Test
 
 /**
@@ -161,6 +164,41 @@ class SummaryRefreshTest {
         assertEquals(v2Gps, shownDistance(db, "s")!!, 0.01)
     }
 
+    @Test
+    fun distanceCorrectionKeepsTheOnlyRecordedDistance() = withDb { db, store ->
+        recorded(db, "nofix", summaryVersion = SessionSummaries.ALGORITHM_VERSION, summaryDistance = 3000.0, withFixes = false)
+        val writer = SummaryWriter(store, { start + 60_000 })
+        correctDistance(db, store, "nofix", "c", "2500")
+        writer.store("nofix") // the editor's recomputation
+        assertSummary(db, "nofix", SessionSummaries.ALGORITHM_VERSION, 2500.0)
+        revokeAndInvalidate(db, "nofix", "c")
+        writer.store("nofix")
+        assertSummary(db, "nofix", SessionSummaries.ALGORITHM_VERSION, 3000.0)
+        assertEquals(3000.0, shownDistance(db, "nofix"))
+        // A second correction does not keep the corrected value: the kept row exists already.
+        correctDistance(db, store, "nofix", "c2", "2800")
+        revokeAndInvalidate(db, "nofix", "c2")
+        // After a restart, with the summary lost in between, the refresh still yields the kept value.
+        db.execSQL("UPDATE session_summary SET algorithm_version = 0 WHERE session_id = 'nofix'")
+        SummaryWriter(store, { start + 120_000 }).refreshStale()
+        assertSummary(db, "nofix", SessionSummaries.ALGORITHM_VERSION, 3000.0)
+        assertEquals(1, store.corrections("nofix").count { it.row.field == CorrectionField.RECORDED_DISTANCE_M.name })
+        // The rows pass the restore check of a backup.
+        assertNull(DatabaseDump.referenceProblem(db))
+    }
+
+    /** As SessionDao.insertDistanceCorrection does, in one transaction. */
+    private suspend fun correctDistance(db: SQLiteConnection, store: SqlStore, sessionId: String, id: String, value: String) {
+        val s = store.session(sessionId)!!
+        val cached = store.summary(sessionId)
+        val layer = CorrectionLayer(store.corrections(sessionId).mapNotNull { it.toCorrection() })
+        val keep = layer.distanceToPreserve(s.manual, s.outdoor, store.locationFixCount(sessionId), cached?.algorithmVersion, cached?.distanceM)
+        db.execSQL("BEGIN IMMEDIATE")
+        if (keep != null) correction(db, sessionId, "kept-$id", keep, field = CorrectionField.RECORDED_DISTANCE_M)
+        correction(db, sessionId, id, value)
+        db.execSQL("COMMIT")
+    }
+
     // --- fixtures
 
     /** The tunnel: 3 m/s for 10 s, 31 s without fix, 200 m further, 9 s more. One active interval of 51 s. */
@@ -227,7 +265,7 @@ class SummaryRefreshTest {
                 "VALUES ('$id', '$sessionId', '${field.name}', '$value', $start, ${if (revoked) start + 1 else "NULL"})",
         )
         // As SessionDao.insertCorrectionsInvalidating does: only a distance correction invalidates.
-        if (field == CorrectionField.DISTANCE_M) db.exec(INVALIDATE_SUMMARY_SQL, mapOf("sessionId" to sessionId))
+        if (field.name in DISTANCE_FIELDS) db.exec(INVALIDATE_SUMMARY_SQL, mapOf("sessionId" to sessionId))
     }
 
     /** As SessionDao.revokeCorrectionInvalidating does, in one transaction. */

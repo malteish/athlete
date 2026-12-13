@@ -87,9 +87,12 @@ Sessions that are recording, paused or interrupted are not touched.
   recomputes it.
 - A recorded outdoor session with no stored fix at all (not expected; possible after external damage) keeps a
   stored non-zero distance at its old version instead of having it replaced by zero, unless a distance correction is
-  in force. Checking this needs only row counts, so repeating it at every start is cheap. Once a distance correction
-  has replaced the figure of such a session, revoking it gives the distance that can still be computed from the
-  stored fixes (zero), never the revoked value.
+  in force. Checking this needs only row counts, so repeating it at every start is cheap. Before the first distance
+  correction of such a session, the cached figure is kept as a correction row of its own kind ("recorded distance,
+  kept by the app"; never a user edit, cannot be revoked) in the same transaction, so revoking the correction brings
+  it back, also after a restart or a backup and restore.
+- The evaluation export reads sessions, summaries and corrections fresh from the database in one transaction for
+  every export, never values cached by the screen.
 - The detail view explains the figure with the text of the filter version that computed it.
 
 ## Worked example with a gap
