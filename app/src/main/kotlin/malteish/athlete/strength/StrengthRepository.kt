@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import malteish.athlete.backup.RestoreSwitch
+import malteish.athlete.data.LinkedStart
 import malteish.athlete.data.PlanLinkEntity
 import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
@@ -40,6 +41,9 @@ class StrengthRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val dao: StrengthDao,
     private val settings: SettingDao,
+    private val weeks: malteish.athlete.plan.StoredWeekUpdater,
+    /** Weeks that have ended are stored before a template or exercise changes (spec 3.4): they keep the old wording. */
+    private val plans: dagger.Lazy<malteish.athlete.plan.PlanStore>,
 ) {
     var now: () -> Long = System::currentTimeMillis
 
@@ -97,9 +101,10 @@ class StrengthRepository @Inject constructor(
 
     /**
      * Starts a workout from a planned session and writes its plan link ([link] builds it for the new id) in the same
-     * transaction. Returns null when a workout is active already.
+     * transaction. Nothing is started when a workout is active already or another workout holds the dated session
+     * ([LinkedStart]).
      */
-    suspend fun startFromPlan(template: Template, link: (String) -> PlanLinkEntity, zone: ZoneId = ZoneId.systemDefault()): String? {
+    suspend fun startFromPlan(template: Template, link: (String) -> PlanLinkEntity, zone: ZoneId = ZoneId.systemDefault()): LinkedStart {
         val start = now()
         val w = Workout(
             id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
@@ -109,6 +114,23 @@ class StrengthRepository @Inject constructor(
         return dao.startLinkedWorkout(StrengthData(workouts = listOf(w)).toRows(), link(w.id))
     }
 
+    /**
+     * Starts a workout from a weekly quota: from its template like a start from the template list (so set rows are
+     * pre-filled with last time's values), or empty if the quota has no template (any more). Its link ([link] builds it
+     * for the new id) is written in the same transaction. Returns null when a workout is active already.
+     */
+    suspend fun startFromQuota(template: Template?, link: (String) -> PlanLinkEntity, zone: ZoneId = ZoneId.systemDefault()): String? =
+        RestoreSwitch.recordingStart.withLock {
+            if (RestoreSwitch.pending(context.filesDir)) return@withLock null
+            val start = now()
+            val w = Workout(
+                id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
+                localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
+                entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
+            )
+            (dao.startLinkedWorkout(StrengthData(workouts = listOf(w)).toRows(), link(w.id)) as? LinkedStart.Started)?.id
+        }
+
     /** A past workout entered afterwards (spec 3.3); its sets are added on its page. */
     suspend fun createManual(date: LocalDate, startTime: LocalTime, durationMin: Int, zone: ZoneId = ZoneId.systemDefault()): String {
         val start = date.atTime(startTime).atZone(zone).toInstant().toEpochMilli()
@@ -116,14 +138,15 @@ class StrengthRepository @Inject constructor(
             id = id(), state = WorkoutState.FINISHED, startUtcMs = start, endUtcMs = start + durationMin * 60_000L,
             timeZone = zone.id, localDate = date.toString(), manual = true,
         )
-        dao.insertWorkout(w.toEntity())
+        // Finished workouts dated in a stored plan week update that week in the same transaction (spec 3.4).
+        weeks.insertManualWorkout(w.toEntity())
         return w.id
     }
 
-    suspend fun finish(workoutId: String) = dao.setWorkoutState(workoutId, WorkoutState.FINISHED.id, now())
+    suspend fun finish(workoutId: String) = weeks.finishWorkout(workoutId, now())
 
-    /** Final deletion (spec 3.3). */
-    suspend fun delete(workoutId: String) = dao.deleteWorkout(workoutId)
+    /** Final deletion (spec 3.3), its plan links too; a stored plan week it counted in is updated with it. */
+    suspend fun delete(workoutId: String) = weeks.deleteWorkout(workoutId)
 
     suspend fun addExercise(workoutId: String, ref: String): String {
         val entry = StrengthEntryEntity(id(), workoutId, 0, ref, null, null)
@@ -191,10 +214,10 @@ class StrengthRepository @Inject constructor(
             val groups = normaliseSupersets(list.map { it.supersetGroup })
             list.mapIndexed { i, it -> it.copy(supersetGroup = groups[i]) }
         }).toEntities()
-        dao.saveTemplate(t, items)
+        plans.get().afterClosingWeeks { dao.saveTemplate(t, items) }
     }
 
-    suspend fun deleteTemplate(id: String) = dao.deleteTemplate(id)
+    suspend fun deleteTemplate(id: String) = plans.get().afterClosingWeeks { dao.deleteTemplate(id) }
 
     suspend fun templateFromWorkout(workout: Workout, name: String): String {
         val t = templateFrom(workout, id(), name, now())
@@ -205,7 +228,7 @@ class StrengthRepository @Inject constructor(
     fun newTemplate(name: String): Template = Template(id = id(), name = name, createdUtcMs = now())
 
     /** Creates or updates one of the user's own exercises. */
-    suspend fun saveExercise(exercise: Exercise) = dao.saveExercise(exercise.toEntity())
+    suspend fun saveExercise(exercise: Exercise) = plans.get().afterClosingWeeks { dao.saveExercise(exercise.toEntity()) }
 
     fun newExerciseCreatedUtcMs(): Long = now()
 
@@ -220,7 +243,13 @@ class StrengthRepository @Inject constructor(
         val existing = snapshot()
         // Parsing and checking a large file takes a while; keep it off the main thread.
         val result = withContext(Dispatchers.Default) { importStrength(text, existing, now()) }
-        if (result is StrengthImport.Ready && !result.isEmpty) dao.insertAll(result.toAdd.toRows())
+        // Imported workouts dated in a stored plan week update that week in the same transaction, counted against the
+        // week's stored quotas (spec 3.4), exactly as recording them late would.
+        if (result is StrengthImport.Ready && !result.isEmpty) {
+            // It may bring templates and exercises: weeks that have ended are stored first, as before any such change.
+            plans.get().closeWeeks()
+            weeks.importStrength(result.toAdd.toRows())
+        }
         return result
     }
 

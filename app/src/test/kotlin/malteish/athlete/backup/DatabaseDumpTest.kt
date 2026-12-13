@@ -16,7 +16,30 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import androidx.sqlite.SQLiteStatement
+import java.time.Instant
+import java.time.LocalDate
+import malteish.athlete.data.ACTIVITY_ROWS_SQL
+import malteish.athlete.data.ActivityRow
 import malteish.athlete.data.AppDatabase
+import malteish.athlete.data.PlanKeyEntity
+import malteish.athlete.data.PlanLinkEntity
+import malteish.athlete.data.PlanRevisionEntity
+import malteish.athlete.data.PlanRows
+import malteish.athlete.data.PlanWeekEntity
+import malteish.athlete.plan.ActivityRef
+import malteish.athlete.plan.Catalog
+import malteish.athlete.plan.ClosedWeek
+import malteish.athlete.plan.CountedBy
+import malteish.athlete.plan.PlanData
+import malteish.athlete.plan.PlanWeek
+import malteish.athlete.plan.Quota
+import malteish.athlete.plan.QuotaCountOf
+import malteish.athlete.plan.QuotaKind
+import malteish.athlete.plan.QuotaTarget
+import malteish.athlete.plan.StoredCount
+import malteish.athlete.plan.WeekQuota
+import malteish.athlete.plan.toJson
 import org.junit.After
 import org.junit.Test
 
@@ -56,6 +79,24 @@ class DatabaseDumpTest {
     /** A small stored plan state (canonical JSON, as core:plan writes it). */
     private val PLAN_STATE = """{"plan/plan":{"name":"Winter block A","timeZone":"Europe/Berlin"}}"""
 
+    /** The same plan with one weekly quota. */
+    private val QUOTA_STATE =
+        """{"plan/plan":{"name":"Winter block A","timeZone":"Europe/Berlin"},"quota/easy-run":{"kind":"endurance","order":0,"sport":"run","timesPerWeek":2,"title":"Easy run"}}"""
+
+    private val EASY_RUN = Quota("easy-run", "Easy run", QuotaKind.ENDURANCE, 2, sport = "run")
+    private val EASY_RUN_ID = "0194f7a0-0000-7000-8000-000000000012"
+
+    /** A pinned quota as the app stores it in plan_link.target: the run was started from the quota. */
+    private val QUOTA_TARGET = QuotaTarget(
+        planId = "winter-a", quotaKey = "easy-run", quotaInternalId = EASY_RUN_ID, planRevision = "r4-333333333333",
+        timeZone = "Europe/Berlin", quota = EASY_RUN, localDate = "2026-12-06", countedBy = CountedBy.STARTED.id, pinnedAtUtcMs = 1765100004000,
+    ).toJson()
+
+    /** A finished week as the app stores it in plan_week.content. */
+    private val CLOSED_WEEK = ClosedWeek(
+        "winter-a", "2026-11-23", "2026-11-29", "r4-333333333333", "Europe/Berlin", listOf(WeekQuota(EASY_RUN_ID, EASY_RUN)), 1765200000000,
+    ).toJson()
+
     private fun fill(
         c: SQLiteConnection,
         withV4: Boolean,
@@ -66,6 +107,7 @@ class DatabaseDumpTest {
         withDays: Boolean = withTraining,
         withBlind: Boolean = withDays,
         withFeeling: Boolean = withBlind,
+        withQuotas: Boolean = withFeeling,
         withInstallRecord: Boolean = true,
     ) {
         if (withInstallRecord) c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
@@ -130,8 +172,17 @@ class DatabaseDumpTest {
             c.execSQL("INSERT INTO plan_key VALUES ('winter-a', 'plan', 'plan', '0194f7a0-0000-7000-8000-000000000010')")
             c.execSQL("INSERT INTO plan_key VALUES ('winter-a', 'session', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011')")
             c.execSQL("INSERT INTO plan_document VALUES ('winter-a', 'doc-1')")
-            c.execSQL("INSERT INTO plan_link VALUES ('l1', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100000000, 1765100001000)")
-            c.execSQL("INSERT INTO plan_link VALUES ('l2', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100001000, NULL)")
+            c.execSQL("INSERT INTO plan_link (id, activity_id, activity_kind, plan_id, session_key, session_internal_id, target, created_utc_ms, revoked_utc_ms) VALUES ('l1', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100000000, 1765100001000)")
+            c.execSQL("INSERT INTO plan_link (id, activity_id, activity_kind, plan_id, session_key, session_internal_id, target, created_utc_ms, revoked_utc_ms) VALUES ('l2', '$wid', 'strength', 'winter-a', 'strength-a2', '0194f7a0-0000-7000-8000-000000000011', '{\"planId\":\"winter-a\"}', 1765100001000, NULL)")
+            if (withQuotas) {
+                // Weekly quotas (version 12): a revision with a quota, the endurance session started from it (a real
+                // pinned QuotaTarget), an earlier revoked quota link, and a stored finished week.
+                c.execSQL("INSERT INTO plan_revision VALUES ('winter-a', 'r4-333333333333', 4, 'r3-2c8eac3593c7', '$QUOTA_STATE', 'LOCAL', NULL, 1765000300000)")
+                c.execSQL("INSERT INTO plan_key VALUES ('winter-a', 'quota', 'easy-run', '$EASY_RUN_ID')")
+                c.execSQL("INSERT INTO plan_link VALUES ('l3', '$sid', 'endurance', 'winter-a', 'easy-run', '$EASY_RUN_ID', '$QUOTA_TARGET', 1765100002000, 1765100003000, 'quota')")
+                c.execSQL("INSERT INTO plan_link VALUES ('l4', '$sid', 'endurance', 'winter-a', 'easy-run', '$EASY_RUN_ID', '$QUOTA_TARGET', 1765100004000, NULL, 'quota')")
+                c.execSQL("INSERT INTO plan_week VALUES ('winter-a', '2026-11-23', '2026-11-29', '$CLOSED_WEEK', 1765200000000)")
+            }
             c.execSQL("INSERT INTO plan_ability VALUES ('local:grip', 'Griff „stark“', 1765000000000)")
             val fallback = if (withTraining) ", NULL, NULL" else ""
             c.execSQL("INSERT INTO goal VALUES ('trail-2027', 'Trail event', 'event', 'finish', 'event', 'at_least', NULL, '2027-01-04', '2027-09-30', NULL, NULL, '2027-09-18', '50 km, 2000 m up', NULL, 0, 1765000000000$fallback)")
@@ -397,7 +448,7 @@ class DatabaseDumpTest {
         assertNull(DatabaseDump.referenceProblem(target))
         // After the migration the restored database takes plan rows.
         target.execSQL("INSERT INTO plan_revision VALUES ('p', 'r1-000000000000', 1, NULL, '{}', 'LOCAL', NULL, 1)")
-        target.execSQL("INSERT INTO plan_link VALUES ('l', '$wid', 'strength', 'p', 'k', 'i', '{}', 1, NULL)")
+        target.execSQL("INSERT INTO plan_link (id, activity_id, activity_kind, plan_id, session_key, session_internal_id, target, created_utc_ms, revoked_utc_ms) VALUES ('l', '$wid', 'strength', 'p', 'k', 'i', '{}', 1, NULL)")
         assertNull(DatabaseDump.referenceProblem(target))
         source.close()
         target.close()
@@ -500,6 +551,161 @@ class DatabaseDumpTest {
             check(it.step())
             assertEquals("slept badly", it.getText(0))
             check((1..4).all { i -> it.isNull(i) })
+        }
+        target.prepare("SELECT COUNT(*), SUM(target_type = 'session') FROM plan_link").use {
+            check(it.step())
+            assertEquals(2, it.getLong(0))
+            assertEquals(2, it.getLong(1), "links from before weekly quotas are links to sessions")
+        }
+        assertNull(DatabaseDump.referenceProblem(target))
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun quotaLinksSurviveTheRoundTripUnchanged() = runTest {
+        val source = open("quota.db")
+        createFromSchema(source, AppDatabase.VERSION)
+        fill(source, withV4 = true)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "xq")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        val target = open("quota-target.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        assertEquals(contents(source), contents(target))
+        target.prepare("SELECT id, target_type, revoked_utc_ms IS NULL FROM plan_link ORDER BY rowid").use {
+            val rows = buildList { while (it.step()) add(Triple(it.getText(0), it.getText(1), it.getLong(2) == 1L)) }
+            assertEquals(
+                listOf(Triple("l1", "session", false), Triple("l2", "session", true), Triple("l3", "quota", false), Triple("l4", "quota", true)),
+                rows,
+            )
+        }
+        target.prepare("SELECT state FROM plan_revision WHERE id = 'r4-333333333333'").use {
+            check(it.step())
+            assertEquals(QUOTA_STATE, it.getText(0))
+        }
+        assertNull(DatabaseDump.referenceProblem(target))
+
+        // The restored rows mean the same to the app: the run counts for the quota it was started from, in its week,
+        // and the stored finished week still asks for what it asked for.
+        val d = planData(target, Instant.parse("2026-12-20T12:00:00Z").toEpochMilli())
+        assertEquals(QuotaCountOf("winter-a", "easy-run", EASY_RUN, CountedBy.STARTED), d.quotaCount("endurance", sid))
+        val week = d.weekOf("winter-a", LocalDate.parse("2026-12-06"))
+        assertEquals(PlanWeek(LocalDate.parse("2026-11-30"), LocalDate.parse("2026-12-06")), week)
+        val row = d.tracker.weeklyBalance("winter-a", week, emptySet(), d.quotas).quotas.single()
+        assertEquals(Triple("easy-run", 2, listOf(ActivityRef("endurance", sid))), Triple(row.quotaKey, row.times, row.counted.map { it.activity }))
+        val stored = d.tracker.weeklyBalance("winter-a", LocalDate.parse("2026-11-25"), emptySet()).quotas.single()
+        assertEquals(Triple("easy-run", 2, 0), Triple(stored.quotaKey, stored.times, stored.count))
+        assertEquals(listOf(PlanWeek(LocalDate.parse("2026-11-23"), LocalDate.parse("2026-11-29"))), d.quotas.closedWeeks("winter-a").map { it.week })
+        source.close()
+        target.close()
+    }
+
+    /** The app's plan data over the rows of [c], read with the same queries the DAO uses. */
+    private fun planData(c: SQLiteConnection, now: Long): PlanData {
+        fun <T> rows(sql: String, map: (SQLiteStatement) -> T): List<T> = c.prepare(sql).use { st -> buildList { while (st.step()) add(map(st)) } }
+        fun SQLiteStatement.text(i: Int): String? = if (isNull(i)) null else getText(i)
+        val revisions = rows("SELECT plan_id, id, number, parent_id, state, source, document_identity, created_utc_ms FROM plan_revision ORDER BY plan_id, number") {
+            PlanRevisionEntity(it.getText(0), it.getText(1), it.getLong(2).toInt(), it.text(3), it.getText(4), it.getText(5), it.text(6), it.getLong(7))
+        }
+        val keys = rows("SELECT plan_id, kind, `key`, internal_id FROM plan_key") { PlanKeyEntity(it.getText(0), it.getText(1), it.getText(2), it.getText(3)) }
+        val links = rows("SELECT id, activity_id, activity_kind, plan_id, session_key, session_internal_id, target, created_utc_ms, revoked_utc_ms, target_type FROM plan_link ORDER BY rowid") {
+            PlanLinkEntity(
+                it.getText(0), it.getText(1), it.getText(2), it.getText(3), it.getText(4), it.getText(5), it.getText(6), it.getLong(7),
+                if (it.isNull(8)) null else it.getLong(8), it.getText(9),
+            )
+        }
+        val weeks = rows("SELECT plan_id, start_date, end_date, content, closed_utc_ms FROM plan_week") { PlanWeekEntity(it.getText(0), it.getText(1), it.getText(2), it.getText(3), it.getLong(4)) }
+        val activities = rows(ACTIVITY_ROWS_SQL) { ActivityRow(it.getText(0), it.getText(1), it.getText(2), it.text(3), it.text(4), it.getLong(5), it.getLong(6) == 1L) }
+        return PlanData(PlanRows(revisions, keys, links = links, weeks = weeks), activities, Catalog(), now)
+    }
+
+    @Test
+    fun aBackupWithInconsistentWeeksOrLinksIsRefused() = runTest {
+        // Review 3, finding 9: every stored week and plan link is checked against its row and the workouts.
+        val tampers = listOf(
+            "content belongs to another week" to "UPDATE plan_week SET start_date = '2026-11-24'",
+            "overlapping weeks" to "INSERT INTO plan_week VALUES ('winter-a', '2026-11-26', '2026-12-02', '${CLOSED_WEEK.replace("2026-11-23", "2026-11-26").replace("2026-11-29", "2026-12-02")}', 1)",
+            "content cannot be read" to "UPDATE plan_week SET content = '{'",
+            "rows without workout" to "INSERT INTO plan_link VALUES ('l9', 'gone', 'strength', 'winter-a', 'easy-run', '$EASY_RUN_ID', '$QUOTA_TARGET', 1, NULL, 'quota')",
+            "more than one link in force" to "INSERT INTO plan_link VALUES ('l9', '$sid', 'endurance', 'winter-a', 'easy-run', '$EASY_RUN_ID', '$QUOTA_TARGET', 1, NULL, 'quota')",
+        )
+        val clean = open("clean.db")
+        createFromSchema(clean, AppDatabase.VERSION)
+        fill(clean, withV4 = true)
+        assertNull(DatabaseDump.referenceProblem(clean))
+        clean.close()
+        for ((i, tamper) in tampers.withIndex()) {
+            val (expected, sql) = tamper
+            val c = open("tampered-$i.db")
+            createFromSchema(c, AppDatabase.VERSION)
+            fill(c, withV4 = true)
+            c.execSQL(sql)
+            val problem = DatabaseDump.referenceProblem(c)
+            assertNotNull(problem, expected)
+            kotlin.test.assertContains(problem, expected)
+            c.close()
+        }
+    }
+
+    /** The stored week of 23 to 29 November of [planId], counting [id] (endurance) for the easy run. */
+    private fun counting(planId: String, id: String) = ClosedWeek(
+        planId, "2026-11-23", "2026-11-29", "r4-333333333333", "Europe/Berlin", listOf(WeekQuota(EASY_RUN_ID, EASY_RUN)), 1765200000000,
+        counts = listOf(StoredCount("endurance", id, "2026-11-24", EASY_RUN_ID, CountedBy.AUTOMATIC.id)),
+    ).toJson()
+
+    @Test
+    fun storedWeeksAreCheckedAcrossRecordsAndAgainstTheWorkouts() = runTest {
+        // Review 4, finding 7: a workout is claimed by at most one stored week of any plan, and only a finished workout
+        // that exists. The backup runs the same check (restoreProblem) before it writes and reports anything.
+        val tampers = listOf(
+            "does not exist or is not finished" to listOf("UPDATE plan_week SET content = '${counting("winter-a", "gone")}'"),
+            "does not exist or is not finished" to listOf(
+                "UPDATE plan_week SET content = '${counting("winter-a", sid)}'",
+                "UPDATE session SET state = 'RECORDING' WHERE id = '$sid'",
+            ),
+            "is counted here and in" to listOf(
+                "UPDATE plan_week SET content = '${counting("winter-a", sid)}'",
+                "INSERT INTO plan_revision VALUES ('plan-b', 'rb-1', 1, NULL, '$QUOTA_STATE', 'IMPORT', NULL, 1765000300000)",
+                "INSERT INTO plan_week VALUES ('plan-b', '2026-11-23', '2026-11-29', '${counting("plan-b", sid)}', 1)",
+            ),
+        )
+        val clean = open("clean-cross.db")
+        createFromSchema(clean, AppDatabase.VERSION)
+        fill(clean, withV4 = true)
+        clean.execSQL("UPDATE plan_week SET content = '${counting("winter-a", sid)}'")
+        assertNull(DatabaseDump.referenceProblem(clean), "one record counting a finished workout is fine")
+        clean.close()
+        for ((i, tamper) in tampers.withIndex()) {
+            val (expected, sqls) = tamper
+            val c = open("cross-$i.db")
+            createFromSchema(c, AppDatabase.VERSION)
+            fill(c, withV4 = true)
+            sqls.forEach(c::execSQL)
+            val problem = DatabaseDump.restoreProblem(c, DatabaseDump.rawFileReferences(c).toSet())
+            assertNotNull(problem, expected)
+            kotlin.test.assertContains(problem, expected)
+            c.close()
+        }
+    }
+
+    @Test
+    fun version11BackupIsMigratedToQuotaLinks() = runTest {
+        val source = open("v11.db")
+        createFromSchema(source, 11)
+        fill(source, withV4 = true, withQuotas = false)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "x11")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        assertEquals(11, summary.manifest.database.schemaVersion)
+
+        val target = open("staged11.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 11 }.forEach { it.migrate(target) }
+        target.prepare("SELECT COUNT(*), SUM(target_type = 'session') FROM plan_link").use {
+            check(it.step())
+            assertEquals(2, it.getLong(0))
+            assertEquals(2, it.getLong(1), "links from before weekly quotas are links to sessions")
         }
         assertNull(DatabaseDump.referenceProblem(target))
         source.close()

@@ -6,6 +6,7 @@ import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import java.io.IOException
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 import malteish.athlete.backup.BackupManager
 import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.morning.MorningEngine
@@ -19,6 +20,8 @@ class AthleteApp : Application() {
     @Inject lateinit var backups: Lazy<BackupManager>
 
     @Inject lateinit var summaries: Lazy<SessionSummaries>
+
+    @Inject lateinit var plans: Lazy<malteish.athlete.plan.PlanStore>
 
     /** Created with the process: its recovery marks a morning measurement left by a dead process as interrupted. */
     @Inject lateinit var morning: Lazy<MorningEngine>
@@ -58,5 +61,15 @@ class AthleteApp : Application() {
         // Summaries of finished sessions computed by an older algorithm are recomputed in the background, so the
         // history and the plan never mix distances of different filter versions.
         summaries.get().startRefresh()
+        // Plan weeks that ended while the app was not running are stored now, before anything can change what they
+        // would record (spec 3.4).
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default).launch {
+            try {
+                plans.get().closeWeeks()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.e("AthleteApp", "Storing ended plan weeks on start failed", e)
+            }
+        }
     }
 }

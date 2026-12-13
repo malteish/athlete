@@ -32,8 +32,6 @@ import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.HrSampleEntity
-import malteish.athlete.data.PlanLinkEntity
-import malteish.athlete.plan.targetVersionFromJson
 import malteish.athlete.data.LocationFixEntity
 import malteish.athlete.data.RawStreamEntity
 import malteish.athlete.data.SessionDao
@@ -42,7 +40,10 @@ import malteish.athlete.data.SessionEventEntity
 import malteish.athlete.sensor.HeartRateSensor
 import malteish.athlete.sensor.SensorStream
 
-/** [planTarget]: the pinned target of a planned session (TargetVersion JSON); the session is linked to it at the start. */
+/**
+ * [planTarget]: the pinned target of a planned session (TargetVersion JSON) or of a weekly quota (QuotaTarget JSON); the
+ * session is linked to it at the start.
+ */
 data class StartRequest(val sport: Sport, val outdoor: Boolean, val program: IntervalProgram? = null, val planTarget: String? = null)
 
 enum class GpsState { NOT_USED, NO_PERMISSION, DISABLED, WAITING, OK, STALE }
@@ -94,6 +95,7 @@ class RecordingEngine @Inject constructor(
     private val summaries: SessionSummaries,
     private val announcer: Announcer,
     private val morning: MorningGate,
+    private val weeks: malteish.athlete.plan.StoredWeekUpdater,
 ) {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> Log.e(TAG, "recorder", e) })
@@ -204,8 +206,7 @@ class RecordingEngine @Inject constructor(
         // session. A target that cannot be read never stops a recording; the session then starts without a link.
         val link = request.planTarget?.let { json ->
             try {
-                val t = targetVersionFromJson(json)
-                PlanLinkEntity(Uuid7.generate(now), id, "endurance", t.planId, t.sessionKey, t.sessionInternalId, json, now, null)
+                malteish.athlete.plan.PlanStore.linkRowFromJson(Uuid7.generate(now), id, "endurance", json, now)
             } catch (e: Exception) {
                 Log.e(TAG, "plan link", e)
                 null
@@ -227,16 +228,22 @@ class RecordingEngine @Inject constructor(
             program = request.program?.encode(),
         )
         // The transaction writes both rows or neither; should the link row fail, the recording still starts unlinked.
+        // A dated session another workout took meanwhile is no failure: nothing is started, and the user is told.
         if (link == null) {
             dao.insertSession(session)
         } else {
-            try {
+            val written = try {
                 dao.insertSessionWithLink(session, link)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "plan link", e)
                 dao.insertSession(session)
+                true
+            }
+            if (!written) {
+                reportStartError(context.getString(R.string.plan_session_taken))
+                return@withSessionStart null
             }
         }
         val a = Active(id, request.sport, request.outdoor, SessionState.RECORDING, mutableListOf(), 0, TrackBuilder(request.sport), request.program)
@@ -285,9 +292,15 @@ class RecordingEngine @Inject constructor(
         val seq = maxOf(s.lastSeq, rawStore.maxSeq(id)) + 1
         dao.insertEvents(listOf(SessionEventEntity(id, seq, EventType.STOP.name, end, -1, "finished after interruption")))
         dao.markPersisted(id, seq, end)
-        dao.setState(id, SessionState.FINISHED.name, end)
+        finished(id, end)
         summaries.store(id)
     }
+
+    /**
+     * Marks the session finished. A recording dated in a plan week that was stored meanwhile (it ran past midnight on
+     * the week's last day) updates that week in the same transaction (spec 3.4).
+     */
+    private suspend fun finished(id: String, end: Long) = weeks.finishSession(id, end)
 
     private fun anchorDetail(): String {
         val (utc, elapsed) = clock.anchor
@@ -552,7 +565,7 @@ class RecordingEngine @Inject constructor(
         withContext(Dispatchers.IO) {
             rawStore.close(a.id)
             runCatching {
-                dao.setState(a.id, SessionState.FINISHED.name, end)
+                finished(a.id, end)
                 summaries.store(a.id)
             }
         }

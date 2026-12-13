@@ -24,7 +24,7 @@ import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.Tab
 
-/** "This week" on Today (spec 6): the next planned session, plan vs actual, volumes and one goal. */
+/** "This week" on Today (spec 6): the next planned session, plan vs actual with the weekly quotas, volumes and one goal. */
 @Composable
 fun PlanTodayCard(navigator: Navigator, vm: PlanViewModel = viewModel()) {
     val data by vm.data.collectAsStateWithLifecycle()
@@ -53,12 +53,15 @@ fun PlanTodayCard(navigator: Navigator, vm: PlanViewModel = viewModel()) {
                 Text(stringResource(R.string.today_open_session))
             }
         }
-        d.plans.forEach { p ->
-            val b = d.tracker.weeklyBalance(p.planId, week, paused)
-            if (b.entries.isNotEmpty()) Text(
+        // Each plan's own week (core:plan Weeks.kt), as on the plan page; worked out on a background thread.
+        val balances = rememberOffMain(d, today, paused) { d.plans.map { p -> p to d.tracker.weeklyBalance(p.planId, d.weekOf(p.planId, today), paused, d.quotas) } }
+        balances.orEmpty().forEach { (p, b) ->
+            if (!b.isEmpty) Text(
                 p.plan.name + " · " + balanceText(b),
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanDetail(p.planId)) }.padding(vertical = 4.dp),
             )
+            // Weekly quotas: "Strength A — 1 of 2 this week", each with a start action; no date or time needed.
+            b.quotas.forEach { q -> QuotaRow(p.planId, q, d, vm, navigator) }
         }
         val acts = activities.orEmpty()
         val v = Volumes.weekly(acts.mapNotNull { a -> a.time?.let { Volumes.Item(a.localDate, it) } }, week, today).firstOrNull()

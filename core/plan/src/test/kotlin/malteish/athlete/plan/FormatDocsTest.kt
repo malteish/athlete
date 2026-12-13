@@ -40,7 +40,7 @@ class FormatDocsTest {
 
     @Test
     fun `examples in the guide are the tested fixtures`() {
-        for (name in listOf(SNAPSHOT, PATCH_EXAMPLE, "error-report.json")) {
+        for (name in listOf(SNAPSHOT, PATCH_EXAMPLE, "error-report.json", "weekly-a.snapshot.json")) {
             assertEquals(canonical(json(resource(name))), canonical(example(name)), "example $name in plan-format.md differs from the fixture")
         }
     }
@@ -71,7 +71,7 @@ class FormatDocsTest {
     fun `guide explains every error code, field and allowed value`() {
         val text = guide.readText()
         val words = ErrorCode.ALL + FIELDS.values.flatMap { it.keys } + EntityKind.entries.map { it.id } + OPERATIONS + MODES +
-            WEEK_TYPES + SESSION_KINDS + SPORTS + PRIORITIES + STEP_TYPES + MOVEMENTS + LOAD_UNITS +
+            WEEK_TYPES + SESSION_KINDS + QUOTA_KINDS + SPORTS + PRIORITIES + STEP_TYPES + MOVEMENTS + LOAD_UNITS +
             MeasurementProfile.entries.map { it.name.lowercase() }
         val missing = words.distinct().filter { "`$it`" !in text }
         assertEquals(emptyList(), missing, "plan-format.md does not mention these in backticks")

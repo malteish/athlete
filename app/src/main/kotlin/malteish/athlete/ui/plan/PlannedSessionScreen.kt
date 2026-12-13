@@ -110,9 +110,9 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
     val info = d.plan(planId)
     val current = info?.head?.state?.let { s -> EntityId(EntityKind.SESSION, key).takeIf { it in s }?.let(s::toSession) }
     val internal = d.internalId(planId, key)
-    val activityId = internal?.let { d.activityFor(planId, it) }
-    val link = activityId?.let { d.links[it] }
-    val activity = activities?.firstOrNull { it.id == activityId }
+    val linked = internal?.let { d.activityFor(planId, it) }
+    val link = linked?.let { d.links[it] }
+    val activity = activities?.firstOrNull { linked != null && it.id == linked.id && it.kind == linked.kind }
     val catalogue = Catalogue(strength?.exercises.orEmpty())
     var moving by rememberSaveable { mutableStateOf(false) }
     var copying by rememberSaveable { mutableStateOf(false) }
@@ -146,7 +146,14 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
             if (content.isNotEmpty()) Text(content, style = MaterialTheme.typography.bodyMedium)
             if (shown.abilities.isNotEmpty()) Muted(stringResource(R.string.plan_abilities, shown.abilities.joinToString { d.abilityName(it) }))
             shown.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Text(stringResource(if (link != null) R.string.plan_status_done else R.string.plan_status_open), style = MaterialTheme.typography.titleSmall)
+            // Only a finished workout completes the session; one started from it and not finished yet is shown as such.
+            val finished = linked != null && d.activities.any { it.ref == linked && it.finished }
+            val status = when {
+                link == null -> R.string.plan_status_open
+                finished -> R.string.plan_status_done
+                else -> R.string.plan_status_running
+            }
+            Text(stringResource(status), style = MaterialTheme.typography.titleSmall)
             if (current == null) Muted(stringResource(R.string.plan_done_archived))
         }
 

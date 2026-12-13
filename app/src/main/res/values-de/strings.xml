@@ -177,7 +177,7 @@
     <string name="raw_none">Kein EKG und keine Beschleunigung aufgezeichnet.</string>
     <string name="raw_files_total">Rohdateien auf diesem Telefon</string>
     <string name="delete_title">Einheit löschen?</string>
-    <string name="delete_text">Die Einheit vom %1$s wird endgültig gelöscht: %2$d Herzfrequenzwerte, %3$d Standortfixes, die Rohdateien (%4$s), Einträge und Korrekturen. Planverknüpfungen gibt es noch nicht. Bestehende Sicherungen und bereits exportierte oder geteilte Dateien enthalten sie weiterhin.</string>
+    <string name="delete_text">Die Einheit vom %1$s wird endgültig gelöscht: %2$d Herzfrequenzwerte, %3$d Standortfixes, die Rohdateien (%4$s), Einträge und Korrekturen. %5$s Bestehende Sicherungen und bereits exportierte oder geteilte Dateien enthalten sie weiterhin.</string>
 
     <!-- Plan -->
     <string name="plan_title">Pläne</string>
@@ -541,6 +541,8 @@
     <string name="backup_fail_recording">Während einer Aufzeichnung oder Morgenmessung wartet die Sicherung.</string>
     <string name="backup_fail_passphrase">Die gespeicherte Passphrase lässt sich nicht lesen. Bitte die Passphrase neu setzen.</string>
     <string name="backup_fail_verify">Die geschriebene Datei ließ sich nicht fehlerfrei zurücklesen und wurde gelöscht. Die vorige Sicherung bleibt erhalten.</string>
+    <string name="backup_fail_invalid">Die Daten der App bestehen die Prüfung nicht, die eine Wiederherstellung macht. Diese Sicherung ließe sich nie wiederherstellen. Es wurde keine Sicherung geschrieben; die vorigen Sicherungen bleiben erhalten.</string>
+    <string name="backup_fail_plan_weeks">Abgeschlossene Planwochen konnten vor der Sicherung nicht gespeichert werden. Es wurde keine Sicherung geschrieben; die vorigen Sicherungen bleiben erhalten.</string>
     <string name="backup_fail_already_running">Es lief bereits eine Sicherung oder Wiederherstellung, daher wurde keine neue Sicherung gestartet.</string>
     <string name="backup_fail_write">Das Schreiben der Sicherung ist fehlgeschlagen. Die vorige Sicherung bleibt erhalten.</string>
     <string name="today_backup_title">Sicherung braucht Aufmerksamkeit</string>
@@ -653,7 +655,7 @@
     <string name="strength_date_label">Datum (JJJJ-MM-TT)</string>
     <string name="strength_delete_template">Vorlage löschen</string>
     <string name="strength_delete_template_text">Die Vorlage wird entfernt. Trainings, die daraus gestartet wurden, bleiben unverändert.</string>
-    <string name="strength_delete_text">Das Training mit allen Sätzen, Notizen und Korrekturen wird endgültig gelöscht. Kopien in bestehenden Sicherungen und Exporten bleiben davon unberührt.</string>
+    <string name="strength_delete_text">Das Training mit allen Sätzen, Notizen und Korrekturen wird endgültig gelöscht. %1$s Kopien in bestehenden Sicherungen und Exporten bleiben davon unberührt.</string>
     <string name="strength_delete_title">Dieses Training löschen?</string>
     <string name="strength_delete_workout">Training löschen</string>
     <string name="strength_duration">Dauer</string>

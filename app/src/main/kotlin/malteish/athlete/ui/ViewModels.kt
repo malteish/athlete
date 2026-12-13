@@ -146,6 +146,7 @@ class SessionDetailViewModel @Inject constructor(
     private val dao: SessionDao,
     private val rawStore: RawStreamStore,
     private val engine: RecordingEngine,
+    private val weeks: malteish.athlete.plan.StoredWeekUpdater,
 ) : ViewModel() {
     private val _details = MutableStateFlow<SessionDetails?>(null)
     private val sessionId = MutableStateFlow<String?>(null)
@@ -187,7 +188,8 @@ class SessionDetailViewModel @Inject constructor(
     /** Deletes the session, its rows and raw files (spec 3.3). Refuses while it is recording. */
     suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
         if (engine.live.value.sessionId == id) return@withContext false
-        dao.deleteSession(id)
+        // Its plan links go with it, and a stored plan week it counted in is updated in the same transaction.
+        weeks.deleteSession(id)
         rawStore.delete(id)
         File(context.cacheDir, EXPORT_DIR).listFiles()?.forEach { it.delete() }
         true

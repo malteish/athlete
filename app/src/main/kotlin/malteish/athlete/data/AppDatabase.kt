@@ -33,6 +33,7 @@ import androidx.sqlite.execSQL
         PlanKeyEntity::class,
         PlanDocumentEntity::class,
         PlanLinkEntity::class,
+        PlanWeekEntity::class,
         PlanAbilityEntity::class,
         GoalEntity::class,
         GoalMilestoneEntity::class,
@@ -60,7 +61,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun dayDao(): DayDao
 
     companion object {
-        const val VERSION = 11
+        const val VERSION = 12
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -142,9 +143,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 12 (weekly quotas, decided 2026-12-13): a plan link can point at a weekly quota instead of a dated
+         * session (existing links are links to sessions), and finished plan weeks are stored in `plan_week`.
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MIGRATION_11_12_SQL.forEach(connection::execSQL)
+            }
+        }
+
         val MIGRATIONS = arrayOf<Migration>(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
-            MIGRATION_10_11,
+            MIGRATION_10_11, MIGRATION_11_12,
         )
     }
 }
@@ -243,4 +254,16 @@ internal val MIGRATION_10_11_SQL = listOf(
     "ALTER TABLE `morning_measurement` ADD COLUMN `blind_feeling` INTEGER",
     "ALTER TABLE `morning_measurement` ADD COLUMN `blind_feeling_utc_ms` INTEGER",
     "ALTER TABLE `morning_measurement` ADD COLUMN `feeling_edited_utc_ms` INTEGER",
+)
+
+/**
+ * Links to weekly quotas and stored finished weeks; must match `schemas/…/12.json` (MigrationTest checks that). Version 11
+ * deleted workouts without their plan links; those links point at nothing and are removed here, so a later workout
+ * with the same kind and ID never takes one over.
+ */
+internal val MIGRATION_11_12_SQL = listOf(
+    "ALTER TABLE `plan_link` ADD COLUMN `target_type` TEXT NOT NULL DEFAULT 'session'",
+    "CREATE TABLE `plan_week` (`plan_id` TEXT NOT NULL, `start_date` TEXT NOT NULL, `end_date` TEXT NOT NULL, `content` TEXT NOT NULL, `closed_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`plan_id`, `start_date`))",
+    "DELETE FROM `plan_link` WHERE NOT ((`activity_kind` = 'endurance' AND `activity_id` IN (SELECT `id` FROM `session`)) " +
+        "OR (`activity_kind` = 'strength' AND `activity_id` IN (SELECT `id` FROM `strength_workout`)))",
 )

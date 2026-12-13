@@ -2,6 +2,7 @@ package malteish.athlete.data
 
 import androidx.room3.Dao
 import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Transaction
 import androidx.room3.Upsert
@@ -17,6 +18,8 @@ data class PlanRows(
     val goals: List<GoalEntity> = emptyList(),
     val milestones: List<GoalMilestoneEntity> = emptyList(),
     val entries: List<GoalEntryEntity> = emptyList(),
+    /** Stored finished weeks (version 12). */
+    val weeks: List<PlanWeekEntity> = emptyList(),
 )
 
 /** An endurance session with its derived figures, for plan-vs-actual, volumes and the calendar. */
@@ -49,6 +52,38 @@ const val ENDURANCE_SQL = """
 """
 
 const val SESSION_CORRECTIONS_SQL = "SELECT *, rowid AS seq FROM session_correction ORDER BY rowid"
+
+/**
+ * A workout as plan quotas count it (core:plan `PlanActivity`). [sport] is the stored recording sport name. Only a
+ * [finished] workout counts; a running or interrupted one is shown as in progress.
+ */
+data class ActivityRow(
+    val id: String,
+    val kind: String,
+    val localDate: String,
+    val sport: String?,
+    val templateId: String?,
+    val startUtcMs: Long,
+    val finished: Boolean = true,
+)
+
+const val ACTIVITY_ROWS_SQL = """
+    SELECT id, 'endurance' AS kind, local_date AS localDate, sport AS sport, CAST(NULL AS TEXT) AS templateId, start_utc_ms AS startUtcMs,
+           (state = 'FINISHED') AS finished FROM session
+    UNION ALL
+    SELECT id, 'strength' AS kind, local_date AS localDate, CAST(NULL AS TEXT) AS sport, template_id AS templateId, start_utc_ms AS startUtcMs,
+           (state = 'finished') AS finished FROM strength_workout
+"""
+
+/**
+ * Whether the dated session `(planId, internalId)` is held by an unrevoked link of a workout other than
+ * `(kind, activityId)`, finished or not. A dated session is claimed by one workout only; quotas take several, so quota
+ * links are not looked at. Used inside each write transaction that links a workout to a dated session.
+ */
+const val SESSION_TAKEN_SQL = """
+    SELECT EXISTS(SELECT 1 FROM plan_link WHERE target_type = '$LINK_SESSION' AND plan_id = :planId
+      AND session_internal_id = :internalId AND revoked_utc_ms IS NULL AND NOT (activity_kind = :kind AND activity_id = :activityId))
+"""
 
 class EnduranceSnapshot(val endurance: List<EnduranceRow>, val corrections: List<StoredCorrection>)
 
@@ -94,6 +129,12 @@ interface PlanDao {
     @Query("SELECT * FROM plan_ability ORDER BY name")
     fun observeAbilities(): Flow<List<PlanAbilityEntity>>
 
+    @Query("SELECT * FROM plan_week ORDER BY plan_id, start_date")
+    fun observeWeeks(): Flow<List<PlanWeekEntity>>
+
+    @Query("SELECT * FROM plan_week ORDER BY plan_id, start_date")
+    suspend fun weeks(): List<PlanWeekEntity>
+
     @Query("SELECT * FROM goal ORDER BY created_utc_ms")
     fun observeGoals(): Flow<List<GoalEntity>>
 
@@ -103,12 +144,12 @@ interface PlanDao {
     @Query("SELECT * FROM goal_entry ORDER BY local_date, created_utc_ms")
     fun observeEntries(): Flow<List<GoalEntryEntity>>
 
-    /** IDs of every endurance session and strength workout; a link to an activity that is gone does not count. */
-    @Query("SELECT id FROM session UNION ALL SELECT id FROM strength_workout")
-    fun observeActivityIds(): Flow<List<String>>
+    /** Every workout, endurance and strength, for links and quota counting. */
+    @Query(ACTIVITY_ROWS_SQL)
+    fun observeActivities(): Flow<List<ActivityRow>>
 
-    @Query("SELECT id FROM session UNION ALL SELECT id FROM strength_workout")
-    suspend fun activityIds(): List<String>
+    @Query(ACTIVITY_ROWS_SQL)
+    suspend fun activities(): List<ActivityRow>
 
     @Query("SELECT * FROM plan_revision ORDER BY plan_id, number")
     suspend fun revisions(): List<PlanRevisionEntity>
@@ -135,7 +176,7 @@ interface PlanDao {
     suspend fun entries(): List<GoalEntryEntity>
 
     @Transaction
-    suspend fun all(): PlanRows = PlanRows(revisions(), keys(), documents(), links(), abilities(), goals(), milestones(), entries())
+    suspend fun all(): PlanRows = PlanRows(revisions(), keys(), documents(), links(), abilities(), goals(), milestones(), entries(), weeks())
 
     @Insert
     suspend fun insertRevisions(rows: List<PlanRevisionEntity>)
@@ -149,14 +190,45 @@ interface PlanDao {
     @Query("DELETE FROM plan_document WHERE plan_id = :planId AND document_identity = :identity")
     suspend fun deleteDocument(planId: String, identity: String)
 
-    /** Writes what one plan transaction committed, all or nothing. */
+    /**
+     * Writes what one plan transaction committed, all or nothing, with the automatic quota counts of the running week
+     * pinned as links before the change ([links], core:plan QuotaBook.liveAutomatic), so the change moves none.
+     */
     @Transaction
-    suspend fun writeCommits(revisions: List<PlanRevisionEntity>, keys: List<PlanKeyEntity>, forget: List<PlanDocumentEntity>, remember: List<PlanDocumentEntity>) {
+    suspend fun writeCommits(
+        revisions: List<PlanRevisionEntity>,
+        keys: List<PlanKeyEntity>,
+        forget: List<PlanDocumentEntity>,
+        remember: List<PlanDocumentEntity>,
+        links: List<PlanLinkEntity> = emptyList(),
+    ) {
         insertRevisions(revisions)
         insertKeys(keys)
         forget.forEach { deleteDocument(it.planId, it.documentIdentity) }
         upsertDocuments(remember)
+        links.forEach { relink(it) }
     }
+
+    /**
+     * Stores finished weeks: a new one, or a stored one counted again after the user's action (core:plan StoredWeeks).
+     * Replace, not @Upsert: nothing refers to a plan_week row, and replace does not depend on reading SQLite's message.
+     */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWeeks(rows: List<PlanWeekEntity>)
+
+    /** The local date of a workout, by kind and ID; null if it does not exist. */
+    @Query(
+        "SELECT local_date FROM session WHERE :kind = 'endurance' AND id = :id " +
+            "UNION ALL SELECT local_date FROM strength_workout WHERE :kind = 'strength' AND id = :id",
+    )
+    suspend fun activityDate(kind: String, id: String): String?
+
+    /** Deletes every link to [planId], to quotas and dated sessions, in force or taken back (deleting the plan). */
+    @Query("DELETE FROM plan_link WHERE plan_id = :planId")
+    suspend fun deleteLinksOfPlan(planId: String)
+
+    @Query("DELETE FROM plan_week WHERE plan_id = :planId")
+    suspend fun deleteWeeks(planId: String)
 
     @Query("DELETE FROM plan_revision WHERE plan_id = :planId")
     suspend fun deleteRevisions(planId: String)
@@ -167,24 +239,41 @@ interface PlanDao {
     @Query("DELETE FROM plan_document WHERE plan_id = :planId")
     suspend fun deleteDocuments(planId: String)
 
-    /** Final deletion of a plan. Links keep their pinned targets, so done workouts keep what they were done against. */
+    /** Final deletion of a plan with its stored weeks; its links are deleted by the caller in the same transaction. */
     @Transaction
     suspend fun deletePlan(planId: String) {
         deleteRevisions(planId)
         deleteKeys(planId)
         deleteDocuments(planId)
+        deleteWeeks(planId)
     }
 
     @Insert
     suspend fun insertLink(link: PlanLinkEntity)
 
-    @Query("UPDATE plan_link SET revoked_utc_ms = :utcMs WHERE activity_id = :activityId AND revoked_utc_ms IS NULL")
-    suspend fun revokeLinks(activityId: String, utcMs: Long)
+    /** A workout is its kind and ID together: an endurance session and a strength workout may share an ID. */
+    @Query("UPDATE plan_link SET revoked_utc_ms = :utcMs WHERE activity_kind = :kind AND activity_id = :activityId AND revoked_utc_ms IS NULL")
+    suspend fun revokeLinks(kind: String, activityId: String, utcMs: Long)
+
+    @Query(SESSION_TAKEN_SQL)
+    suspend fun sessionTaken(planId: String, internalId: String, kind: String, activityId: String): Boolean
+
+    /**
+     * Replaces the link in force of a workout with [link], a link to a dated session, unless another workout holds
+     * that session already ([SESSION_TAKEN_SQL]): then nothing is written, the workout keeps its link, and the result
+     * is false.
+     */
+    @Transaction
+    suspend fun relinkToSession(link: PlanLinkEntity): Boolean {
+        if (sessionTaken(link.planId, link.sessionInternalId, link.activityKind, link.activityId)) return false
+        relink(link)
+        return true
+    }
 
     /** Replaces the link in force of an activity with [link] in one step. */
     @Transaction
     suspend fun relink(link: PlanLinkEntity) {
-        revokeLinks(link.activityId, link.createdUtcMs)
+        revokeLinks(link.activityKind, link.activityId, link.createdUtcMs)
         insertLink(link)
     }
 

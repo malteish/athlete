@@ -35,6 +35,10 @@ data class CatalogAbility(val ref: String, val name: String)
 @Serializable
 data class CatalogGoal(val ref: String, val title: String)
 
+/** A strength template ("Vorlage") a quota may point at, by the ID it has in the strength import/export. */
+@Serializable
+data class CatalogTemplate(val id: String, val name: String)
+
 /**
  * The part of the app's catalog a plan author needs: everything a plan may reference.
  * It is exported with every plan and is the authority when a plan is imported.
@@ -44,14 +48,18 @@ data class Catalog(
     val exercises: List<CatalogExercise> = emptyList(),
     val abilities: List<CatalogAbility> = emptyList(),
     val goals: List<CatalogGoal> = emptyList(),
+    val strengthTemplates: List<CatalogTemplate> = emptyList(),
 ) {
     fun exercise(ref: String): CatalogExercise? = exercises.firstOrNull { it.ref == ref }
+
+    fun template(id: String): CatalogTemplate? = strengthTemplates.firstOrNull { it.id == id }
 
     fun refs(target: RefTarget): List<String> = when (target) {
         RefTarget.EXERCISE -> exercises.map { it.ref }
         RefTarget.ABILITY -> abilities.map { it.ref }
         RefTarget.GOAL -> goals.map { it.ref }
         RefTarget.PHASE -> emptyList()
+        RefTarget.TEMPLATE -> strengthTemplates.map { it.id }
     }
 }
 
@@ -64,6 +72,7 @@ data class Plan(
     val phases: List<Phase> = emptyList(),
     val weeks: List<Week> = emptyList(),
     val sessions: List<Session> = emptyList(),
+    val quotas: List<Quota> = emptyList(),
 )
 
 @Serializable
@@ -171,6 +180,33 @@ data class SetSpec(
     val note: String? = null,
 )
 
+@Serializable
+enum class QuotaKind {
+    @SerialName("strength") STRENGTH,
+    @SerialName("endurance") ENDURANCE,
+    @SerialName("other") OTHER,
+}
+
+/**
+ * A weekly quota ("Wochenvorgabe", decided 2026-12-13): do this [timesPerWeek] times per week, on no particular day.
+ * A strength quota names the template ("Vorlage") whose content is done; an endurance quota may name a sport. The
+ * quota applies in every week that overlaps [validFrom]..[validUntil]; both are optional (see Quotas.kt).
+ */
+@Serializable
+data class Quota(
+    val key: String,
+    val title: String,
+    val kind: QuotaKind,
+    val timesPerWeek: Int,
+    /** ID of a strength template, as in the strength import/export and the catalog's `strengthTemplates`. */
+    val strengthTemplateId: String? = null,
+    val sport: String? = null,
+    val notes: String? = null,
+    /** Local dates in the plan's time zone, `YYYY-MM-DD`. */
+    val validFrom: String? = null,
+    val validUntil: String? = null,
+)
+
 /** A catalog reference together with the wording it had when it was pinned. */
 @Serializable
 data class NamedRef(val ref: String, val text: String)
@@ -200,4 +236,6 @@ data class Completion(
     val sessionInternalId: String,
     val target: TargetVersion,
     val completedAtUtcMs: Long,
+    /** The workout that completed the session, where known (the app's link row); not part of the stored form. */
+    @kotlinx.serialization.Transient val activity: ActivityRef? = null,
 )

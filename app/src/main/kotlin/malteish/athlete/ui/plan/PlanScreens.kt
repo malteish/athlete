@@ -38,6 +38,7 @@ import malteish.athlete.plan.BalanceStatus
 import malteish.athlete.plan.PlanData
 import malteish.athlete.plan.PlanEdits
 import malteish.athlete.plan.PlanInfo
+import malteish.athlete.plan.PlanWeek
 import malteish.athlete.plan.Priority
 import malteish.athlete.plan.RevisionSource
 import malteish.athlete.plan.Session
@@ -48,6 +49,16 @@ import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.rememberKeepAboveKeyboard
+
+/**
+ * [compute] worked out on a background thread whenever one of [keys] changes; null until the first result is there.
+ * For quota and week balances, which are too heavy to work out while drawing.
+ */
+@Composable
+fun <T> rememberOffMain(vararg keys: Any?, compute: () -> T): T? =
+    androidx.compose.runtime.produceState<T?>(null, *keys) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { compute() }
+    }.value
 
 /** The Plan area (spec 6): plans, import, goals and the views that compare plan and log. */
 @Composable
@@ -108,14 +119,20 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (S
     )
 }
 
-/** Monday-based week of [date], or the plan week that contains it. */
-fun weekOf(info: PlanInfo, date: LocalDate): Pair<LocalDate, Week?> {
-    val week = info.plan.weeks.lastOrNull { w ->
-        val start = LocalDate.parse(w.startDate)
-        !date.isBefore(start) && date.isBefore(start.plusDays(7))
-    }
-    return (week?.let { LocalDate.parse(it.startDate) } ?: malteish.athlete.plan.GoalProgress.weekStart(date)) to week
+/**
+ * The week of [date] in the plan (core:plan Weeks.kt, the same for every screen and the export), with the plan week
+ * that starts it, if any.
+ */
+fun weekOf(d: PlanData, info: PlanInfo, date: LocalDate): Pair<PlanWeek, Week?> {
+    val span = d.weekOf(info.planId, date)
+    return span to info.plan.weeks.lastOrNull { it.startDate == span.start.toString() }
 }
+
+/** "Week of 1 Feb", or "Week 10 Feb – 14 Feb" for a week shorter than seven days. */
+@Composable
+fun weekTitle(week: PlanWeek): String =
+    if (week.end == week.start.plusDays(6)) stringResource(R.string.plan_week_of, dateText(week.start))
+    else stringResource(R.string.plan_week_range, dateText(week.start), dateText(week.end))
 
 /** One plan: its weeks with planned sessions and their state, and everything that changes the plan. */
 @Composable
@@ -131,7 +148,8 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
     val firstDate = info.sessions.firstOrNull()?.localDate?.let(LocalDate::parse)
     val today = vm.today()
     val anchor = weekText?.let(LocalDate::parse) ?: if (firstDate != null && firstDate.isAfter(today)) firstDate else today
-    val (weekStart, week) = weekOf(info, anchor)
+    val (span, week) = weekOf(d, info, anchor)
+    val weekStart = span.start
     var copying by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -144,19 +162,23 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
             info.plan.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             if (info.plan.goals.isNotEmpty()) Muted(stringResource(R.string.plan_serves, info.plan.goals.joinToString { d.goalTitle(it) }))
         }
-        val balance = d.tracker.weeklyBalance(planId, weekStart, paused)
-        SectionCard(stringResource(R.string.plan_week_of, dateText(weekStart))) {
+        // Worked out on a background thread, not while drawing; a stored week is read from its record.
+        val balance = rememberOffMain(d, planId, span, paused) { d.tracker.weeklyBalance(planId, span, paused, d.quotas) }
+        SectionCard(weekTitle(span)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { weekText = weekStart.minusDays(7).toString() }) { Text(stringResource(R.string.plan_week_prev)) }
-                TextButton(onClick = { weekText = weekStart.plusDays(7).toString() }) { Text(stringResource(R.string.plan_week_next)) }
+                // The day before and after this week: weeks can be shorter than seven days next to a plan week.
+                TextButton(onClick = { weekText = span.start.minusDays(1).toString() }) { Text(stringResource(R.string.plan_week_prev)) }
+                TextButton(onClick = { weekText = span.end.plusDays(1).toString() }) { Text(stringResource(R.string.plan_week_next)) }
             }
             week?.let { w ->
                 Muted(stringResource(R.string.plan_week_type, weekTypeText(w.type.name), w.phase?.let { p -> info.plan.phases.firstOrNull { it.key == p }?.name } ?: "–"))
                 if (w.targets.isNotEmpty()) Muted(w.targets.entries.joinToString { "${it.key}: ${malteish.athlete.plan.TableCsv.number(it.value)}" })
             }
-            Text(balanceText(balance), style = MaterialTheme.typography.titleSmall)
-            if (balance.entries.isEmpty()) Muted(stringResource(R.string.plan_week_empty))
-            balance.entries.forEach { e ->
+            if (d.unreadable(planId, span)) Muted(stringResource(R.string.plan_week_unreadable))
+            if (balance == null) Muted(stringResource(R.string.plan_loading))
+            else Text(balanceText(balance), style = MaterialTheme.typography.titleSmall)
+            if (balance?.isEmpty == true) Muted(stringResource(R.string.plan_week_empty))
+            balance?.entries.orEmpty().forEach { e ->
                 val current = e.current
                 SessionRow(
                     title = (current ?: e.target).title,
@@ -174,9 +196,18 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
                 Text(stringResource(R.string.plan_add_session))
             }
         }
+        SectionCard(stringResource(R.string.quota_section)) {
+            // Quotas of the week shown above: what they asked for then, and what counted (Quotas.kt).
+            val thisWeek = today in span
+            balance?.quotas.orEmpty().forEach { q -> QuotaRow(planId, q, d, vm, navigator, week = span, showStart = thisWeek) }
+            if (info.quotas.isEmpty()) Muted(stringResource(R.string.quota_explain))
+            OutlinedButton(onClick = { navigator.push(Route.PlanQuotaEdit(planId, "")) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.quota_add))
+            }
+        }
         SectionCard(stringResource(R.string.plan_all_sessions)) {
-            info.sessions.groupBy { weekOf(info, LocalDate.parse(it.localDate)).first }.forEach { (start, list) ->
-                TextButton(onClick = { weekText = start.toString() }) { Text(stringResource(R.string.plan_week_of, dateText(start)) + " · " + list.size) }
+            info.sessions.groupBy { weekOf(d, info, LocalDate.parse(it.localDate)).first }.forEach { (w, list) ->
+                TextButton(onClick = { weekText = w.start.toString() }) { Text(weekTitle(w) + " · " + list.size) }
             }
         }
         SectionCard(stringResource(R.string.plan_change)) {
@@ -299,46 +330,126 @@ fun candidates(d: PlanData, date: LocalDate, days: Long = 7): List<Pair<PlanInfo
         .filter { (_, s) -> LocalDate.parse(s.localDate).let { !it.isBefore(date.minusDays(days)) && !it.isAfter(date.plusDays(days)) } }
         .sortedBy { (_, s) -> Math.abs(LocalDate.parse(s.localDate).toEpochDay() - date.toEpochDay()) }
 
-/** Shows and changes which planned session a workout counts for (spec 3.4: "Nachträglich zuordnen"). */
+/**
+ * What deleting a workout takes away from the plans, for the delete confirmation: its link to a dated session or the
+ * weekly quota it counts for (started, assigned or automatic), or that it counts for nothing.
+ */
+@Composable
+fun deletedAssignmentText(kind: String, activityId: String, vm: PlanViewModel): String {
+    val data by vm.data.collectAsStateWithLifecycle()
+    val d = data ?: return ""
+    d.link(kind, activityId)?.let { return stringResource(R.string.delete_assignment_session, it.target.session.title, dateText(it.target.localDate)) }
+    d.quotaCount(kind, activityId)?.let { return stringResource(R.string.delete_assignment_quota, it.quota.title) }
+    // A workout still running or interrupted that was started from a quota: it does not count yet, but its link goes.
+    d.quotaLink(kind, activityId)?.let { return stringResource(R.string.delete_assignment_quota_running, it.target.quota.title) }
+    return stringResource(R.string.delete_assignment_none)
+}
+
+/**
+ * Shows and changes what a workout counts for (spec 3.4: "Nachträglich zuordnen"): a planned session or a weekly quota,
+ * or a quota it matches automatically. A workout counts for at most one of them; every change can be taken back.
+ */
 @Composable
 fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: PlanViewModel, navigator: Navigator) {
     val data by vm.data.collectAsStateWithLifecycle()
+    val paused by vm.pausedDays.collectAsStateWithLifecycle()
     val d = data ?: return
-    val link = d.links[activityId]
+    val link = d.link(kind, activityId)
+    val quotaLink = d.quotaLink(kind, activityId)
+    val automatic = if (link == null && quotaLink == null) d.quotaCount(kind, activityId) else null
     var choosing by rememberSaveable { mutableStateOf(false) }
     var confirmKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmQuota by rememberSaveable { mutableStateOf<String?>(null) }
+    // The quota pages open on this workout's week, also when it is over.
+    val weekOfWorkout = { planId: String -> d.weekOf(planId, localDate).start.toString() }
     SectionCard(stringResource(R.string.plan_link_title)) {
-        if (link == null) {
-            Muted(stringResource(R.string.plan_link_none))
-            OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_link_assign)) }
-        } else {
-            val t = link.target
-            Text(t.session.title, style = MaterialTheme.typography.titleSmall)
-            Muted(stringResource(R.string.plan_link_target, dateText(t.localDate), t.planRevision))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { navigator.push(Route.PlannedSession(t.planId, t.sessionKey)) }) { Text(stringResource(R.string.plan_link_open)) }
-                OutlinedButton(onClick = { vm.unlink(activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
+        when {
+            link != null -> {
+                val t = link.target
+                Text(t.session.title, style = MaterialTheme.typography.titleSmall)
+                Muted(stringResource(R.string.plan_link_target, dateText(t.localDate), t.planRevision))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { navigator.push(Route.PlannedSession(t.planId, t.sessionKey)) }) { Text(stringResource(R.string.plan_link_open)) }
+                    OutlinedButton(onClick = { vm.unlink(kind, activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
+                }
+                Muted(stringResource(R.string.plan_link_undo_hint))
             }
-            Muted(stringResource(R.string.plan_link_undo_hint))
+            quotaLink != null -> {
+                val t = quotaLink.target
+                Text(t.quota.title, style = MaterialTheme.typography.titleSmall)
+                Muted(stringResource(R.string.plan_link_quota, t.quota.title, countedByText(malteish.athlete.plan.CountedBy.byId(t.countedBy) ?: malteish.athlete.plan.CountedBy.ASSIGNED)))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { navigator.push(Route.PlanQuota(t.planId, t.quotaKey, weekOfWorkout(t.planId))) }) { Text(stringResource(R.string.plan_link_open_quota)) }
+                    OutlinedButton(onClick = { vm.unlink(kind, activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
+                }
+                Muted(stringResource(R.string.plan_link_undo_hint))
+            }
+            automatic != null -> {
+                Text(automatic.quota.title, style = MaterialTheme.typography.titleSmall)
+                Muted(stringResource(R.string.plan_link_auto, automatic.quota.title))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { navigator.push(Route.PlanQuota(automatic.planId, automatic.quotaKey, weekOfWorkout(automatic.planId))) }) {
+                        Text(stringResource(R.string.plan_link_open_quota))
+                    }
+                    OutlinedButton(onClick = { vm.detachAutomatic(activityId, kind, localDate) }) { Text(stringResource(R.string.plan_link_auto_remove)) }
+                    OutlinedButton(onClick = { choosing = true }) { Text(stringResource(R.string.plan_link_assign)) }
+                }
+            }
+            else -> {
+                // Quotas of several plans fit: it counts for none of them until the user chooses (core:plan Quotas.kt).
+                val undecided = d.undecided(kind, activityId)
+                if (undecided.isEmpty()) Muted(stringResource(R.string.plan_link_none))
+                else {
+                    Muted(stringResource(R.string.plan_link_undecided))
+                    undecided.forEach { (p, q) -> Text("${q.quota.title} · ${p.plan.name}", style = MaterialTheme.typography.bodyMedium) }
+                }
+                OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_link_assign)) }
+            }
         }
+    }
+    // The quotas of this workout's own week that apply on its day, as that week asked for them (also when the quota was
+    // changed or removed since); worked out on a background thread, not while drawing.
+    val assignable = rememberOffMain(d, localDate, paused, choosing || confirmQuota != null) {
+        if (choosing || confirmQuota != null) d.assignable(localDate, paused) else emptyList()
     }
     if (choosing) {
         val list = candidates(d, localDate)
+        val quotas = assignable.orEmpty()
         AlertDialog(
             onDismissRequest = { choosing = false },
             title = { Text(stringResource(R.string.plan_link_assign)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (list.isEmpty()) Muted(stringResource(R.string.plan_link_no_candidates))
+                    if (list.isEmpty() && quotas.isEmpty()) Muted(stringResource(R.string.plan_link_no_candidates))
+                    if (quotas.isNotEmpty()) Text(stringResource(R.string.plan_link_quotas), style = MaterialTheme.typography.labelLarge)
+                    quotas.forEach { (p, q) ->
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { confirmQuota = "${p.planId}|${q.quotaKey}"; choosing = false }
+                                .padding(vertical = 6.dp),
+                        ) {
+                            Text(stringResource(R.string.quota_progress_plain, q.quota.title, q.count, q.times))
+                            Muted(p.plan.name + " · " + weekTitle(d.weekOf(p.planId, localDate)))
+                        }
+                    }
+                    if (list.isNotEmpty() && quotas.isNotEmpty()) Text(stringResource(R.string.plan_link_sessions), style = MaterialTheme.typography.labelLarge)
                     list.forEach { (p, s) ->
-                        val taken = d.internalId(p.planId, s.key)?.let { d.activityFor(p.planId, it) } != null
+                        // Held by a finished workout or by one still running: either way not free.
+                        val status = d.sessionStatus(p.planId, s.key)
+                        val taken = status != malteish.athlete.plan.SessionStatus.OPEN
                         Column(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .clickable(enabled = !taken, role = Role.Button) { confirmKey = "${p.planId}|${s.key}"; choosing = false }
                                 .padding(vertical = 6.dp),
                         ) {
                             Text("${s.title} · ${dateText(s.localDate)}")
-                            Muted(p.plan.name + if (taken) " · " + stringResource(R.string.plan_status_done) else "")
+                            Muted(
+                                p.plan.name + when (status) {
+                                    malteish.athlete.plan.SessionStatus.OPEN -> ""
+                                    malteish.athlete.plan.SessionStatus.RUNNING -> " · " + stringResource(R.string.plan_status_running)
+                                    malteish.athlete.plan.SessionStatus.DONE -> " · " + stringResource(R.string.plan_status_done)
+                                },
+                            )
                         }
                     }
                 }
@@ -363,6 +474,29 @@ fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: Pla
             },
             confirmButton = { TextButton(onClick = { confirmKey = null; vm.link(activityId, kind, planId, key) }) { Text(stringResource(R.string.plan_link_assign)) } },
             dismissButton = { TextButton(onClick = { confirmKey = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+    confirmQuota?.let { pk ->
+        val (planId, key) = pk.split('|', limit = 2).let { it[0] to it[1] }
+        // The quota as that week asks for it, with the template name the week has (a stored week: as stored).
+        val balance = assignable.orEmpty().firstOrNull { (p, q) -> p.planId == planId && q.quotaKey == key }?.second
+        val quota = balance?.quota
+        AlertDialog(
+            onDismissRequest = { confirmQuota = null },
+            title = { Text(stringResource(R.string.plan_link_confirm_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.plan_link_quota_confirm))
+                    quota?.let {
+                        Text(it.title, style = MaterialTheme.typography.titleSmall)
+                        Text(quotaContent(it, d, balance))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmQuota = null; vm.linkQuota(activityId, kind, planId, key, localDate) }) { Text(stringResource(R.string.plan_link_assign)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmQuota = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }

@@ -207,7 +207,8 @@ ZIP ends with its end record.
    the restore is switched in or staging fails. The bundled versioned Room schema supplies the tables, indices and Room identity.
    Application table rows are loaded in one transaction, row counts compared, and `user_version` set. References are checked: every row with a
    `session_id` points to a session, every strength entry, set and correction to its workout (`workout_id`), every
-   strength set to its entry and every template line to its template, and every `raw_stream.file_name` names a
+   strength set to its entry and every template line to its template, plan keys, remembered documents and stored
+   plan weeks to a plan with revisions, and every `raw_stream.file_name` names a
    verified raw archive entry. Then Room opens the staged database,
    which runs the migrations of an older schema and validates the result.
 3. A `READY` marker is written and the app restarts. At the next process start, before anything opens the
@@ -236,3 +237,33 @@ more generally, an INTEGER or REAL column must hold a JSON number, never a strin
 token (so `50000000000000001e-16` is refused, not rounded to 5); a REAL column also accepts a whole-number token such
 as `2`. A backup of an older version is
 migrated as usual, `formatVersion` stays 1.
+
+Schema version 12 (weekly quotas, decided 2026-12-13) added `plan_link.target_type` (`session` or `quota`; links of
+an older backup become `session`) and the table `plan_week`: one row per finished week of a plan. Its `content`
+(JSON) is the record of that week, and the source of its quota totals and of its weekly balance (spec 3.4 says what
+the app still takes from the current plan, such as week type and phase, or from the target pinned to a workout):
+`planId`, `start`, `end`, the
+quotas it asked for with their wording and template name, `counts` (each workout that counted: `kind`, `id`,
+`localDate`, the quota's internal ID and `countedBy`), `pausedDays`, `notOwed` (quotas a workout was assigned to that
+no longer applied that week) and `sessions` (the dated sessions due in the week: `key`, `internalId`, `localDate`,
+the session as planned or as pinned, `completed`, and `doneKind`/`doneId` of the workout that completed it).
+
+Where counts live: the counts of a stored week are in its `content`, also the automatic ones. `plan_link` holds links
+to dated sessions and quotas: what the user started from or assigned, revoked rows for "do not count", and, outside
+stored weeks, the automatic counts of the running week, which the app writes as links (`countedBy` `automatic`)
+before every plan change so that no change moves them. When that week is stored later, those counts are copied into
+its `content`; the link rows stay. Deleting a plan deletes its `plan_week` rows and every `plan_link` row with its
+`plan_id`.
+
+Before writing a backup the app stores every week that has ended; if that fails, no backup is written. A backup is
+the only way this history travels: a plan export carries the current plan only. The migration from version 11 to 12
+also removes `plan_link` rows whose workout no longer exists.
+
+A restore refuses a backup where a `plan_week` row does not belong to a plan with revisions, where weeks of one plan
+overlap, where `content` cannot be read or names another plan, start or end than its row, where a week is longer than
+seven days or a count, dated session or paused day lies outside it, where a count names a quota the week does not
+have or a workout is counted twice, where a stored week counts or completes a session with a workout that does not
+exist or is not finished, where one workout is claimed by two stored weeks (of the same or another plan), where a
+`plan_link` names a workout that does not exist, or where a workout has more than one link in force. The app runs the
+same check on the data it is about to write before every backup: a backup that a restore would refuse is not
+written, not reported as made, and no older backup is removed for it. `formatVersion` stays 1.

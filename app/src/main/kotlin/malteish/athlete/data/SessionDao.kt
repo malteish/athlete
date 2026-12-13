@@ -89,11 +89,19 @@ interface SessionDao {
     @Insert
     suspend fun insertPlanLink(link: PlanLinkEntity)
 
-    /** A new session from the plan and its link, written together. */
+    @Query(SESSION_TAKEN_SQL)
+    suspend fun planSessionTaken(planId: String, internalId: String, kind: String, activityId: String): Boolean
+
+    /**
+     * A new session from the plan and its link, written together. A link to a dated session another workout holds
+     * already ([SESSION_TAKEN_SQL]) writes nothing and returns false; a quota takes any number of workouts.
+     */
     @Transaction
-    suspend fun insertSessionWithLink(session: SessionEntity, link: PlanLinkEntity) {
+    suspend fun insertSessionWithLink(session: SessionEntity, link: PlanLinkEntity): Boolean {
+        if (link.targetType == LINK_SESSION && planSessionTaken(link.planId, link.sessionInternalId, link.activityKind, link.activityId)) return false
         insertSession(session)
         insertPlanLink(link)
+        return true
     }
 
     @Query("SELECT * FROM session WHERE id = :id")
@@ -299,9 +307,14 @@ interface SessionDao {
     @Query("SELECT MAX(start_utc_ms) FROM session")
     suspend fun lastStartUtcMs(): Long?
 
-    /** Removes the session and every row that belongs to it. Raw files are removed by the caller. */
+    /** Plan links of an endurance session (spec 3.3: deleting is final, links included). */
+    @Query("DELETE FROM plan_link WHERE activity_kind = 'endurance' AND activity_id = :id")
+    suspend fun deletePlanLinks(id: String)
+
+    /** Removes the session and every row that belongs to it, its plan links too. Raw files are removed by the caller. */
     @Transaction
     suspend fun deleteSession(id: String) {
+        deletePlanLinks(id)
         deleteEvents(id)
         deleteHr(id)
         deleteFixes(id)

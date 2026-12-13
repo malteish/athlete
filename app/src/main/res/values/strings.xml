@@ -179,7 +179,7 @@
     <string name="raw_none">No ECG or acceleration recorded.</string>
     <string name="raw_files_total">Raw files on this phone</string>
     <string name="delete_title">Delete session?</string>
-    <string name="delete_text">The session from %1$s is deleted permanently: %2$d heart-rate values, %3$d location fixes, the raw files (%4$s), entries and corrections. There are no plan links yet. Backups and files you already exported or shared still contain it.</string>
+    <string name="delete_text">The session from %1$s is deleted permanently: %2$d heart-rate values, %3$d location fixes, the raw files (%4$s), entries and corrections. %5$s Backups and files you already exported or shared still contain it.</string>
 
     <!-- Plan -->
     <string name="plan_title">Plans</string>
@@ -543,6 +543,8 @@
     <string name="backup_fail_recording">Backups wait while a session or morning measurement is recording.</string>
     <string name="backup_fail_passphrase">The stored passphrase cannot be read. Please set the passphrase again.</string>
     <string name="backup_fail_verify">The written file did not read back correctly and was deleted. The previous backup is kept.</string>
+    <string name="backup_fail_invalid">The app\'s data did not pass the check a restore makes, so this backup could never be restored. No backup was written; the previous backups are kept.</string>
+    <string name="backup_fail_plan_weeks">Finished plan weeks could not be saved before the backup. No backup was written; the previous backups are kept.</string>
     <string name="backup_fail_already_running">A backup or restore was already running, so no new backup was started.</string>
     <string name="backup_fail_write">Writing the backup failed. The previous backup is kept.</string>
     <string name="today_backup_title">Backup needs attention</string>
@@ -655,7 +657,7 @@
     <string name="strength_date_label">Date (YYYY-MM-DD)</string>
     <string name="strength_delete_template">Delete template</string>
     <string name="strength_delete_template_text">The template is removed. Workouts started from it are not changed.</string>
-    <string name="strength_delete_text">The workout with all its sets, notes and corrections is deleted for good. Copies in existing backups and exports are not affected.</string>
+    <string name="strength_delete_text">The workout with all its sets, notes and corrections is deleted for good. %1$s Copies in existing backups and exports are not affected.</string>
     <string name="strength_delete_title">Delete this workout?</string>
     <string name="strength_delete_workout">Delete workout</string>
     <string name="strength_duration">Duration</string>

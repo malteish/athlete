@@ -27,6 +27,8 @@ fun Phase.toExchangeJson(): JsonObject = exchangeJson.encodeToJsonElement(this) 
 
 fun Week.toExchangeJson(): JsonObject = exchangeJson.encodeToJsonElement(this) as JsonObject
 
+fun Quota.toExchangeJson(): JsonObject = exchangeJson.encodeToJsonElement(this) as JsonObject
+
 /** Operations of one local edit; [toString] gives the `operations` list [PlanExchange.editLocally] takes. */
 class EditOperations(val operations: List<JsonObject>) {
     override fun toString(): String = JsonArray(operations).toString()
@@ -176,6 +178,77 @@ object PlanEdits {
     fun removeWeek(state: PlanState, weekKey: String): EditResult {
         if (EntityId(EntityKind.WEEK, weekKey) !in state) return EditResult.Refused(REFUSED_UNKNOWN)
         return EditResult.Ok(EditOperations(listOf(remove(EntityKind.WEEK, weekKey))))
+    }
+
+    /**
+     * Adds or replaces a weekly quota, keeping its key and position; a new one goes to the end. Replacing goes through
+     * the same checks as an import, so a template that no longer exists has to be cleared or replaced in the same edit.
+     */
+    fun putQuota(state: PlanState, quota: Quota): EditOperations {
+        val id = EntityId(EntityKind.QUOTA, quota.key)
+        val order = state.int(id, FIELD_ORDER) ?: state.entities.keys.count { it.kind == EntityKind.QUOTA }
+        val value = JsonObject(quota.toExchangeJson() + (FIELD_ORDER to JsonPrimitive(order)))
+        return EditOperations(buildList {
+            if (id in state) add(remove(EntityKind.QUOTA, quota.key))
+            add(add(EntityKind.QUOTA, value))
+        })
+    }
+
+    fun removeQuota(state: PlanState, quotaKey: String): EditResult {
+        if (EntityId(EntityKind.QUOTA, quotaKey) !in state) return EditResult.Refused(REFUSED_UNKNOWN)
+        return EditResult.Ok(EditOperations(listOf(remove(EntityKind.QUOTA, quotaKey))))
+    }
+
+    /**
+     * Copies a quota under a new key and [title]; the copy goes to the end. [everUsed]: every quota key the plan ever
+     * had ([newQuotaKey]).
+     */
+    fun copyQuota(state: PlanState, quotaKey: String, title: String, everUsed: Set<String> = emptySet()): EditResult {
+        val id = EntityId(EntityKind.QUOTA, quotaKey)
+        if (id !in state) return EditResult.Refused(REFUSED_UNKNOWN)
+        val source = state.toQuota(id)
+        return EditResult.Ok(putQuota(state, source.copy(key = newQuotaKey(state, title, everUsed), title = title)))
+    }
+
+    /**
+     * The key for a quota created in the app: derived from [title], and never one the plan has had before ([everUsed],
+     * the keys that were ever given an internal ID), so a new quota never takes over a removed one's identity and its
+     * counted workouts. An import or an undo that brings a key back means the same quota again (spec 3.5, Identität).
+     */
+    fun newQuotaKey(state: PlanState, title: String, everUsed: Set<String>): String =
+        uniqueKey(title, everUsed + state.entities.keys.filter { it.kind == EntityKind.QUOTA }.map { it.key })
+
+    /**
+     * [operations] of a local edit, checked against the plan as it is when the edit is committed: an `add` of a quota
+     * without a `remove` of the same key before it creates a new quota, and a new quota always gets a fresh identity. If
+     * its key is in the plan now or was ever used ([everUsed]), it is given [newQuotaKey] of its title instead, so an
+     * edit prepared before another change can never bring back a retired quota and its counts. Import and undo restore
+     * keys on purpose and do not go through this. Returns the operations and the keys that were changed (old to new).
+     */
+    fun freshQuotaKeys(state: PlanState, operations: EditOperations, everUsed: Set<String>): Pair<EditOperations, Map<String, String>> {
+        val removed = HashSet<String>()
+        val renamed = linkedMapOf<String, String>()
+        val taken = everUsed.toMutableSet()
+        val out = operations.operations.map { op ->
+            val entity = (op["entity"] as? JsonPrimitive)?.content
+            val kind = (op["op"] as? JsonPrimitive)?.content
+            if (entity != EntityKind.QUOTA.id) return@map op
+            if (kind == "remove") (op["id"] as? JsonPrimitive)?.content?.let { removed += it }
+            if (kind != "add") return@map op
+            val value = op["value"] as? JsonObject ?: return@map op
+            val key = (value["key"] as? JsonPrimitive)?.content ?: return@map op
+            if (key in removed) return@map op
+            if (key !in taken && EntityId(EntityKind.QUOTA, key) !in state) {
+                taken += key
+                return@map op
+            }
+            val title = (value["title"] as? JsonPrimitive)?.content ?: key
+            val fresh = uniqueKey(title, taken + state.entities.keys.filter { it.kind == EntityKind.QUOTA }.map { it.key })
+            taken += fresh
+            renamed[key] = fresh
+            add(EntityKind.QUOTA, JsonObject(value + ("key" to JsonPrimitive(fresh))))
+        }
+        return EditOperations(out) to renamed
     }
 
     /** A key derived from [base] that is not in [taken]: `base`, then `base-2`, `base-3`, … */

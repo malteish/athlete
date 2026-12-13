@@ -50,7 +50,8 @@ interface DayDao {
     @Query("SELECT local_date FROM day_entry WHERE pause IN ('sick', 'travel', 'pause')")
     suspend fun pausedDates(): List<String>
 
-    @Upsert
+    /** Replace, not @Upsert: nothing refers to a day_entry row, and replace does not depend on reading SQLite's message. */
+    @Insert(onConflict = androidx.room3.OnConflictStrategy.REPLACE)
     suspend fun putDay(row: DayEntryEntity)
 
     @Query("DELETE FROM day_entry WHERE local_date = :date")

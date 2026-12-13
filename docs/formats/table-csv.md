@@ -46,7 +46,7 @@ week_start,run [min],walk [min],aerobic [min],endurance_sessions [count],strengt
 | view | columns |
 | --- | --- |
 | `volumes` | `week_start`, `run [min]`, `walk [min]`, `aerobic [min]`, `endurance_sessions [count]`, `strength_workouts [count]` |
-| `plan-vs-actual-<planId>` | `week_start`, `planned_date`, `session_key`, `title`, `status` (`completed`/`open`), `plan_changed_since` (`true`/`false`, empty for open sessions) |
+| `plan-vs-actual-<planId>` | `week_start`, `planned_date`, `session_key`, `title`, `status` (`completed`/`open`/`paused`), `plan_changed_since` (`true`/`false`, empty for open sessions). A weekly quota is a row with `session_key` `quota:<key>`, no `planned_date`, and `status` written as counted of asked, e.g. `3 of 2`, followed by `, removed` (no longer in the plan that week; nothing open) or `, paused`. Weeks are the plan's weeks (a plan week, else Monday to Sunday, shorter next to a plan week). |
 | `goal-<key>` (process goal) | `week_start`, `sessions [count]` (empty: no entries), `target [count]`, `state` (`reached`, `not_reached`, `no_entries`) |
 | `goal-<key>` (performance or event goal) | `date`, `<metric> [<unit>]`, `note` |
 | `morning-notes` | `local_date`, `start_time` (HH:mm, local), `protocol`, `validity` (`valid`, `too_many_artifacts`, `too_short`, `interrupted`, `no_rr`, `pending`), `counted_for_baseline` (`true`/`false`: the day's first valid measurement, if its protocol is the one in effect that day), `resting_hr [bpm]`, `rmssd [ms]`, `ln_rmssd [ln ms]`, `baseline_position` (`below`, `within`, `above`, `not_enough_data`; empty when not valid), `note`, `feeling` (`1`–`5`, empty for none) |

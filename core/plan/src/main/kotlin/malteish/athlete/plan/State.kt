@@ -136,7 +136,10 @@ fun PlanState.toEntityJson(id: EntityId): JsonObject {
             id.kind == EntityKind.PLAN -> entities.keys.filter { it.kind == childKind }.sortedWith(topLevelOrder(childKind))
             else -> children(id).filter { it.kind == childKind }
         }
-        if (members.isNotEmpty() || id.kind == EntityKind.PLAN) out[childKind.collection!!] = JsonArray(members.map(::toEntityJson))
+        // Quotas were added to format v1 later: an empty list is left out so that plans without
+        // quotas stay byte-identical (same revision ids) and readable by older app versions.
+        val optional = childKind == EntityKind.QUOTA || id.kind != EntityKind.PLAN
+        if (members.isNotEmpty() || !optional) out[childKind.collection!!] = JsonArray(members.map(::toEntityJson))
     }
     return JsonObject(out)
 }
@@ -147,6 +150,7 @@ fun PlanState.toPlanJson(): JsonObject = toEntityJson(EntityId.PLAN)
 private fun PlanState.topLevelOrder(kind: EntityKind): Comparator<EntityId> = when (kind) {
     EntityKind.PHASE -> siblingOrder()
     EntityKind.WEEK -> compareBy({ string(it, "startDate") }, { it.key })
+    EntityKind.QUOTA -> siblingOrder()
     else -> compareBy({ string(it, "localDate") }, { it.key })
 }
 
@@ -155,5 +159,12 @@ fun PlanState.toPlan(): Plan = planJson.decodeFromJsonElement(toPlanJson())
 
 /** Typed view of one session with its steps or set specifications. */
 fun PlanState.toSession(id: EntityId): Session = planJson.decodeFromJsonElement(toEntityJson(id))
+
+/** Typed view of one quota. */
+fun PlanState.toQuota(id: EntityId): Quota = planJson.decodeFromJsonElement(toEntityJson(id))
+
+/** Quotas of a plan state in their order. */
+fun PlanState.quotas(): List<Quota> =
+    entities.keys.filter { it.kind == EntityKind.QUOTA }.sortedWith(siblingOrder()).map(::toQuota)
 
 internal fun JsonElement?.orNullIfJsonNull(): JsonElement? = if (this is JsonNull) null else this
