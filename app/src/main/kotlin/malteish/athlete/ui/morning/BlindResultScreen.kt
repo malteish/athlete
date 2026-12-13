@@ -161,7 +161,7 @@ fun NoteEditor(
     val editor = rememberSaveable(
         id,
         saver = Saver<NoteEditorView, String>(
-            save = { it.field },
+            save = { it.saved },
             restore = { vm.openNoteEditor(id, stored = stored, restored = it) },
         ),
     ) { vm.openNoteEditor(id, stored = stored, restored = null) }

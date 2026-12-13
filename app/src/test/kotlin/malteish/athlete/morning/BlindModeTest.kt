@@ -1027,6 +1027,69 @@ class BlindModeTest {
     }
 
     @Test
+    fun restoredTextLeftBehindIsStoredByARevealBeforeTheValuesShow() = writerTest { scope ->
+        val settings = FakeSettings("on:p1", ready = false)
+        val mode = HrvBlindMode(settings)
+        val notes = FakeNotes().apply { rows["m"] = NoteFields("A", "A", 50, null) to "p1" }
+        val w = BlindNoteWriter(notes, mode, scope, clock = { 9 })
+        // Restored while the setting is still unread; the user goes back before it is read and never reopens the field.
+        val e = view(w, "m", stored = "A", restored = "B")
+        e.show(BlindMode.Loading)
+        e.close()
+        settings.gate.complete(Unit)
+        assertEquals(p1, mode.current())
+        // A write that fails keeps the values hidden.
+        notes.failNotes = true
+        assertIs<UnsavedNotesException>(w.setBlind(false, p1).exceptionOrNull())
+        assertEquals(p1, mode.mode.value)
+        assertEquals("A", notes.rows.getValue("m").first.note)
+        // The field, opened again, shows the text as failed, to save again or discard.
+        val again = view(w, "m", stored = "A")
+        assertEquals("B", again.field)
+        assertEquals(NoteStatus.FAILED, again.status)
+        again.close()
+        // Once it can be written, the reveal stores it as blind and only then shows the values.
+        notes.failNotes = false
+        assertTrue(w.setBlind(false, p1).isSuccess)
+        assertEquals(NoteFields("B", "B", 9, null), notes.rows.getValue("m").first)
+        assertEquals(BlindMode.Off, mode.mode.value)
+    }
+
+    @Test
+    fun aRotationWhileADiscardRunsDoesNotBringTheDiscardedTextBack() = writerTest { scope ->
+        val settings = FakeSettings("on:p1")
+        val mode = HrvBlindMode(settings)
+        val notes = FakeNotes().apply { rows["m"] = NoteFields("A", "A", 50, null) to "p1" }
+        val w = writer(notes, mode, scope)
+        val old = view(w, "m", stored = "A")
+        old.show(p1)
+        assertTrue(old.type("B", p1))
+        notes.failNotes = true
+        assertTrue(old.save(p1))
+        w.writes.first { it["m"]?.status == NoteWrite.Status.FAILED }
+        notes.failNotes = false
+        // "Discard" tapped and slow; the screen rotates: state is saved, the old view closes, and the discard
+        // finishes before the new view opens.
+        notes.readHold = CompletableDeferred()
+        notes.readWaiting = CompletableDeferred()
+        val discarded = scope.async { old.discard() }
+        notes.readWaiting!!.await()
+        val saved = old.saved
+        assertNull(saved, "nothing is saved of a text being discarded")
+        old.close()
+        notes.readHold!!.complete(Unit)
+        assertTrue(discarded.await())
+        val recreated = view(w, "m", stored = "A", restored = saved)
+        recreated.show(p1)
+        assertNull(recreated.seed)
+        assertEquals("A", recreated.field)
+        recreated.close()
+        assertTrue(w.setBlind(false, p1).isSuccess)
+        assertEquals(NoteFields("A", "A", 50, null), notes.rows.getValue("m").first)
+        assertTrue(notes.writes.isEmpty())
+    }
+
+    @Test
     fun aDiscardIsRefusedWhileARetryRunsAndTheFieldShowsWhatIsStored() = writerTest { scope ->
         val settings = FakeSettings("on:p1")
         val mode = HrvBlindMode(settings)

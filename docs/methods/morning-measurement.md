@@ -150,7 +150,9 @@ Today. Switching it off asks first, because it shows every value at once.
   an unsaved draft. While the writer does not admit it (setting not read yet, a reveal under way) the view keeps it,
   shows it as not saved, and offers it again at every change of the mode shown and of admission (a counter that
   grows at every change, `admission`), also after a reveal failed; a view closed before that parks it for the next
-  view of the measurement in the same process. A write to a measurement that no longer exists stores nothing, is
+  view of the measurement in the same process, and a reveal hands parked text over itself (stored before any value
+  shows; a failure blocks the reveal). While a discard runs, the field text is not put into saved instance state, so a
+  screen recreated after the discard finished shows the stored note. A write to a measurement that no longer exists stores nothing, is
   not reported as stored (status "deleted", for notes and ratings), drops the session, does not block a reveal, and
   the result screen says the measurement was deleted and closes. Saving the same text or rating again
   after a failure is a retry and keeps the classification and time of the failed attempt. The editor shows the

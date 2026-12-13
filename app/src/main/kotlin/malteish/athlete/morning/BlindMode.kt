@@ -914,6 +914,20 @@ class BlindNoteWriter internal constructor(
                 val blinding = admitLocked(s.under) ?: continue // typed under another mode: never admitted now
                 enqueueNoteLocked(s, blinding)
             }
+            // Restored text a view parked without ever handing it over (screen left before the setting was read) is
+            // handed over too, as typed under the mode being revealed; a failure blocks the reveal like any other.
+            for ((id, text) in parked.toList()) {
+                parked.remove(id)
+                val existing = sessions[id]
+                // A session with newer text or work of its own wins over the parked text.
+                if (existing != null && (existing.deleted || existing.discarding || existing.dirty || existing.inFlight > 0 || existing.failed != null)) continue
+                val blinding = admitLocked(from) ?: continue
+                val s = existing ?: NoteSession(id, "").also { sessions[id] = it }
+                if (s.text == text && existing != null) continue
+                s.text = text
+                s.under = from
+                enqueueNoteLocked(s, blinding)
+            }
             // (a) From now on nothing more is admitted under hidden values; (c) everything admitted is queued before this.
             closed = true
             _revealing.value = true
@@ -947,7 +961,7 @@ class BlindNoteWriter internal constructor(
  * session as an unsaved draft ([show]). Until the writer takes it (it declines while the setting is not read, during
  * a reveal, or on a screen left over), the view keeps it, shows it as not saved, and offers it again at every change
  * of the mode shown or of [BlindNoteWriter.admission]; it is never dropped silently (a view closing with it parks it
- * for the next view of the measurement).
+ * for the next view of the measurement, and a reveal hands parked text over itself before any value shows).
  */
 class NoteEditorView internal constructor(private val writer: BlindNoteWriter, val id: String, stored: String?, restored: String?) {
     val session: NoteSession
@@ -972,6 +986,12 @@ class NoteEditorView internal constructor(private val writer: BlindNoteWriter, v
 
     /** A discard is under way: the field takes no input until the writer answers. */
     val discarding: Boolean get() = session.discarding
+
+    /**
+     * What goes into saved state: the field text, but nothing while a discard runs – the text is about to be dropped,
+     * and a view recreated after the discard finished must not bring it back as a restored draft.
+     */
+    val saved: String? get() = if (discarding) null else field
 
     /** The measurement no longer exists. */
     val deleted: Boolean get() = session.deleted
