@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
@@ -22,12 +23,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import malteish.athlete.R
 import malteish.athlete.data.MorningMeasurementEntity
+import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.Feeling
 import malteish.athlete.morning.FeelingFields
 import malteish.athlete.morning.FeelingHistory
 import malteish.athlete.morning.FeelingPickerState
 import malteish.athlete.morning.NoteWrite
 import malteish.athlete.morning.feelingPickerState
+import malteish.athlete.morning.feelingTapSubmits
 import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
@@ -54,16 +57,18 @@ fun feelingText(res: Resources, feeling: Int?): String = when (feeling) {
 }
 
 /**
- * The scale with one tap per point; a pick is saved at once through the ordered writer (classified blind or not like
- * a note), and can be changed or cleared. [stored] is the rating as loaded. What is marked comes from
- * [feelingPickerState]: the picker's own submission while it is saving or has failed, else exactly what is stored.
- * Nothing of a pick is kept in saved state, so after the app was restarted the picker shows what is stored (a write
- * still running when the process ends is lost, as for notes). A failed save says so, with "save again" (the same
- * submission again, classified as the original) and "discard", which drops the failed write (so it no longer keeps
- * the values hidden) and shows what is stored.
+ * The scale with one tap per point; a pick is saved at once through the ordered writer, handed over with the mode the
+ * screen shows ([under]), which decides whether it counts as blind; the writer declines a pick from a screen that no
+ * longer matches blind mode (the picker then keeps showing what is stored). [stored] is the rating as loaded. What
+ * is marked comes from [feelingPickerState]: the picker's own submission while it is saving or has failed, else
+ * exactly what is stored. Nothing of a pick is kept in saved state, so after the app was restarted the picker shows
+ * what is stored (a write still running when the process ends is lost, as for notes). A failed save says so, with
+ * "save again" (the same submission again, classified and dated as the original) and "discard", which drops the
+ * failed write (so it no longer keeps the values hidden) and shows what is stored. [readOnly]: shown, but takes no
+ * taps (while the values are about to be shown).
  */
 @Composable
-fun FeelingPicker(id: String, stored: Int?, vm: MorningViewModel) {
+fun FeelingPicker(id: String, stored: Int?, vm: MorningViewModel, under: BlindMode, readOnly: Boolean = false) {
     val res = LocalResources.current
     val writes by vm.feelingWrites.collectAsStateWithLifecycle()
     val known by vm.storedFeelings.collectAsStateWithLifecycle()
@@ -73,8 +78,15 @@ fun FeelingPicker(id: String, stored: Int?, vm: MorningViewModel) {
         mutableStateOf(write?.takeIf { it.status == NoteWrite.Status.SAVING || it.status == NoteWrite.Status.FAILED }?.seq)
     }
     val state = feelingPickerState(id, stored, known, latest, write)
+    val shownUnder by rememberUpdatedState(under)
+    val storedNow by rememberUpdatedState(stored)
     fun pick(value: Int?) {
-        latest = vm.saveFeeling(id, value)
+        vm.saveFeeling(id, value, shownUnder)?.let { latest = it }
+    }
+    // Decided by the state as of now, not as of the last composition: a second quick tap sees the first one.
+    fun tap(value: Int?) {
+        val now = feelingPickerState(id, storedNow, vm.storedFeelings.value, latest, vm.feelingWrites.value[id])
+        if (feelingTapSubmits(value, now)) pick(value)
     }
     FlowRow(
         Modifier.fillMaxWidth().selectableGroup(),
@@ -83,13 +95,14 @@ fun FeelingPicker(id: String, stored: Int?, vm: MorningViewModel) {
         Feeling.RANGE.forEach { v ->
             ChoiceChip(
                 selected = state.shown == v,
-                onClick = { if (state.shown != v || state.status == FeelingPickerState.Status.FAILED) pick(v) },
+                onClick = { tap(v) },
                 label = { Text(feelingText(res, v)) },
+                enabled = !readOnly,
             )
         }
     }
     if (state.shown != null) {
-        TextButton(onClick = { pick(null) }) { Text(stringResource(R.string.feeling_clear)) }
+        TextButton(onClick = { tap(null) }, enabled = !readOnly) { Text(stringResource(R.string.feeling_clear)) }
     } else {
         Muted(stringResource(R.string.feeling_none))
     }
@@ -98,8 +111,8 @@ fun FeelingPicker(id: String, stored: Int?, vm: MorningViewModel) {
             Text(stringResource(R.string.feeling_failed), color = MaterialTheme.colorScheme.error)
             // Wraps, so both buttons fit with large fonts on a narrow screen.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { pick(state.shown) }) { Text(stringResource(R.string.feeling_retry)) }
-                TextButton(onClick = { vm.discardFeeling(id) }) { Text(stringResource(R.string.feeling_discard)) }
+                Button(onClick = { pick(state.shown) }, enabled = !readOnly) { Text(stringResource(R.string.feeling_retry)) }
+                TextButton(onClick = { vm.discardFeeling(id) }, enabled = !readOnly) { Text(stringResource(R.string.feeling_discard)) }
             }
         }
         FeelingPickerState.Status.SAVING -> Muted(stringResource(R.string.blind_note_saving))
@@ -131,6 +144,7 @@ fun BlindFeelingLines(m: MorningMeasurementEntity, zone: ZoneId) {
             h.editedUtcMs?.let { stringResource(R.string.feeling_given_after_at, Format.dateTime(it, zone)) }
                 ?: stringResource(R.string.feeling_given_after),
         )
+        is FeelingHistory.ClearedAfterReveal -> Muted(stringResource(R.string.feeling_cleared_after, Format.dateTime(h.clearedUtcMs, zone)))
     }
 }
 
@@ -148,4 +162,5 @@ fun feelingListLines(res: Resources, h: FeelingHistory): List<String> = when (h)
         res.getString(R.string.feeling_table_cleared),
     )
     is FeelingHistory.AfterReveal -> listOf(res.getString(R.string.feeling_table_after, feelingText(res, h.feeling)))
+    is FeelingHistory.ClearedAfterReveal -> listOf(res.getString(R.string.feeling_table_cleared))
 }

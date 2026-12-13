@@ -71,41 +71,32 @@ class HrvBlindMode @Inject constructor(private val settings: SettingDao) {
         return _mode.value
     }
 
-    /** Switches blind mode; switching it on starts a new blind period. Staying on keeps the period. */
-    internal suspend fun set(on: Boolean, newPeriod: () -> String = ::newPeriodId) {
+    /**
+     * Switches blind mode on, starting a new blind period; staying on keeps the period. Only through
+     * [BlindNoteWriter.setBlind], which orders it behind a reveal in progress.
+     */
+    internal suspend fun switchOn(newPeriod: () -> String = ::newPeriodId) {
         loaded.await()
         lock.withLock {
-            val current = _mode.value
-            if (on && current is BlindMode.On) return
-            if (!on && current == BlindMode.Off) return
-            val next = if (on) BlindMode.On(newPeriod()) else BlindMode.Off
+            if (_mode.value is BlindMode.On) return
+            val next = BlindMode.On(newPeriod())
             settings.put(SettingEntity(KEY, encode(next)))
             _mode.value = next
         }
     }
 
     /**
-     * Switches blind mode off, but only if [allowed] still holds at the very moment the values become visible:
-     * [allowed] is checked under [gate] together with that moment, so a caller that takes [gate] for its own
-     * bookkeeping (see [BlindNoteWriter]) can never slip in between. Returns whether it switched off. The setting is
-     * stored first; if [allowed] fails after that, the stored setting is put back and the values were never shown.
+     * Stores `off` and then shows the values, if the setting is still [expected]; returns whether it switched. Only
+     * through [BlindNoteWriter.setBlind], after everything given while the values were hidden has been stored. If
+     * storing fails, nothing changes and the values stay hidden.
      */
-    internal suspend fun switchOff(gate: Any, allowed: () -> Boolean): Boolean {
+    internal suspend fun switchOff(expected: BlindMode): Boolean {
         loaded.await()
         lock.withLock {
-            val current = _mode.value
-            if (current == BlindMode.Off) return true
-            if (current !is BlindMode.On) {
-                // Unreadable setting: no write is ever classified blind under it (stillBlind needs On), nothing to guard.
-                settings.put(SettingEntity(KEY, encode(BlindMode.Off)))
-                _mode.value = BlindMode.Off
-                return true
-            }
-            if (!synchronized(gate) { allowed() }) return false
+            if (_mode.value != expected || expected == BlindMode.Off) return false
             settings.put(SettingEntity(KEY, encode(BlindMode.Off)))
-            val switched = synchronized(gate) { allowed().also { if (it) _mode.value = BlindMode.Off } }
-            if (!switched) settings.put(SettingEntity(KEY, encode(current)))
-            return switched
+            _mode.value = BlindMode.Off
+            return true
         }
     }
 
@@ -229,6 +220,9 @@ sealed interface FeelingHistory {
     /** Taken blind, but rated only after the values could be seen. */
     data class AfterReveal(val feeling: Int, val editedUtcMs: Long?) : FeelingHistory
 
+    /** Taken blind without a blind rating (none given, or cleared while blind); rated later and then cleared. */
+    data class ClearedAfterReveal(val clearedUtcMs: Long) : FeelingHistory
+
     companion object {
         fun of(f: FeelingFields, blindMeasurement: Boolean): FeelingHistory {
             val blind = f.blindFeeling
@@ -236,7 +230,7 @@ sealed interface FeelingHistory {
             val edited = f.feelingEditedUtcMs
             return when {
                 !blindMeasurement -> f.feeling?.let { Plain(it) } ?: None
-                blind == null || blindAt == null -> f.feeling?.let { AfterReveal(it, edited) } ?: None
+                blind == null || blindAt == null -> f.feeling?.let { AfterReveal(it, edited) } ?: edited?.let { ClearedAfterReveal(it) } ?: None
                 edited == null -> BlindOnly(blind, blindAt)
                 f.feeling == null -> BlindThenCleared(blind, blindAt, edited)
                 else -> BlindThenChanged(blind, blindAt, f.feeling, edited)
@@ -272,11 +266,28 @@ private class DaoNoteStorage(private val dao: MorningDao) : NoteStorage {
 }
 
 /**
- * Saves morning notes and feeling ratings and switches blind mode through one ordered queue, so writes finish in the
- * order they were made (the last one wins) and showing the values waits for every note and rating saved before. A
- * write is classified as blind or not by the mode at the moment it was saved, not when it completes. The queue lives
- * with the app, so a save started while a screen closes still finishes. Notes and ratings are written separately
- * (one does not overwrite the other) but by the same rules; "note" below covers both unless said otherwise.
+ * Saves morning notes and feeling ratings and switches blind mode. Notes and ratings are written through one ordered
+ * queue, so writes finish in the order they were made (the last one wins); notes and ratings are written separately
+ * (one does not overwrite the other) but by the same rules; "note" below covers both unless said otherwise. The
+ * queues live with the app, so a save started while a screen closes still finishes.
+ *
+ * Blind or not is decided when the screen hands a note over, from the mode the screen showed then ("under"), never
+ * from the mode when the write runs:
+ * - Given on a screen showing the values (under [BlindMode.Off]): an ordinary note, always taken.
+ * - Given on a screen hiding the values: taken ("admitted") only while the setting is still in the blind period the
+ *   screen showed (or still unread, if the screen showed that) and no reveal has closed admission; it is then blind
+ *   for a measurement of that period. Otherwise it is declined: nothing is stored, the call returns null, and the
+ *   screen keeps showing what is stored. So a screen left over from before a reveal or a new period never stores
+ *   anything as blind.
+ *
+ * Showing the values ([setBlind] false, the "reveal") is one ordered operation bound to the period it was asked for:
+ * (a) close admission ([revealing]; blind screens become read-only), (b) turn every editor draft not handed over yet
+ * into a submission, (c) wait until every admitted note is stored, retrying failed ones – if one still fails, admission
+ * reopens, the values stay hidden and the reveal fails with [UnsavedNotesException] – and only then (d) store `off` once
+ * and show the values; if storing fails, admission reopens, the values stay hidden and it fails with
+ * [BlindSettingNotSavedException]. Nothing is written back afterwards: `off` is never stored while an admitted note is
+ * neither stored nor discarded, so the values stay hidden after a restart in every state before (d). The only loss is
+ * the documented one: input still in memory when the process ends.
  */
 @Singleton
 class BlindNoteWriter internal constructor(
@@ -288,13 +299,18 @@ class BlindNoteWriter internal constructor(
     @Inject constructor(dao: MorningDao, blindMode: HrvBlindMode) :
         this(DaoNoteStorage(dao), blindMode, CoroutineScope(SupervisorJob() + Dispatchers.IO), System::currentTimeMillis)
 
-    private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    /** Note and rating writes, in order. */
+    private val writeQueue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+
+    /** Blind-mode switches, in the order asked for; a reveal waits for writes, so it runs apart from [writeQueue]. */
+    private val switchQueue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
 
     init {
-        scope.launch { for (op in queue) op() }
+        scope.launch { for (op in writeQueue) op() }
+        scope.launch { for (op in switchQueue) op() }
     }
 
-    private fun <T> enqueue(block: suspend () -> T): Deferred<Result<T>> {
+    private fun <T> enqueue(queue: Channel<suspend () -> Unit>, block: suspend () -> T): Deferred<Result<T>> {
         val done = CompletableDeferred<Result<T>>()
         // A failure goes to the caller (the screen says it was not saved); the queue goes on.
         queue.trySend { done.complete(runCatching { block() }) }
@@ -308,25 +324,45 @@ class BlindNoteWriter internal constructor(
         data class Rating(val feeling: Int?) : Change
     }
 
-    /** A note or rating write: kept with the mode it was saved under, so a retry classifies it the same way. */
-    private class Unsaved(val seq: Long, val change: Change, val modeAtSave: BlindMode, val nowUtcMs: Long)
+    /** Blind or not, fixed when a note is admitted. */
+    private sealed interface Blinding {
+        /** An ordinary note. */
+        data object No : Blinding
+
+        /** Given while the values of blind period [period] were hidden. */
+        data class In(val period: String) : Blinding
+
+        /** Given before the setting had been read: blind in the period it holds once read, if any. */
+        data object WhenRead : Blinding
+    }
+
+    /** A note or rating write, kept with its blinding and time, so a retry is classified and dated as the original. */
+    private class Unsaved(val seq: Long, val change: Change, val blinding: Blinding, val nowUtcMs: Long)
 
     /** Failed writes per measurement id and kind (a failed note and a failed rating are kept apart). */
     private data class Key(val id: String, val rating: Boolean)
 
-    private val unsavedNotes = mutableMapOf<Key, Unsaved>() // failed writes; touched only inside the queue
+    private val unsavedNotes = mutableMapOf<Key, Unsaved>() // failed writes; touched only inside [writeQueue]
     private val nextSeq = AtomicLong()
 
-    /**
-     * Taken for capturing the mode of a submission together with counting it, and by the reveal for the moment the
-     * values become visible ([HrvBlindMode.switchOff]); so a submission is either counted before that moment or
-     * captures the mode after it.
-     */
-    private val gate = Any()
-    private var hiddenQueued = 0 // submissions saved while values were hidden and not yet stored or failed; under [gate]
+    /** What a blind note editor holds: the field text and the text last handed over, as typed under [under]. */
+    private class Draft(var text: String, var reference: String, val under: BlindMode)
+
+    /** Guards admission, [closed] and [drafts]; held only briefly and never across a suspension. */
+    private val lock = Any()
+    private var closed = false
+    private val drafts = mutableMapOf<String, Draft>()
+    private val _revealing = MutableStateFlow(false)
+
     private val _storedFeelings = MutableStateFlow<Map<String, Int?>>(emptyMap())
     private val _writes = MutableStateFlow<Map<String, NoteWrite>>(emptyMap())
     private val _feelingWrites = MutableStateFlow<Map<String, FeelingWrite>>(emptyMap())
+
+    /**
+     * True while a reveal has closed admission and waits for notes to be stored: blind screens show that the values
+     * are about to be shown and take no input (a note or rating given anyway is declined).
+     */
+    val revealing: StateFlow<Boolean> = _revealing.asStateFlow()
 
     /**
      * The latest note submission per measurement id with its outcome (see [NoteWrite]). An editor reads the outcome
@@ -350,73 +386,128 @@ class BlindNoteWriter internal constructor(
         is Change.Rating -> _feelingWrites.update { FeelingWrite.record(it, id, FeelingWrite(n.seq, c.feeling, status)) }
     }
 
-    /** Saves the note of measurement [id]; the result completes once it is stored (or the write failed). */
-    fun save(id: String, text: String?): Deferred<Result<Unit>> = submit(id, text).done
+    /**
+     * Saves the note of measurement [id], given on a screen that showed blind mode [under]; the result completes once
+     * it is stored (or the write failed). Declined (see the class) it completes at once with [DeclinedException].
+     */
+    fun save(id: String, text: String?, under: BlindMode): Deferred<Result<Unit>> =
+        submit(id, text, under)?.done ?: CompletableDeferred(Result.failure(DeclinedException()))
 
-    /** Like [save], with the submission's number, by which its outcome appears in [writes]. */
-    fun submit(id: String, text: String?): NoteSubmission = submitChange(id, Change.Note(text))
+    /** Like [save], with the submission's number, by which its outcome appears in [writes]; null if declined. */
+    fun submit(id: String, text: String?, under: BlindMode): NoteSubmission? = synchronized(lock) { submitLocked(id, Change.Note(text), under) }
 
     /** Saves the feeling rating of measurement [id] (null clears it); like [save]. */
-    fun saveFeeling(id: String, feeling: Int?): Deferred<Result<Unit>> = submitFeeling(id, feeling).done
+    fun saveFeeling(id: String, feeling: Int?, under: BlindMode): Deferred<Result<Unit>> =
+        submitFeeling(id, feeling, under)?.done ?: CompletableDeferred(Result.failure(DeclinedException()))
 
-    /** Like [saveFeeling], with the submission's number, by which its outcome appears in [feelingWrites]. */
-    fun submitFeeling(id: String, feeling: Int?): NoteSubmission {
+    /** Like [saveFeeling], with the submission's number, by which its outcome appears in [feelingWrites]; null if declined. */
+    fun submitFeeling(id: String, feeling: Int?, under: BlindMode): NoteSubmission? {
         require(feeling == null || feeling in Feeling.RANGE) { "feeling $feeling outside ${Feeling.RANGE}" }
-        return submitChange(id, Change.Rating(feeling))
+        return synchronized(lock) { submitLocked(id, Change.Rating(feeling), under) }
     }
 
-    private fun submitChange(id: String, change: Change): NoteSubmission {
+    /**
+     * A blind note editor hands over its field [text] as the user types, with the text it last handed over
+     * ([reference]) and the mode its screen shows ([under]). Kept in memory, so a reveal can store it first (as
+     * blind) before any value shows. Returns false if not admitted (see the class): the editor then leaves its field
+     * as it was, so no text is ever on screen that the writer does not know about.
+     */
+    fun draft(id: String, text: String, reference: String, under: BlindMode): Boolean {
+        synchronized(lock) {
+            if (admitLocked(under) == null) return false
+            drafts[id] = Draft(text, reference, under)
+            return true
+        }
+    }
+
+    /**
+     * The editor of [id] is gone: hands over its draft if it holds text not handed over yet (admitted or declined like
+     * any note) and forgets it. A draft a reveal already took has nothing left to hand over.
+     */
+    fun closeDraft(id: String): NoteSubmission? {
+        synchronized(lock) {
+            val d = drafts.remove(id) ?: return null
+            return if (d.text == d.reference) null else submitLocked(id, Change.Note(d.text), d.under)
+        }
+    }
+
+    /** Whether a note given on a screen showing [under] is admitted now, and how it counts. Under [lock]. */
+    private fun admitLocked(under: BlindMode): Blinding? {
+        if (!under.hidesValues) return Blinding.No
+        if (closed) return null
+        val now = blindMode.mode.value
+        return when {
+            now is BlindMode.On && (under == now || under == BlindMode.Loading) -> Blinding.In(now.period)
+            now == BlindMode.Loading && under == BlindMode.Loading -> Blinding.WhenRead
+            else -> null // the values are shown already, or another blind period runs: a screen left over
+        }
+    }
+
+    private fun submitLocked(id: String, change: Change, under: BlindMode): NoteSubmission? {
+        val blinding = admitLocked(under) ?: return null
+        return enqueueLocked(id, change, blinding)
+    }
+
+    private fun enqueueLocked(id: String, change: Change, blinding: Blinding): NoteSubmission {
         val key = Key(id, change is Change.Rating)
-        val (pending, done) = synchronized(gate) {
-            val mode = blindMode.mode.value
-            val pending = Unsaved(nextSeq.incrementAndGet(), change, mode, clock())
-            val hidden = mode.hidesValues
-            if (hidden) hiddenQueued++
-            publish(id, pending, NoteWrite.Status.SAVING)
-            pending to enqueue {
-                // The same change as a failed write still pending is its retry: classified like the original.
-                val n = unsavedNotes[key]?.takeIf { it.change == change }?.let { Unsaved(pending.seq, change, it.modeAtSave, it.nowUtcMs) } ?: pending
-                try {
-                    write(id, n)
-                    unsavedNotes.remove(key)
-                    publish(id, n, NoteWrite.Status.STORED)
-                } catch (e: Throwable) {
-                    unsavedNotes[key] = n
-                    publish(id, n, NoteWrite.Status.FAILED)
-                    throw e
-                } finally {
-                    if (hidden) synchronized(gate) { hiddenQueued-- }
-                }
+        val pending = Unsaved(nextSeq.incrementAndGet(), change, blinding, clock())
+        // Handed over now: an editor holding this very text has nothing left to hand over.
+        if (change is Change.Note) drafts[id]?.let { if (it.text == change.text.orEmpty()) it.reference = it.text }
+        publish(id, pending, NoteWrite.Status.SAVING)
+        val done = enqueue(writeQueue) {
+            // The same change as a failed write still pending is its retry: classified and dated like the original.
+            val retried = unsavedNotes[key]?.takeIf { it.change == change }
+            var n = retried?.let { Unsaved(pending.seq, change, it.blinding, it.nowUtcMs) } ?: pending
+            try {
+                n = resolved(n)
+                write(id, n)
+                unsavedNotes.remove(key)
+                publish(id, n, NoteWrite.Status.STORED)
+            } catch (e: Throwable) {
+                unsavedNotes[key] = n
+                publish(id, n, NoteWrite.Status.FAILED)
+                throw e
             }
         }
         return NoteSubmission(pending.seq, done)
     }
 
     /**
-     * Drops the failed note write of [id], so it no longer blocks showing the values. Neither the stored note nor any
-     * editor text changes.
+     * Drops the failed note write of [id], so it no longer blocks showing the values; the stored note stays as it
+     * was. The editor shows the stored note [stored] again, and its draft is reset to it, so nothing of the discarded
+     * text is handed over later.
      */
-    fun discard(id: String): Deferred<Result<Unit>> = discard(Key(id, rating = false))
+    fun discard(id: String, stored: String?): Deferred<Result<Unit>> {
+        synchronized(lock) { drafts[id]?.let { it.text = stored.orEmpty(); it.reference = it.text } }
+        return discard(Key(id, rating = false))
+    }
 
     /** Drops the failed rating write of [id], like [discard]; the stored rating stays as it was. */
     fun discardFeeling(id: String): Deferred<Result<Unit>> = discard(Key(id, rating = true))
 
-    private fun discard(key: Key): Deferred<Result<Unit>> = enqueue {
+    private fun discard(key: Key): Deferred<Result<Unit>> = enqueue(writeQueue) {
         val dropped = unsavedNotes.remove(key) ?: return@enqueue
         publish(key.id, dropped, NoteWrite.Status.DISCARDED)
     }
 
+    /** [n] with a note given before the setting was read classified by the setting as read. */
+    private suspend fun resolved(n: Unsaved): Unsaved {
+        if (n.blinding != Blinding.WhenRead) return n
+        val read = (blindMode.current() as? BlindMode.On)?.let { Blinding.In(it.period) } ?: Blinding.No
+        return Unsaved(n.seq, n.change, read, n.nowUtcMs)
+    }
+
     private suspend fun write(id: String, n: Unsaved) {
-        val mode = if (n.modeAtSave == BlindMode.Loading) blindMode.current() else n.modeAtSave
+        val blindPeriod = (n.blinding as? Blinding.In)?.period
         when (val c = n.change) {
             is Change.Note -> {
                 val (fields, period) = storage.read(id) ?: return
-                val next = BlindNotes.update(fields, c.text, BlindNotes.stillBlind(period, mode), n.nowUtcMs)
+                val next = BlindNotes.update(fields, c.text, blindPeriod != null && period == blindPeriod, n.nowUtcMs)
                 if (next != fields) storage.write(id, next)
             }
             is Change.Rating -> {
                 val (fields, period) = storage.readFeeling(id) ?: return
-                val next = BlindNotes.updateFeeling(fields, c.feeling, BlindNotes.stillBlind(period, mode), n.nowUtcMs)
+                val next = BlindNotes.updateFeeling(fields, c.feeling, blindPeriod != null && period == blindPeriod, n.nowUtcMs)
                 if (next != fields) storage.writeFeeling(id, next)
                 _storedFeelings.update { it + (id to next.feeling) }
             }
@@ -435,21 +526,55 @@ class BlindNoteWriter internal constructor(
     }
 
     /**
-     * Switches blind mode after every note and rating saved before has been stored. Showing the values is refused
-     * (failure) while a note or rating write still fails, so it can never be classified after the values were seen;
-     * it can be saved again or discarded. A note or rating saved while the values are still hidden – also after the
-     * reveal was asked for – is stored (or has failed and refuses the reveal) before any value becomes visible: the
-     * reveal checks again behind it until nothing given blind is pending at the moment it switches.
+     * Switches blind mode in the order asked for. Switching on starts a new blind period (staying on keeps it).
+     * Switching off is the reveal described at the class, bound to the mode shown when it was asked for: if that is
+     * no longer the setting (switched on again meanwhile, or an earlier reveal already showed the values), it does
+     * nothing.
      */
-    suspend fun setBlind(on: Boolean): Result<Unit> {
-        if (on) return enqueue { blindMode.set(true) }.await()
-        while (true) {
-            val step = enqueue {
-                if (!flushUnsaved()) throw UnsavedNotesException()
-                blindMode.switchOff(gate) { hiddenQueued == 0 && unsavedNotes.isEmpty() }
-            }.await()
-            if (step.getOrElse { return Result.failure(it) }) return Result.success(Unit)
-            // Something given while the values were hidden is queued behind this step: let it run, then check again.
+    fun requestBlind(on: Boolean): Deferred<Result<Unit>> {
+        val seen = blindMode.mode.value
+        return enqueue(switchQueue) { if (on) switchOn() else reveal(seen) }
+    }
+
+    /** [requestBlind], waiting for the outcome. */
+    suspend fun setBlind(on: Boolean): Result<Unit> = requestBlind(on).await()
+
+    private suspend fun switchOn() {
+        try {
+            blindMode.switchOn()
+        } catch (e: Exception) {
+            throw BlindSettingNotSavedException(e)
+        }
+    }
+
+    private suspend fun reveal(seen: BlindMode) {
+        val from = blindMode.current()
+        if (from == BlindMode.Off || from != seen) return
+        val drained = synchronized(lock) {
+            // (b) Text an editor holds that was not handed over yet is handed over now, as typed under hidden values.
+            for ((id, d) in drafts) {
+                if (d.text == d.reference) continue
+                val blinding = admitLocked(d.under) ?: continue // typed under another period: declined at closeDraft
+                enqueueLocked(id, Change.Note(d.text), blinding)
+            }
+            // (a) From now on nothing more is admitted under hidden values; (c) everything admitted is queued before this.
+            closed = true
+            _revealing.value = true
+            enqueue(writeQueue) { flushUnsaved() }
+        }
+        try {
+            if (!drained.await().getOrThrow()) throw UnsavedNotesException()
+            // (d) Nothing admitted is unsaved: store `off` once, then show the values.
+            try {
+                blindMode.switchOff(from)
+            } catch (e: Exception) {
+                throw BlindSettingNotSavedException(e)
+            }
+        } finally {
+            synchronized(lock) {
+                closed = false
+                _revealing.value = false
+            }
         }
     }
 }
@@ -520,5 +645,17 @@ fun feelingPickerState(id: String, loaded: Int?, storedFeelings: Map<String, Int
     }
 }
 
+/**
+ * Whether a tap on point [value] (null: "clear") saves anything, given the picker's state [now] at the moment of the
+ * tap: not if that is what is shown already, unless the shown pick has failed (then the tap saves it again).
+ */
+fun feelingTapSubmits(value: Int?, now: FeelingPickerState): Boolean = now.shown != value || now.status == FeelingPickerState.Status.FAILED
+
 /** A note or rating could not be saved yet; values stay hidden until it is saved or discarded. */
 class UnsavedNotesException : Exception("a note or rating could not be saved")
+
+/** The blind-mode setting could not be stored; nothing changed (values hidden before stay hidden). */
+class BlindSettingNotSavedException(cause: Throwable) : Exception("the blind-mode setting could not be saved", cause)
+
+/** A note or rating given on a screen left over from before a reveal or a new blind period: not stored. */
+class DeclinedException : Exception("given on a screen that no longer matches blind mode")

@@ -846,6 +846,9 @@
     <string name="blind_position_above">above the normal range</string>
     <string name="blind_position_not_enough">not enough data yet</string>
     <string name="blind_reveal_blocked">A note or feeling rating could not be saved, so the values stay hidden. Open the measurement and save it again, or discard what was not saved.</string>
+    <string name="blind_setting_failed">The blind-mode setting could not be saved. Nothing has changed; values that were hidden stay hidden.</string>
+    <string name="blind_revealing">The values are about to be shown. Your rating and note as given so far are being saved first; until then they cannot be changed.</string>
+    <string name="feeling_cleared_after">Given after the blind period of this measurement had ended, then cleared on %1$s.</string>
     <string name="blind_note_unsaved">Not saved yet.</string>
     <string name="blind_note_discard">Discard unsaved text</string>
     <string name="feeling_1">very bad</string>

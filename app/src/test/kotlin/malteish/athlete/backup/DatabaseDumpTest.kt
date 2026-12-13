@@ -553,6 +553,9 @@ class DatabaseDumpTest {
             "\"blind_feeling\":2" to "\"blind_feeling\":0",
             "\"blind_feeling\":2" to "\"blind_feeling\":\"3\"",
             "\"blind_feeling\":2" to "\"blind_feeling\":2.5",
+            // 5.0000000000000001 and 2.0000000000000001: must not be rounded into the scale.
+            "\"feeling\":4" to "\"feeling\":50000000000000001e-16",
+            "\"blind_feeling\":2" to "\"blind_feeling\":20000000000000001e-16",
         )
         for ((i, case) in cases.withIndex()) {
             val (from, to) = case

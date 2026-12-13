@@ -52,6 +52,7 @@ import malteish.athlete.recording.SessionSummaries
 import malteish.athlete.recording.StartRequest
 import malteish.athlete.sensor.FoundSensor
 import malteish.athlete.sensor.HeartRateSensor
+import malteish.athlete.ui.morning.blindSwitchMessage
 
 /** Activity-wide state: the running session, interrupted sessions, the session list and the launch counter. */
 @HiltViewModel
@@ -75,10 +76,13 @@ class AppViewModel @Inject constructor(
     /** HRV blind mode (spec 3.11), for the whole app. */
     val hrvBlind = blindMode.mode
 
-    /** Switching off waits for notes still being saved, so they count as written blind (spec 3.11). */
+    /**
+     * Switching off stores every note and rating given while the values were hidden first, so they count as given
+     * blind (spec 3.11); if that or the setting fails, the values stay hidden and a message says why.
+     */
     fun setHrvBlind(on: Boolean) {
         viewModelScope.launch {
-            if (blindWriter.setBlind(on).isFailure) Toast.makeText(context, R.string.blind_reveal_blocked, Toast.LENGTH_LONG).show()
+            blindSwitchMessage(blindWriter.setBlind(on))?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
         }
     }
 

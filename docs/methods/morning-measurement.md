@@ -118,21 +118,38 @@ Today. Switching it off asks first, because it shows every value at once.
   note*, with the time – adding to it or clearing it included. From the moment its values could be seen the blind
   note is frozen; editing changes only the current note and records when. The feeling rating follows the same rule
   (*blind rating*, its time, a later change with its time; one shared implementation in `BlindNotes`).
-- **Saving notes and ratings.** Note and rating writes and blind-mode switches go through one ordered queue
-  (ratings are written separately from notes, by the same rules): writes finish in the order
-  they were made, "saved" appears only after the note is stored (a failure says so and keeps the text), a note is
-  classified by the mode at the moment it was saved, and switching blind mode off waits until every note saved
-  before it is stored – also one saved while the values were still hidden after "show values" was confirmed: the
-  switch checks again behind it, so anything given while the values were hidden is stored as blind (or has failed
-  and keeps them hidden) before any value becomes visible. Saving the same text or rating again after a failure
-  is a retry and keeps the classification and time of the failed attempt. The editor shows the writer's state of its note, also when opened again: saving, saved, or
-  failed with the unsaved text, "save" to retry and "discard unsaved text". While a write has failed, the values stay
-  hidden (switching off is refused with a message) until it is saved or discarded. Leaving the screen saves text not
-  yet handed to the queue. The draft survives rotation and process death; a write still pending when the app process
-  ends is not kept (only the draft, where Android restores it). A rating that could not be saved says so under
-  the scale, with "save rating again" and "discard unsaved rating"; until then it keeps the values hidden like a
-  note. The scale keeps no unsaved pick across a restart of the app: it then shows the rating as stored. After
-  "discard" it shows what is stored, also when an earlier tap was stored and only a later one failed.
+- **Saving notes and ratings.** Note and rating writes go through one ordered queue (ratings are written
+  separately from notes, by the same rules): writes finish in the order they were made, and "saved" appears only
+  after the note is stored (a failure says so and keeps the text). Whether a note or rating counts as blind is decided
+  when the screen hands it over, from what that screen showed, never from the mode when the write runs. Given on a
+  screen hiding the values, it is taken only while the blind period that screen showed is still running and no reveal
+  is under way; it is then blind if the measurement belongs to that period. A measurement of an earlier period (or a
+  restored one) gets an ordinary, later note or rating even while values are hidden, and with an unreadable setting
+  there is no running period, so what is given is stored as an ordinary note. A note or rating from a screen left
+  over from before a reveal or from an earlier period is declined: nothing is stored and the screen shows what is
+  stored. Given on a screen showing the values, it is an ordinary, later one. The blind note editor hands its text to
+  the writer as it is typed (in memory only), so the writer always knows what is on screen; input it does not take is
+  not put into the field. Leaving the screen saves text not handed over yet. Saving the same text or rating again
+  after a failure is a retry and keeps the classification and time of the failed attempt. The editor shows the
+  writer's state of its note, also when opened again: saving, saved, or failed with "save" to retry and "discard
+  unsaved text", which puts the stored note back into the field, so nothing of the discarded text is saved later. A
+  rating that could not be saved says so under the scale, with "save rating again" and "discard unsaved rating". The
+  scale keeps no unsaved pick across a restart of the app: it then shows the rating as stored, as it does after
+  "discard". A second quick tap is compared with the first tap, not with what was drawn before it. The detail's
+  "rated blind / changed later" lines follow the stored row.
+- **Showing the values (the reveal).** Switching blind mode off is one ordered operation, bound to the blind period
+  (or the unreadable setting) it was asked for: (1) it closes admission – the blind screen says the values are about
+  to be shown and takes no more input; (2) text in the blind note editor not saved yet is handed over, as given
+  blind; (3) it waits until everything taken is stored, retrying failed writes – if one still fails, the values stay
+  hidden, input is possible again and a message says a note or rating could not be saved; (4) only then is `off`
+  stored, once, and the values shown – if that fails, they stay hidden and the message says the setting could not be
+  saved. Nothing is written back afterwards, so `off` is never stored while something taken under hidden values is
+  neither stored nor discarded: after an app restart at any point before (4) blind mode is still on. A reveal asked
+  for a period that is no longer current (blind mode switched on again meanwhile, or an earlier reveal already showed
+  the values) does nothing; switching on while a reveal runs waits for it. The one loss: a write still pending, or
+  editor text, when the app process ends is not kept (only the editor's draft, where Android restores it) – blind
+  mode is then still on after the restart. A backup copies the database as committed, so it holds `off` only after
+  everything taken was stored.
 - **Restore.** Decided when the restore is switched in at the next app start, from the database being replaced
   (not when the backup was checked, so switching blind mode in between still counts): if blind mode is on there, or
   the setting cannot be read, it is on afterwards; otherwise the backup's own setting applies. Either way "on" after

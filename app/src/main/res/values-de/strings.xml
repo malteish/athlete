@@ -844,6 +844,9 @@
     <string name="blind_position_above">über dem Normalbereich</string>
     <string name="blind_position_not_enough">noch nicht genug Daten</string>
     <string name="blind_reveal_blocked">Eine Notiz oder Befindensangabe konnte nicht gespeichert werden, deshalb bleiben die Werte verborgen. Öffne die Messung und speichere erneut oder verwirf, was nicht gespeichert wurde.</string>
+    <string name="blind_setting_failed">Die Einstellung für den Blindmodus konnte nicht gespeichert werden. Es hat sich nichts geändert; verborgene Werte bleiben verborgen.</string>
+    <string name="blind_revealing">Die Werte werden gleich angezeigt. Deine Befindensangabe und Notiz werden vorher so gespeichert, wie du sie bisher angegeben hast; bis dahin lassen sie sich nicht ändern.</string>
+    <string name="feeling_cleared_after">Angegeben, nachdem die Blindphase dieser Messung vorbei war, und am %1$s gelöscht.</string>
     <string name="blind_note_unsaved">Noch nicht gespeichert.</string>
     <string name="blind_note_discard">Ungespeicherten Text verwerfen</string>
     <string name="feeling_1">sehr schlecht</string>
