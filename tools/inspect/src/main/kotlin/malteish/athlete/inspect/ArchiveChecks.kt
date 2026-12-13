@@ -115,8 +115,8 @@ object ArchiveChecks {
         for (path in b.rawFiles.keys - named) {
             val raw = b.rawFiles.getValue(path)
             f.add(
-                Severity.WARNING, Area.RAW, "RAW_FILE_UNREGISTERED", raw.sessionId, raw.frames.firstOrNull()?.receivedUtcMs,
-                "$path (${raw.frames.size} frames) has no raw_stream row.",
+                Severity.WARNING, Area.RAW, "RAW_FILE_UNREGISTERED", raw.sessionId, raw.firstFrameUtcMs,
+                "$path (${raw.frameCount} frames) has no raw_stream row.",
                 listOf(
                     "raw frames are written before the database transaction; the process died or the write failed before the first batch with this channel was committed",
                     "the session row exists but the raw_stream row was removed",

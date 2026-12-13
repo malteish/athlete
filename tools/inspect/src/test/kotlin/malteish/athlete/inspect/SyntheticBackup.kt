@@ -47,7 +47,7 @@ data class Faults(
     val rrEmptyThenDoubled: Boolean = false,
     /** The ECG frame at 200 s is stored twice with the same number but different samples. */
     val conflictingDuplicate: Boolean = false,
-    val summaryVersion: Int = 1,
+    val summaryVersion: Int = 2,
     /** The strap delivers its first value only after this many seconds. */
     val hrLateS: Int = 0,
     /** The first GPS fix comes only after this many seconds. */
@@ -65,6 +65,8 @@ data class Faults(
     val noFixes: Boolean = false,
     /** Stored distance of the summary row instead of the recomputed one (a kept or old figure). */
     val summaryDistanceM: Double? = null,
+    /** The summary row's active time is one minute off (an old row computed from other data). */
+    val staleSummary: Boolean = false,
     val corrections: List<SynthCorrection> = emptyList(),
 )
 
@@ -262,7 +264,7 @@ object SyntheticBackup {
         val layer = CorrectionLayer(faults.corrections.mapIndexed { i, c -> Correction("c$i", c.field, c.value, end + 2_000 + i, if (c.revoked) end + 3_000 + i else null, i.toLong()) })
         tables.getValue("session_summary") += mapOf(
             "session_id" to SESSION, "algorithm_version" to faults.summaryVersion, "computed_utc_ms" to end + 1_000, "elapsed_ms" to end - T0,
-            "active_ms" to active.totalMs(), "distance_m" to (faults.summaryDistanceM ?: layer.distanceM(track)),
+            "active_ms" to active.totalMs() + (if (faults.staleSummary) 60_000L else 0L), "distance_m" to (faults.summaryDistanceM ?: layer.distanceM(track)),
             "avg_hr" to st.averageBpm, "max_hr" to st.maxBpm, "hr_valid_ms" to st.validMs,
         )
         return ecg

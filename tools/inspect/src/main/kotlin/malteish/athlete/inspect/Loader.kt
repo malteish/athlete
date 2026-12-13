@@ -43,18 +43,32 @@ class FrameInfo(
     val digest: String,
 )
 
+/**
+ * A raw file as found while loading: header and counts only. The frames are read again from the unpacked [file]
+ * when a session is examined ([frames]), so the frame metadata of only one session is in memory at a time.
+ */
 class RawFile(
     val path: String,
     val sessionId: String,
     val channel: String,
     val bytes: Long,
     val header: Map<String, String>,
-    /** Every valid frame in file order, duplicates included. */
-    val frames: List<FrameInfo>,
+    /** Number of valid frames, duplicates included. */
+    val frameCount: Int,
+    val firstFrameUtcMs: Long?,
     val validLength: Long,
     /** Set when the header itself is unreadable. */
     val headerError: String?,
-)
+    private val file: File,
+) {
+    /** Every valid frame in file order, duplicates included; read from the unpacked file on each call. */
+    fun frames(): List<FrameInfo> {
+        if (headerError != null) return emptyList()
+        val out = ArrayList<FrameInfo>(frameCount)
+        file.inputStream().buffered(1 shl 16).use { Loader.visitFrames(it, validLength, {}) { f -> out += f } }
+        return out
+    }
+}
 
 class LoadedBackup(
     val source: File,
@@ -300,28 +314,38 @@ object Loader {
         null
     }
 
-    /** Streams a raw file frame by frame ([RawStreamCodec.visit]); large ECG files are never held decoded. */
+    /** Streams a raw file frame by frame ([RawStreamCodec.visit]); decoded samples are never held. */
+    fun visitFrames(input: InputStream, byteCount: Long, onHeader: (Map<String, String>) -> Unit, onFrame: (FrameInfo) -> Unit): Long =
+        RawStreamCodec.visit(input, byteCount, onHeader) { f ->
+            val ts = f.sensorTimestampsNs
+            var minDt: Long? = null
+            var maxDt: Long? = null
+            for (i in 1 until ts.size) {
+                val dt = ts[i] - ts[i - 1]
+                if (minDt == null || dt < minDt) minDt = dt
+                if (maxDt == null || dt > maxDt) maxDt = dt
+            }
+            // Encoding is deterministic, so re-encoding the decoded frame reproduces its stored payload.
+            val digest = MessageDigest.getInstance("SHA-256").digest(RawStreamCodec.encodeFrame(f)).take(8).joinToString("") { "%02x".format(it) }
+            onFrame(FrameInfo(f.seq, f.receivedElapsedNs, f.receivedUtcMs, f.sampleCount, f.values.size, ts.firstOrNull(), ts.lastOrNull(), minDt, maxDt, digest))
+        }
+
+    /** Validates a raw file and counts its frames; the frame metadata itself is not kept (see [RawFile.frames]). */
     private fun scanRaw(entry: Entry, findings: Findings): RawFile {
         val parts = entry.path.removePrefix("raw/").split('/')
         val sessionId = parts[0]
         val channel = parts[1].removeSuffix(".athraw")
-        val frames = mutableListOf<FrameInfo>()
+        var frameCount = 0
+        var firstUtc: Long? = null
+        var lastUtc: Long? = null
         var header = emptyMap<String, String>()
         var headerError: String? = null
         val valid = try {
             entry.file.inputStream().buffered(1 shl 16).use { input ->
-                RawStreamCodec.visit(input, entry.bytes, onHeader = { header = it }) { f ->
-                    val ts = f.sensorTimestampsNs
-                    var minDt: Long? = null
-                    var maxDt: Long? = null
-                    for (i in 1 until ts.size) {
-                        val dt = ts[i] - ts[i - 1]
-                        if (minDt == null || dt < minDt) minDt = dt
-                        if (maxDt == null || dt > maxDt) maxDt = dt
-                    }
-                    // Encoding is deterministic, so re-encoding the decoded frame reproduces its stored payload.
-                    val digest = MessageDigest.getInstance("SHA-256").digest(RawStreamCodec.encodeFrame(f)).take(8).joinToString("") { "%02x".format(it) }
-                    frames += FrameInfo(f.seq, f.receivedElapsedNs, f.receivedUtcMs, f.sampleCount, f.values.size, ts.firstOrNull(), ts.lastOrNull(), minDt, maxDt, digest)
+                visitFrames(input, entry.bytes, onHeader = { header = it }) { f ->
+                    frameCount++
+                    if (firstUtc == null) firstUtc = f.receivedUtcMs
+                    lastUtc = f.receivedUtcMs
                 }
             }
         } catch (e: IllegalArgumentException) {
@@ -339,8 +363,8 @@ object Loader {
             )
         } else if (valid < entry.bytes) {
             findings.add(
-                Severity.ERROR, Area.RAW, "RAW_DAMAGED_FRAME", sessionId, frames.lastOrNull()?.receivedUtcMs,
-                "${entry.path}: ${entry.bytes - valid} bytes after frame ${frames.size} are not a valid frame. Readers stop there.",
+                Severity.ERROR, Area.RAW, "RAW_DAMAGED_FRAME", sessionId, lastUtc,
+                "${entry.path}: ${entry.bytes - valid} bytes after frame $frameCount are not a valid frame. Readers stop there.",
                 listOf(
                     "the file on the phone already had its committed length, so backup creation copied it without scanning its frames: damage inside it (a write that stored wrong bytes, storage corruption) is carried into the backup",
                     "backup creation scans only files whose length differs from the committed count; damage after the backup was written (storage, transfer) is also possible",
@@ -352,6 +376,6 @@ object Loader {
         if (headerChannel != null && headerChannel != channel) {
             findings.add(Severity.WARNING, Area.RAW, "RAW_CHANNEL_MISMATCH", sessionId, null, "${entry.path}: header says channel=$headerChannel.")
         }
-        return RawFile(entry.path, sessionId, channel, entry.bytes, header, frames, valid, headerError)
+        return RawFile(entry.path, sessionId, channel, entry.bytes, header, frameCount, firstUtc, valid, headerError, entry.file)
     }
 }

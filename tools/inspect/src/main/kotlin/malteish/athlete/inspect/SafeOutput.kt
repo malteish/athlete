@@ -19,9 +19,11 @@ import java.security.MessageDigest
  * and the remaining folders are created one at a time. An output folder that is itself a symbolic link is refused.
  * Every later path is normalised, must stay below [root], and no component between [root] and the file may be a
  * link. So neither a hostile name from the archive nor a link planted in the output folder can redirect a write.
+ * Every file is written as a new file: an existing one is removed first, so a hard link to it elsewhere keeps its
+ * old content. [beforeCreate] receives the real output folder before anything is created, and may refuse it.
  */
-class SafeOutput(dir: File) {
-    val root: Path = setUp(dir.toPath().toAbsolutePath().normalize())
+class SafeOutput(dir: File, beforeCreate: (Path) -> Unit = {}) {
+    val root: Path = setUp(dir.toPath().toAbsolutePath().normalize(), beforeCreate)
 
     /** The checked absolute path of [relative] below [root]; parent folders are created. */
     fun resolve(relative: String): Path {
@@ -36,11 +38,16 @@ class SafeOutput(dir: File) {
         return target
     }
 
-    /** Opens [relative] for writing without following a link at the file itself. */
-    fun open(relative: String): OutputStream = Files.newOutputStream(
-        resolve(relative),
-        StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS,
-    )
+    /**
+     * Creates [relative] as a new file. An existing file of that name is deleted first (only the name: another hard
+     * link to it is not written through); a link there was already refused by [resolve].
+     */
+    fun open(relative: String): OutputStream {
+        val target = resolve(relative)
+        if (Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) throw IOException("refusing to replace a folder with a file: $target")
+        Files.deleteIfExists(target)
+        return Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
+    }
 
     fun writeText(relative: String, text: String) = open(relative).use { it.write(text.toByteArray(Charsets.UTF_8)) }
 
@@ -57,7 +64,7 @@ class SafeOutput(dir: File) {
         fun safeName(id: String): String = if (UUID.matches(id)) id else
             "id-" + MessageDigest.getInstance("SHA-256").digest(id.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
 
-        private fun setUp(wanted: Path): Path {
+        private fun setUp(wanted: Path, beforeCreate: (Path) -> Unit): Path {
             if (Files.isSymbolicLink(wanted)) throw IOException("the output folder $wanted is a symbolic link; give its real location")
             // Nearest existing ancestor (the folder itself if it exists), taken at its real location.
             var existing = wanted
@@ -71,6 +78,7 @@ class SafeOutput(dir: File) {
             // refused above; the folders below the ancestor are created without following anything.
             var p = existing.toRealPath()
             if (!Files.isDirectory(p)) throw IOException("$existing is not a folder")
+            beforeCreate(missing.fold(p) { acc, name -> acc.resolve(name) })
             for (name in missing) {
                 p = p.resolve(name)
                 Files.createDirectory(p) // fails if anything, including a link, appeared there meanwhile

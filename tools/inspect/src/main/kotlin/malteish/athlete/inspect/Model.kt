@@ -106,3 +106,21 @@ fun percentile(sorted: List<Double>, p: Double): Double? {
 }
 
 fun median(values: List<Long>): Long? = values.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
+
+/**
+ * Runs [block]; any exception except running out of memory or an interrupt is a tool bug. It becomes an ERROR
+ * finding naming [what] and [subject], and null is returned, so the rest of the report is still produced.
+ */
+fun <T> guarded(f: Findings, area: Area, what: String, subject: String?, block: () -> T): T? = try {
+    block()
+} catch (e: OutOfMemoryError) {
+    throw e
+} catch (e: InterruptedException) {
+    throw e
+} catch (e: Throwable) {
+    f.add(
+        Severity.ERROR, area, "CHECK_FAILED", subject, null,
+        "$what failed${subject?.let { " on $it" } ?: ""}: ${e::class.java.name}: ${e.message} – tool bug, please report.",
+    )
+    null
+}

@@ -35,39 +35,51 @@ class SessionResult(
  * Checks 2 to 6 for one session. Figures go into the returned stats; anything suspicious into [f].
  * Thresholds are deliberately simple and named, so a finding can be traced back to the rule that raised it.
  */
-class SessionInspector(private val s: SessionData, private val f: Findings) {
+class SessionInspector(
+    private val s: SessionData,
+    private val f: Findings,
+    /** Called before each check runs; tests use it to make a check fail. */
+    private val beforeCheck: (check: String, sessionId: String) -> Unit = { _, _ -> },
+) {
     private val stats = LinkedHashMap<String, Any?>()
     private var fixDecisions: List<Pair<FixRow, String>> = emptyList()
 
-    /**
-     * The filter the stored summary was computed with (via its algorithm version) if this build has it, else the
-     * build's default. GPS figures, gap wording and the CSV use it.
-     */
-    private val filter: TrackFilterParams = TrackVersions.forSummary(s.summary?.long("algorithm_version")) ?: TrackVersions.default
+    /** GPS figures, gap wording and the CSV use the build's current filter, as the app does for new summaries. */
+    private val filter: TrackFilterParams = TrackVersions.default
 
     fun run(): SessionResult {
-        stats["overview"] = overview()
-        group("session", EVENTS) { sessionState() }
-        if (!s.manual) {
-            group("sequence", EVENTS + HR + GPS, raw = true) { sequence() }
-            group("rawFiles", listOf("raw_stream"), raw = true) { rawCounters() }
-            group("time", EVENTS + HR + GPS, raw = true) { time() }
-            if (s.outdoor || s.fixes.isNotEmpty()) group("gps", EVENTS + GPS) { gps() }
-            if (s.hr.isNotEmpty() || s.rawFiles.isNotEmpty() || s.row.str("sensor_id") != null) group("heartRate", EVENTS + HR) { heartRate() }
-            if (s.rawFiles.isNotEmpty()) group("rawContinuity", EVENTS, raw = true) { s.rawFiles.map { rawContinuity(it) } }
-        }
-        group("summary", EVENTS + HR + GPS + listOf("session_summary", "session_correction")) { summary() }
+        group("overview") { overview() }
+        group("session") { sessionState() }
+        val recorded = !s.manual
+        group("sequence", recorded) { sequence() }
+        group("rawFiles", recorded) { rawCounters() }
+        group("time", recorded) { time() }
+        group("gps", recorded && (s.outdoor || s.fixes.isNotEmpty())) { gps() }
+        group("heartRate", recorded && (s.hr.isNotEmpty() || s.row.str("sensor_id") != null)) { heartRate() }
+        group("rawContinuity", recorded && s.rawFiles.isNotEmpty()) { s.rawFiles.map { rawContinuity(it) } }
+        group("summary") { summary() }
         return SessionResult(s, stats, fixDecisions, filter.version)
     }
 
     /**
-     * Runs a group of checks only when every table and raw file it reads was recovered completely. After archive
-     * damage, a missing row would otherwise look like a recording fault (a missing summary, a sequence gap), so
-     * such a group is marked "not evaluated" and raises no findings.
+     * Runs check [name] only when every input it reads ([CHECK_INPUTS], the one list for both this gate and the
+     * message) was recovered completely. After archive damage a missing row would otherwise look like a recording
+     * fault (a missing summary, a sequence gap), so such a check is marked "not evaluated" and raises no findings.
+     * [applies] is only looked at when the inputs are complete. An exception inside the check is a tool bug: it
+     * becomes an ERROR finding and the other checks still run.
      */
-    private fun group(name: String, tables: List<String>, raw: Boolean = false, block: () -> Any?) {
-        val missing = tables.filter { !s.backup.tableComplete(it) }.map { ArchivePaths.table(it) } + (if (raw) s.rawIncomplete else emptyList())
-        stats[name] = if (missing.isEmpty()) block() else "not evaluated (archive damaged: ${missing.joinToString()} incomplete)"
+    private fun group(name: String, applies: Boolean = true, block: () -> Any?) {
+        val inputs = CHECK_INPUTS.getValue(name)
+        val missing = inputs.tables.filter { !s.backup.tableComplete(it) }.map { ArchivePaths.table(it) } + (if (inputs.raw) s.rawIncomplete else emptyList())
+        if (missing.isNotEmpty()) {
+            stats[name] = "not evaluated (archive damaged: ${missing.joinToString()} incomplete)"
+            return
+        }
+        if (!applies) return
+        stats[name] = guarded(f, Area.SESSION, "check $name", s.id) {
+            beforeCheck(name, s.id)
+            block()
+        } ?: "failed (tool bug, see the CHECK_FAILED finding)"
     }
 
     /**
@@ -103,7 +115,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         "events" to s.events.size,
         "hrSamples" to s.hr.size,
         "locationFixes" to s.fixes.size,
-        "rawChannels" to s.rawFiles.joinToString(", ") { "${it.channel} (${it.frames.size} frames)" },
+        "rawChannels" to s.rawFiles.joinToString(", ") { "${it.channel} (${it.frameCount} frames)" },
     )
 
     // ---------------------------------------------------------------- 6. session state
@@ -189,7 +201,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
             s.hr.forEach { add(SeqItem(it.seq, "hr_sample", it.utcMs, "h")) }
             s.fixes.forEach { add(SeqItem(it.seq, "location_fix", it.utcMs, "g")) }
             s.rawFiles.forEach { r ->
-                r.frames.forEach { fr -> add(SeqItem(fr.seq, "raw ${r.channel}", fr.receivedUtcMs, fr.digest)) }
+                s.frames(r).forEach { fr -> add(SeqItem(fr.seq, "raw ${r.channel}", fr.receivedUtcMs, fr.digest)) }
             }
         }
         if (items.isEmpty()) return linkedMapOf("items" to 0)
@@ -291,7 +303,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
     private fun rawCounters(): List<Map<String, Any?>> = s.rawRows.map { r ->
         val channel = r.str("channel")
         val file = s.rawFiles.firstOrNull { it.channel == channel }
-        val frames = file?.frames.orEmpty()
+        val frames = file?.let { s.frames(it) }.orEmpty()
         val unique = frames.distinctBy { it.seq }
         val committedFrames = r.long("frame_count")
         val committedSamples = r.long("sample_count")
@@ -418,7 +430,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
             "hr_sample" to s.hr.map { Timed(it.seq, it.utcMs, it.elapsedNs) },
             "location_fix" to s.fixes.map { Timed(it.seq, it.utcMs, it.elapsedNs) },
         )
-        s.rawFiles.forEach { r -> streams["raw ${r.channel}"] = r.frames.distinctBy { it.seq }.map { Timed(it.seq, it.receivedUtcMs, it.receivedElapsedNs) } }
+        s.rawFiles.forEach { r -> streams["raw ${r.channel}"] = s.frames(r).distinctBy { it.seq }.map { Timed(it.seq, it.receivedUtcMs, it.receivedElapsedNs) } }
         val residuals = mutableListOf<Map<String, Any?>>()
         for ((kind, items) in streams) {
             if (items.isEmpty()) continue
@@ -626,6 +638,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         // Every filter version this build implements; the delta shows what another version would change.
         val versions = TrackVersions.available.mapValues { (_, p) -> storedTrack(p).distanceM }
         out["distanceByFilterVersion"] = versions.mapKeys { "v${it.key}" }.mapValues { fmt(it.value) }
+        out["distanceByFilterVersionNote"] = "information only: every version here uses the current replay (sequence order, sequence-bounded active spans), not the replay of the app version that introduced it"
         if (versions.size < 2) out["filterNote"] = "only filter version(s) ${versions.keys} implemented in this build; no version comparison"
         return out
     }
@@ -859,7 +872,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
      */
     private fun rawContinuity(r: RawFile): Map<String, Any?> {
         val rate = r.header["sampleRateHz"]?.toDoubleOrNull()
-        val frames = r.frames.distinctBy { it.seq }.sortedBy { it.seq }
+        val frames = s.frames(r).distinctBy { it.seq }.sortedBy { it.seq }
         val out = linkedMapOf<String, Any?>("channel" to r.channel, "sampleRateHz" to r.header["sampleRateHz"], "frames" to frames.size)
         if (rate == null || rate <= 0 || frames.isEmpty()) {
             if (rate == null) add(Severity.WARNING, Area.RAW, "RAW_RATE_MISSING", null, "${r.channel}: the file header has no sample rate.")
@@ -963,34 +976,44 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
             return linkedMapOf("stored" to false)
         }
         val version = row.long("algorithm_version")
-        val params = TrackVersions.forSummary(version)
         val computedAt = row.long("computed_utc_ms")
+        val current = TrackVersions.SUMMARY_ALGORITHM
         val corrections = CorrectionLayer(s.corrections)
-        if (version == 0L) {
-            // Every distance correction sets version 0 in its own transaction; the app recomputes the row on view and
-            // at the next start. Its figures are stale by design, so they are not compared.
-            add(Severity.INFO, Area.SESSION, "SUMMARY_INVALIDATED", computedAt, "Stored summary is invalidated (algorithm version 0) and waits to be recalculated by the app; not compared.")
-            return linkedMapOf("stored" to true, "algorithmVersion" to version, "computed" to iso(computedAt), "comparison" to "not evaluated (invalidated, being recalculated)")
-        }
-        // The app's SummaryWriter.keepsDistance: a recorded outdoor session without any stored fix keeps its non-zero
-        // stored distance (row untouched, at its old version) while no distance correction is in force.
-        val keptDistance = s.outdoor && !s.manual && s.fixes.isEmpty() && version != null && version >= 1 &&
-            (row.double("distance_m") ?: 0.0) > 0.0 && corrections.active(CorrectionField.DISTANCE_M) == null
-        if (keptDistance) {
-            add(
-                Severity.INFO, Area.SESSION, "SUMMARY_DISTANCE_KEPT", computedAt,
-                "Outdoor session without stored fixes keeps the distance of its stored summary (${fmt(row.double("distance_m"))} m, algorithm v$version); the app does not recompute it, so the distance is not compared.",
-            )
-        }
-        if (params == null) {
-            val why = if (version !in TrackVersions.summaryFilter) "this tool does not know summary algorithm version $version"
-                else "summary version $version uses distance filter v${TrackVersions.summaryFilter[version]}, which this build does not implement"
-            add(Severity.INFO, Area.SESSION, "SUMMARY_NOT_EVALUATED", computedAt, "Stored summary not compared: $why.")
+        fun notCompared(code: String, message: String, why: String): Map<String, Any?> {
+            add(Severity.INFO, Area.SESSION, code, computedAt, message)
             return linkedMapOf("stored" to true, "algorithmVersion" to version, "computed" to iso(computedAt), "comparison" to "not evaluated ($why)")
         }
+        if (version == 0L) {
+            // Every distance correction sets version 0 in its own transaction; the app recomputes the row on view and
+            // at the next start. Its figures are stale by design.
+            return notCompared("SUMMARY_INVALIDATED", "Stored summary is invalidated (algorithm version 0) and waits to be recalculated by the app; not compared.", "invalidated, being recalculated")
+        }
+        // The app's SummaryWriter.keepsDistance: a recorded outdoor session without any stored fix keeps its whole
+        // summary row (at its old version) while it holds a distance and no distance correction is in force.
+        val keptRow = s.outdoor && !s.manual && s.fixes.isEmpty() && version != null && version >= 1 &&
+            (row.double("distance_m") ?: 0.0) > 0.0 && corrections.active(CorrectionField.DISTANCE_M) == null
+        if (keptRow) {
+            return notCompared(
+                "SUMMARY_KEPT",
+                "Outdoor session without stored fixes: the app keeps its whole stored summary (algorithm v$version, ${fmt(row.double("distance_m"))} m) instead of recomputing it; not compared.",
+                "row kept by the app",
+            )
+        }
+        if (version == null || version < 0 || version > current) {
+            return notCompared("SUMMARY_NOT_EVALUATED", "Stored summary not compared: this tool does not know summary algorithm version $version.", "unknown algorithm version $version")
+        }
+        val older = version < current
+        if (older) {
+            // The app recomputes every finished session to the current version at its first start after an update,
+            // so an older row is a leftover. Its distance came from an older replay, so it is not compared.
+            add(
+                Severity.INFO, Area.SESSION, "SUMMARY_OLDER_VERSION", computedAt,
+                "Summary from an older algorithm version (v$version, current v$current): distance not compared; the app recalculates it at its next start.",
+            )
+        }
         val st = hrStats(s.hr.map { it.point() }, s.active)
-        val track = if (s.outdoor || s.fixes.isNotEmpty()) storedTrack(params) else null
-        // Same formula as the app's SessionSummaries.store, with the filter of the stored algorithm version.
+        val track = if (!older && (s.outdoor || s.fixes.isNotEmpty())) storedTrack(filter) else null
+        // Same formula as the app's SessionSummaries.summaryOf, with the build's current filter.
         val recomputed = linkedMapOf<String, Any?>(
             "elapsed_ms" to (s.endUtcMs - s.startUtcMs).coerceAtLeast(0),
             "active_ms" to s.active.totalMs(),
@@ -999,18 +1022,18 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
             "max_hr" to st.maxBpm?.toLong(),
             "hr_valid_ms" to st.validMs,
         )
+        if (older) recomputed.remove("distance_m")
         val stored = linkedMapOf<String, Any?>(
             "elapsed_ms" to row.long("elapsed_ms"), "active_ms" to row.long("active_ms"), "distance_m" to row.double("distance_m"),
             "avg_hr" to row.double("avg_hr"), "max_hr" to row.long("max_hr"), "hr_valid_ms" to row.long("hr_valid_ms"),
         )
-        if (keptDistance) recomputed["distance_m"] = stored["distance_m"]
         val diffs = recomputed.keys.filter { k -> !same(stored[k], recomputed[k]) }
         if (diffs.isNotEmpty()) {
             val laterCorrection = s.corrections.any { computedAt != null && (it.createdUtcMs > computedAt || (it.revokedUtcMs ?: 0) > computedAt) }
             val laterData = computedAt != null && (s.events.any { it.utcMs > computedAt } || s.hr.any { it.utcMs > computedAt })
             add(
                 Severity.WARNING, Area.SESSION, "SUMMARY_MISMATCH", computedAt,
-                "Stored summary (algorithm v$version, distance filter v${params.version}) differs from a recomputation: " +
+                "Stored summary (algorithm v$version, distance filter v${filter.version}) differs from a recomputation: " +
                     diffs.joinToString { "$it stored ${stored[it]} vs ${recomputed[it]}" } + ".",
                 buildList {
                     if (laterCorrection) add("a correction was made or revoked after the summary was computed (${iso(computedAt)})")
@@ -1022,12 +1045,10 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         return linkedMapOf(
             "stored" to true,
             "algorithmVersion" to version,
-            "filterVersion" to params.version,
+            "filterVersion" to if (older) null else filter.version,
             "computed" to iso(computedAt),
             "comparison" to recomputed.keys.map { k -> linkedMapOf("field" to k, "stored" to stored[k], "recomputed" to recomputed[k], "equal" to (k !in diffs)) },
             "distanceCorrected" to corrections.isCorrected(CorrectionField.DISTANCE_M),
-            "distanceKept" to keptDistance,
-            "recordedDistanceKept" to corrections.history.lastOrNull { it.field == CorrectionField.RECORDED_DISTANCE_M }?.value,
         )
     }
 
@@ -1037,10 +1058,31 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         else -> a == b
     }
 
+    /** What a check reads: tables, and whether also this session's raw files. */
+    class Inputs(val tables: List<String>, val raw: Boolean = false)
+
     companion object {
-        private val EVENTS = listOf("session_event")
-        private val HR = listOf("hr_sample")
-        private val GPS = listOf("location_fix")
+        private const val SESSION = "session"
+        private const val EVENTS = "session_event"
+        private const val HR = "hr_sample"
+        private const val GPS = "location_fix"
+        private const val RAW_STREAM = "raw_stream"
+
+        /**
+         * The single source of truth for every session check's inputs. Every check reads the session row and its
+         * events; the rest is listed per check (raw: the session's raw files, see [SessionData.rawIncomplete]).
+         */
+        val CHECK_INPUTS: Map<String, Inputs> = mapOf(
+            "overview" to Inputs(listOf(SESSION, EVENTS, HR, GPS), raw = true),
+            "session" to Inputs(listOf(SESSION, EVENTS)),
+            "sequence" to Inputs(listOf(SESSION, EVENTS, HR, GPS, RAW_STREAM), raw = true),
+            "rawFiles" to Inputs(listOf(SESSION, EVENTS, RAW_STREAM), raw = true),
+            "time" to Inputs(listOf(SESSION, EVENTS, HR, GPS), raw = true),
+            "gps" to Inputs(listOf(SESSION, EVENTS, GPS)),
+            "heartRate" to Inputs(listOf(SESSION, EVENTS, HR)),
+            "rawContinuity" to Inputs(listOf(SESSION, EVENTS), raw = true),
+            "summary" to Inputs(listOf(SESSION, EVENTS, HR, GPS, "session_summary", "session_correction")),
+        )
         const val CLOCK_JUMP_MS = 2_000L
         const val EVENT_RESIDUAL_MS = 2_000L
         const val OUT_OF_ORDER_MS = 1_000L

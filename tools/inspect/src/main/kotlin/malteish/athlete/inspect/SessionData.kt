@@ -73,6 +73,13 @@ class SessionData(val id: String, val row: Row, val backup: LoadedBackup) {
         .sortedBy { it.seq }
     val rawRows: List<Row> = b.rowsOf("raw_stream", "session_id", id)
     val rawFiles: List<RawFile> = b.rawFiles.values.filter { it.sessionId == id }.sortedBy { it.channel }
+    private val frameCache = HashMap<String, List<FrameInfo>>()
+
+    /** Frame metadata of one of this session's raw files, read once per session; see [release]. */
+    fun frames(r: RawFile): List<FrameInfo> = frameCache.getOrPut(r.path) { r.frames() }
+
+    /** Drops this session's frame metadata, so the next session starts without it. */
+    fun release() = frameCache.clear()
     /**
      * Raw entries of this session that cannot be trusted: named by a raw_stream row or the manifest but missing,
      * cut off or damaged. After damage without a manifest and without a complete raw_stream table, the session's

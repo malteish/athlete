@@ -123,7 +123,7 @@ class InspectorTest {
         assertTrue("GPS_GAP" in md)
         assertTrue("GPS_GAP" in File(dir, "out/report.json").readText())
         val gps = File(dir, "out/csv/${SyntheticBackup.SESSION}/gps.csv").readLines()
-        assertTrue(gps[0].endsWith(",filter_v1"), gps[0])
+        assertTrue(gps[0].endsWith(",filter_v${TrackVersions.current}"), gps[0])
         assertTrue(gps.size > 500 && gps[1].endsWith(",accepted"), gps.take(2).toString())
         assertTrue(File(dir, "out/csv/${SyntheticBackup.SESSION}/raw_ecg_frames.csv").exists())
     }
@@ -211,13 +211,18 @@ class InspectorTest {
     // ------------------------------------------------------------ 3. summary and filter versions
 
     @Test
-    fun summaryV1IsComparedWithFilterV1WhateverTheDefault() {
-        // A reception gap: filter v1 counts nothing across it, v2 the straight line. The v1 row must match v1.
-        val r = inspect(Faults(gpsGap = true))
+    fun olderSummaryIsANoteWithoutDistanceComparison() {
+        // A reception gap: filter v1 counts nothing across it, v2 the straight line, so the v1 distance differs.
+        val r = inspect(Faults(gpsGap = true, summaryVersion = 1))
+        assertTrue("SUMMARY_OLDER_VERSION" in r.codes(Severity.INFO), r.describe())
         assertTrue("SUMMARY_MISMATCH" !in r.codes(Severity.WARNING), r.describe())
+        // Figures that do not depend on the replay are still compared.
+        val stale = inspect(Faults(summaryVersion = 1, staleSummary = true))
+        assertTrue("SUMMARY_MISMATCH" in stale.codes(Severity.WARNING), stale.describe())
+        // The GPS check does not read the summary: it uses the current filter whatever the row says.
         val gps = r.sessions.single().stats["gps"] as Map<*, *>
-        assertEquals(1, gps["filterVersion"])
-        assertEquals(1, r.sessions.single().filterVersion)
+        assertEquals(TrackVersions.current, gps["filterVersion"])
+        assertEquals(TrackVersions.current, r.sessions.single().filterVersion)
     }
 
     @Test
@@ -240,6 +245,7 @@ class InspectorTest {
         for (version in 1..2) {
             val r = inspect(Faults(lateFix = true, summaryVersion = version))
             assertTrue("SUMMARY_MISMATCH" !in r.codes(Severity.WARNING), "v$version: " + r.describe())
+            assertEquals(version == 1, "SUMMARY_OLDER_VERSION" in r.codes(Severity.INFO), r.describe())
             val data = r.sessions.single().data
             val stored = data.summary!!.double("distance_m")!!
             val timeOnly = TrackBuilder.fromStored(
@@ -263,14 +269,15 @@ class InspectorTest {
     }
 
     @Test
-    fun fixlessOutdoorSessionKeepsItsOldDistance() {
-        val r = inspect(Faults(noFixes = true, summaryVersion = 1, summaryDistanceM = 1234.5))
-        assertTrue("SUMMARY_DISTANCE_KEPT" in r.codes(Severity.INFO), r.describe())
+    fun fixlessOutdoorSessionKeepsItsWholeOldRow() {
+        // SummaryWriter keeps the entire row, so none of its figures is compared.
+        val r = inspect(Faults(noFixes = true, summaryVersion = 1, summaryDistanceM = 1234.5, staleSummary = true))
+        assertTrue("SUMMARY_KEPT" in r.codes(Severity.INFO), r.describe())
         assertTrue("SUMMARY_MISMATCH" !in r.codes(Severity.WARNING), r.describe())
         // A distance correction in force replaces the kept figure; the recomputation then uses the correction.
         val kept = SynthCorrection(CorrectionField.RECORDED_DISTANCE_M, "1234.5")
         val corrected = inspect(Faults(noFixes = true, summaryVersion = 2, corrections = listOf(kept, SynthCorrection(CorrectionField.DISTANCE_M, "2000"))))
-        assertTrue("SUMMARY_DISTANCE_KEPT" !in corrected.codes(Severity.INFO), corrected.describe())
+        assertTrue("SUMMARY_KEPT" !in corrected.codes(Severity.INFO), corrected.describe())
         assertTrue("SUMMARY_MISMATCH" !in corrected.codes(Severity.WARNING), corrected.describe())
         // Revoked: the kept recorded distance is the fallback, as CorrectionLayer.distanceM gives it.
         val revoked = inspect(Faults(noFixes = true, summaryVersion = 2, corrections = listOf(kept, SynthCorrection(CorrectionField.DISTANCE_M, "2000", revoked = true))))
@@ -279,6 +286,50 @@ class InspectorTest {
         // A wrong stored distance without any of these reasons is still a mismatch.
         val wrong = inspect(Faults(summaryVersion = 2, summaryDistanceM = 1.0))
         assertTrue("SUMMARY_MISMATCH" in wrong.codes(Severity.WARNING), wrong.describe())
+    }
+
+    // ------------------------------------------------------------ robustness and output writes
+
+    @Test
+    fun aFailingCheckStillGivesACompleteReport() {
+        val file = SyntheticBackup.write(File(dir, "athlete-backup-test.zip"))
+        val work = File(dir, "work-fail").apply { mkdirs() }
+        val r = Inspector.inspect(file, null, null, work) { check, _ -> if (check == "time") throw IllegalStateException("injected") }
+        val failed = r.findings.single { it.code == "CHECK_FAILED" }
+        assertEquals(Severity.ERROR, failed.severity)
+        assertTrue("check time" in failed.message && "IllegalStateException" in failed.message && "injected" in failed.message, failed.message)
+        val stats = r.sessions.single().stats
+        assertTrue(stats["time"].toString().startsWith("failed"), stats["time"].toString())
+        // The checks after it still ran, and the report is written.
+        assertTrue(stats["gps"] is Map<*, *> && stats["summary"] is Map<*, *>, stats.keys.toString())
+        assertEquals(1, r.errors)
+        ReportWriter.writeAll(r, SafeOutput(File(dir, "out")), csv = true)
+        assertTrue("CHECK_FAILED" in File(dir, "out/report.md").readText())
+    }
+
+    @Test
+    fun anExistingReportIsReplacedNotWrittenThroughAHardLink() {
+        val root = File(dir, "out").apply { mkdirs() }
+        val elsewhere = File(dir, "tracked.md").apply { writeText("keep") }
+        Files.createLink(File(root, "report.md").toPath(), elsewhere.toPath())
+        SafeOutput(root).writeText("report.md", "new")
+        assertEquals("keep", elsewhere.readText())
+        assertEquals("new", File(root, "report.md").readText())
+    }
+
+    @Test
+    fun defaultOutputRedirectedByALinkIsRefused() {
+        val repo = File(dir, "repo").apply { mkdirs() }
+        val tracked = File(repo, "docs").apply { mkdirs() }
+        File(repo, "private").mkdirs()
+        Files.createSymbolicLink(File(repo, "private/inspect").toPath(), tracked.toPath())
+        val backup = SyntheticBackup.write(File(dir, "athlete-backup-test.zip"))
+        assertEquals(2, run(Options(backup, null, false, null, null)) { repo })
+        assertEquals(0, tracked.listFiles()!!.size)
+        // Without the link the default is used.
+        Files.delete(File(repo, "private/inspect").toPath())
+        assertEquals(0, run(Options(backup, null, false, null, null)) { repo })
+        assertTrue(File(repo, "private/inspect/athlete-backup-test/report.md").isFile)
     }
 
     // ------------------------------------------------------------ 4.–7.
@@ -384,8 +435,9 @@ class InspectorTest {
         val stats = r.sessions.single().stats
         assertTrue(stats["summary"].toString().startsWith("not evaluated"), stats["summary"].toString())
         assertTrue(stats["sequence"].toString().startsWith("not evaluated"), stats["sequence"].toString())
-        // Tables before the damage are still examined.
+        // Tables before the damage are still examined; the GPS check does not read the cut-off summary.
         assertTrue(stats["heartRate"] is Map<*, *>, stats["heartRate"].toString())
+        assertEquals(TrackVersions.current, (stats["gps"] as Map<*, *>)["filterVersion"])
         val out = SafeOutput(File(dir, "out"))
         ReportWriter.writeAll(r, out, csv = false)
         assertTrue("PARTIAL REPORT" in File(dir, "out/report.md").readText())

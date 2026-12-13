@@ -16,8 +16,11 @@ repository by default. It finds the repository from the current directory or fro
 `--out` when it cannot. It unpacks the archive into a temporary folder inside the output folder and deletes it at
 the end. Every write is checked to stay inside the output folder: ids from the archive that are not plain UUIDs
 become hashed folder names, and symbolic links in the output folder are not followed. An output folder that is
-itself a symbolic link is refused; a link among its existing parent folders is resolved once, and the report's
-real location is printed. Cleanup deletes links as links and never follows them. Reports, JSON and CSV dumps contain
+itself a symbolic link is refused; a link among its existing parent folders is resolved once, and the real
+location is printed before anything is created. The default destination must still resolve to a place inside the
+repository's `private/` folder; if a link redirects it elsewhere, the tool refuses and asks for `--out`. Every
+output file is written as a new file: an existing one is removed first, so a hard link to it is never written
+through. Cleanup deletes links as links and never follows them. Reports, JSON and CSV dumps contain
 the same personal data as the backup: do not commit them, attach them to issues or paste them into pull requests.
 
 ## Run
@@ -47,7 +50,17 @@ Exit status: 0 no errors, 1 errors found, 2 the backup could not be read at all 
 archive, including a damaged encrypted chunk, still gives a report of the entries before the damage. Such a
 report is marked **partial** at the top, with what was not recovered. Every check that reads an unrecovered or
 damaged table or raw file is shown as "not evaluated" and raises no findings, because missing rows would look like
-recording faults.
+recording faults. What each session check reads is listed once, in `SessionInspector.CHECK_INPUTS`; the same list
+gates the check and names the missing inputs.
+
+A check that fails with an exception is a tool bug: it becomes an error finding `CHECK_FAILED` (check, session,
+exception), the other checks still run, the report is written, and the exit status is 1.
+
+**Memory.** All table rows are held in memory, plus the decoded rows of every examined session (roughly 1 KB per
+stored row together; a few hundred hours of recordings at one heart-rate value and one fix per second, about
+2 million rows, need about 2 GB). Raw frame metadata (about 150 bytes per frame) is read for one session at a time
+and dropped before the next; decoded samples are never held. Raise the heap with
+`JAVA_OPTS=-Xmx4g` when running the start script.
 
 ## Output
 
@@ -78,9 +91,9 @@ delivered leave no trace unless they show up as gaps in time or sequence numbers
    distribution, reception gaps over the filter's 15 s limit with their straight-line distance (inside active
    intervals and at their edges), acquisition time to the first fix of each recorder segment (a warning only
    above 120 s; silence before the first fix is not a reception gap), segments, and the distance of
-   every filter version this build of `core/recording` implements. A session is examined with the filter version
-   its stored summary used (summary algorithm 1 → filter 1, 2 → filter 2, in `TrackVersions`), else with the
-   build's default. The track is rebuilt with the same core replay as the app (`TrackBuilder.fromStored`): fixes in
+   every filter version this build of `core/recording` implements (information only: all of them with the current
+   replay, not the replay of the app version that introduced them). A session is examined with the build's current
+   filter, as the app computes its summaries. The track is rebuilt with the same core replay as the app (`TrackBuilder.fromStored`): fixes in
    delivery (sequence) order against active spans bounded by the sequence numbers of their opening and closing
    events, so a late fix is ignored without breaking the open segment.
 5. **Heart rate and strap:** coverage of active time with valid values, dropouts (gaps inside each active
@@ -90,13 +103,14 @@ delivered leave no trace unless they show up as gaps in time or sequence numbers
    interruptions or late saves, reconnect times, RR intervals summed against receipt time, artefact rate from the
    RR correction, and continuity of the ECG and accelerometer sensor timestamps.
 6. **Sessions:** stored state against the replayed events, orphaned sessions, interruptions and continuations,
-   pauses, interval steps, and the stored summary against a recomputation with the filter of its algorithm version
-   and distance corrections applied through core's `CorrectionLayer` (a distance correction in force wins, else
-   the GPS distance, else a kept `RECORDED_DISTANCE_M`). Unknown versions, and versions whose filter this build
-   lacks, are marked "not evaluated". A row with algorithm version 0 was invalidated by a correction and waits to
-   be recalculated by the app: a note, not a mismatch. A recorded outdoor session without any stored fix keeps the
-   non-zero distance of its old row while no distance correction is in force, as the app does; that distance is
-   not compared. The summary formula itself (`SessionSummaries.summaryOf`) lives in `app/`, so the tool mirrors
+   pauses, interval steps, and the stored summary against a recomputation. A row of the current summary algorithm
+   (2) is compared in full, with the current filter and distance corrections applied through core's
+   `CorrectionLayer` (a distance correction in force wins, else the GPS distance, else a kept
+   `RECORDED_DISTANCE_M`). An older row is a leftover (the app recomputes every finished session at its first start
+   after an update): a note, and only the figures that do not depend on the GPS replay are compared. A row with
+   version 0 was invalidated by a correction and waits to be recalculated: a note. A recorded outdoor session
+   without any stored fix keeps its whole old row while it holds a distance and no distance correction is in force,
+   as the app does: a note, not compared. Unknown versions are marked "not evaluated". The summary formula itself (`SessionSummaries.summaryOf`) lives in `app/`, so the tool mirrors
    it; tests pin the mirror with rows built the app's way.
 7. **Morning measurements:** window against the protocol, sequence and receipt gaps, contact, RR sum, and the
    stored result against a recomputation with the current method versions.

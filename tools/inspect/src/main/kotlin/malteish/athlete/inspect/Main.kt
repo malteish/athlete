@@ -15,18 +15,41 @@ class Options(
 
 /** Reads, checks and reports; [workDir] receives the unpacked archive and is the caller's to delete. */
 object Inspector {
-    fun inspect(backup: File, passphrase: CharArray?, sessionId: String?, workDir: File, nowUtcMs: Long = System.currentTimeMillis()): Report {
+    /**
+     * Sessions are examined one at a time; each session's raw frame metadata is dropped before the next. A check
+     * that throws becomes a CHECK_FAILED finding ([guarded]) and the report is still produced.
+     */
+    fun inspect(
+        backup: File,
+        passphrase: CharArray?,
+        sessionId: String?,
+        workDir: File,
+        nowUtcMs: Long = System.currentTimeMillis(),
+        beforeCheck: (check: String, sessionId: String) -> Unit = { _, _ -> },
+    ): Report {
         val findings = Findings()
         val loaded = Loader.load(backup, passphrase, workDir, findings)
-        val archive = ArchiveChecks.run(loaded, findings)
+        val archive = guarded(findings, Area.ARCHIVE, "archive checks", null) { ArchiveChecks.run(loaded, findings) }
+            ?: mapOf("checks" to "failed (tool bug, see the CHECK_FAILED finding)")
         val sessionRows = loaded.table("session").filter { sessionId == null || it.str("id") == sessionId }
-        val sessions = sessionRows.sortedBy { it.long("start_utc_ms") ?: 0 }.map { row ->
-            SessionInspector(SessionData(row.str("id") ?: "?", row, loaded), findings).run()
+        val sessions = sessionRows.sortedBy { it.long("start_utc_ms") ?: 0 }.mapNotNull { row ->
+            val id = row.str("id") ?: "?"
+            guarded(findings, Area.SESSION, "session inspection", id) {
+                val data = SessionData(id, row, loaded)
+                try {
+                    SessionInspector(data, findings, beforeCheck).run()
+                } finally {
+                    data.release()
+                }
+            }
         }
         val mornings = loaded.table("morning_measurement")
             .filter { sessionId == null || it.str("id") == sessionId }
             .sortedBy { it.long("start_utc_ms") ?: 0 }
-            .map { (it.str("id") ?: "?") to MorningInspector(loaded, it, findings).run() }
+            .mapNotNull { row ->
+                val id = row.str("id") ?: "?"
+                guarded(findings, Area.MORNING, "morning measurement inspection", id) { id to MorningInspector(loaded, row, findings).run() }
+            }
         val ordered = findings.all.sortedWith(compareBy<Finding> { it.severity }.thenBy { it.area }.thenBy { it.subject ?: "" }.thenBy { it.utcMs ?: 0L })
         return Report(backup, nowUtcMs, archive, sessions, mornings, ordered, loaded.partialNotes())
     }
@@ -56,12 +79,13 @@ fun main(args: Array<String>) {
     exitProcess(run(options))
 }
 
-fun run(o: Options): Int {
+fun run(o: Options, findRoot: () -> File? = { findRepoRoot() }): Int {
     if (!o.backup.isFile) {
         System.err.println("Not a file: ${o.backup}")
         return 2
     }
-    val outDir = o.out ?: defaultOutput(o.backup) ?: run {
+    val repo = if (o.out == null) findRoot() else null
+    val outDir = o.out ?: defaultOutput(o.backup, repo) ?: run {
         System.err.println("The Athlete repository (with its git-ignored private/ folder) was not found from here; give --out DIR.")
         return 2
     }
@@ -69,7 +93,16 @@ fun run(o: Options): Int {
         System.err.println("Reminder: ${o.backup.path} is not inside a private/ folder; keep real backups out of tracked folders.")
     }
     val out = try {
-        SafeOutput(outDir)
+        SafeOutput(outDir) { real ->
+            // The default must really end up in the git-ignored folder, not where a link below it points.
+            if (repo != null) {
+                val privateDir = repo.toPath().toRealPath().resolve("private")
+                if (!real.startsWith(privateDir)) {
+                    throw java.io.IOException("the default output resolves to $real, outside $privateDir (a symbolic link?); give --out DIR")
+                }
+            }
+            println("Output: $real")
+        }
     } catch (e: java.io.IOException) {
         System.err.println("Cannot use output folder $outDir: ${e.message}")
         return 2

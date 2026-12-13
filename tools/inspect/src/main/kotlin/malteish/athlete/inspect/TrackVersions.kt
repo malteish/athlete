@@ -2,24 +2,18 @@ package malteish.athlete.inspect
 
 import malteish.athlete.recording.TrackFilterParams
 
-/**
- * Distance filter versions and how stored summaries map onto them. Every version up to
- * `TrackFilterParams.CURRENT_VERSION` is built as `TrackFilterParams(version = n)`, so the tool needs no change when
- * core adds a version; only [summaryFilter] needs the new summary algorithm version.
- */
+/** Distance filter versions this build implements, and the summary algorithm version the tool compares against. */
 object TrackVersions {
     const val current: Int = TrackFilterParams.CURRENT_VERSION
 
+    /** Every filter version, each built as `TrackFilterParams(version = n)`; for the GPS statistics only. */
     val available: Map<Int, TrackFilterParams> by lazy { (1..current).associateWith { TrackFilterParams(version = it) } }
 
     /**
-     * Summary algorithm version (the app's `SessionSummaries.ALGORITHM_VERSION`) → distance filter version it used.
-     * Version 1 used filter 1; version 2 (distance filter v2 becomes the default) uses filter 2.
+     * The app's `SessionSummaries.ALGORITHM_VERSION`, which computes with the default filter. Rows of this version
+     * are compared in full, older ones without their distance, newer ones not at all.
      */
-    val summaryFilter: Map<Long, Int> = mapOf(1L to 1, 2L to 2)
-
-    /** The filter of summary [algorithmVersion], or null when the mapping or the filter is missing in this build. */
-    fun forSummary(algorithmVersion: Long?): TrackFilterParams? = summaryFilter[algorithmVersion]?.let { available[it] }
+    const val SUMMARY_ALGORITHM = 2L
 
     /** The build's default, which the app uses for new summaries. */
     val default: TrackFilterParams get() = TrackFilterParams()

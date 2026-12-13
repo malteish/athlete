@@ -202,7 +202,7 @@ object Csv {
                 file(
                     out, "$sd/raw_${raw.channel}_frames.csv",
                     listOf("seq", "received_elapsed_ns", "received_utc_ms", "samples", "axes", "first_sensor_ts_ns", "last_sensor_ts_ns", "min_dt_ns", "max_dt_ns", "payload_sha256"),
-                    raw.frames.asSequence().map { listOf(it.seq, it.receivedElapsedNs, it.receivedUtcMs, it.samples, it.axes, it.firstTsNs, it.lastTsNs, it.minDtNs, it.maxDtNs, it.digest) },
+                    raw.frames().asSequence().map { listOf(it.seq, it.receivedElapsedNs, it.receivedUtcMs, it.samples, it.axes, it.firstTsNs, it.lastTsNs, it.minDtNs, it.maxDtNs, it.digest) },
                 )
             }
         }
