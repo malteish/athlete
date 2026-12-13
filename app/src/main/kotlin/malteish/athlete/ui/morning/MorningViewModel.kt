@@ -23,6 +23,7 @@ import malteish.athlete.hrv.MorningProtocol
 import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.BlindNoteWriter
 import malteish.athlete.morning.BlindResultView
+import malteish.athlete.morning.DeclinedException
 import malteish.athlete.morning.FeelingWrite
 import malteish.athlete.morning.HrvBlindMode
 import malteish.athlete.morning.MorningDetails
@@ -32,6 +33,7 @@ import malteish.athlete.morning.MorningPrefs
 import malteish.athlete.morning.MorningRepository
 import malteish.athlete.morning.MorningService
 import malteish.athlete.morning.MorningSettings
+import malteish.athlete.morning.NoteEditorSession
 import malteish.athlete.morning.NoteWrite
 import malteish.athlete.morning.UnsavedNotesException
 import malteish.athlete.morning.VersionedProtocol
@@ -52,7 +54,7 @@ class MorningViewModel @Inject constructor(
     sensor: HeartRateSensor,
     recording: RecordingEngine,
 ) : ViewModel() {
-    /** HRV blind mode (spec 3.11); [BlindMode.Loading] hides values too. */
+    /** HRV blind mode (spec 3.11); [BlindMode.Loading] and [BlindMode.Unreadable] hide values too. */
     val blind: StateFlow<BlindMode> = blindMode.mode
 
     /** The running measurement; without heart rate, intervals and quality figures while values are hidden. */
@@ -116,34 +118,22 @@ class MorningViewModel @Inject constructor(
     fun measurement(id: String): Flow<MorningMeasurementEntity?> = dao.observeMeasurement(id)
 
     /**
-     * Saves the note in order with every other note write, handed over with the mode the screen shows ([under]),
-     * which decides whether it counts as blind. Returns the submission's number, under which its outcome appears in
-     * [noteWrites], or null if the writer declined it (a screen left over from before a reveal or a new blind
-     * period); the write finishes even when the screen is left.
+     * Opens a note editor of measurement [id] (see [NoteEditorSession]): [restored] is the field text Android
+     * restored, if any; [stored] the note as stored; [handsOver] for the blind screen, whose editor hands its text to
+     * the writer as it is typed. Saves go in order with every other note write and finish even when the screen is left.
      */
-    fun saveNote(id: String, note: String, under: BlindMode): Long? = blindWriter.submit(id, note, under)?.seq
-
-    /** A blind note editor's field as typed; false if not taken (the field then stays as it was). */
-    fun noteDraft(id: String, text: String, reference: String, under: BlindMode): Boolean = blindWriter.draft(id, text, reference, under)
-
-    /** The blind note editor of [id] is gone: text it held and had not handed over yet is saved. */
-    fun closeNoteDraft(id: String) {
-        blindWriter.closeDraft(id)
-    }
+    fun openNoteEditor(id: String, restored: String?, stored: String?, handsOver: Boolean): NoteEditorSession =
+        NoteEditorSession(blindWriter, id, restored, stored, handsOver)
 
     /** The latest note submission per measurement with its outcome, so an editor shows the state of its own. */
     val noteWrites: StateFlow<Map<String, NoteWrite>> = blindWriter.writes
 
-    /** Drops a failed note write, so it no longer keeps the values hidden; the editor shows [stored] again. */
-    fun discardNote(id: String, stored: String) {
-        blindWriter.discard(id, stored)
-    }
-
     /**
-     * Saves the feeling rating (1–5, null clears it) in order with notes, classified like a note; returns the
-     * submission's number, under which its outcome appears in [feelingWrites], or null if declined.
+     * A tap on the rating scale (1–5, null clears it), saved in order with notes and classified like a note, if it
+     * changes anything (decided by the writer, see [BlindNoteWriter.tapFeeling]); returns the submission's number,
+     * under which its outcome appears in [feelingWrites], or null if nothing was saved.
      */
-    fun saveFeeling(id: String, feeling: Int?, under: BlindMode): Long? = blindWriter.submitFeeling(id, feeling, under)?.seq
+    fun tapFeeling(id: String, feeling: Int?, loaded: Int?, under: BlindMode): Long? = blindWriter.tapFeeling(id, feeling, loaded, under)?.seq
 
     /** The latest rating submission per measurement with its outcome. */
     val feelingWrites: StateFlow<Map<String, FeelingWrite>> = blindWriter.feelingWrites
@@ -151,7 +141,10 @@ class MorningViewModel @Inject constructor(
     /** The rating each measurement has in storage after the last rating write of this process that reached it. */
     val storedFeelings: StateFlow<Map<String, Int?>> = blindWriter.storedFeelings
 
-    /** Drops a failed rating write, so it no longer keeps the values hidden. */
+    /**
+     * Drops a failed rating write, so it no longer keeps the values hidden; refused while it is being saved again or
+     * the values are about to be shown (the picker then shows the outcome).
+     */
     fun discardFeeling(id: String) {
         blindWriter.discardFeeling(id)
     }
@@ -163,9 +156,9 @@ class MorningViewModel @Inject constructor(
      * Switching off stores every note and rating given while the values were hidden first, so they count as given
      * blind; if one cannot be stored, or the setting itself cannot be, the values stay hidden and a message says why.
      */
-    fun setBlind(on: Boolean) {
+    fun setBlind(on: Boolean, seen: BlindMode) {
         viewModelScope.launch {
-            blindSwitchMessage(blindWriter.setBlind(on))?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+            blindSwitchMessage(blindWriter.setBlind(on, seen))?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -190,9 +183,12 @@ class MorningViewModel @Inject constructor(
     }
 }
 
-/** The message for a failed blind-mode switch (null: it worked): an unsaved note or rating, or the setting itself. */
+/**
+ * The message for a failed blind-mode switch (null: it worked, or was not taken because the setting was not read yet –
+ * the switch takes no taps then): an unsaved note or rating, or the setting itself.
+ */
 fun blindSwitchMessage(result: Result<Unit>): Int? = when (result.exceptionOrNull()) {
-    null -> null
+    null, is DeclinedException -> null
     is UnsavedNotesException -> R.string.blind_reveal_blocked
     else -> R.string.blind_setting_failed
 }

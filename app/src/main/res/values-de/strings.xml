@@ -810,6 +810,11 @@
     <string name="blind_note_unchanged">Blind geschrieben (%1$s), seitdem unverändert.</string>
     <string name="blind_table_note">Blind geschrieben: %1$s</string>
     <string name="blind_table_later">Später geändert: %1$s</string>
+    <string name="blind_note_cleared">Später gelöscht, am %1$s, nachdem die Werte sichtbar waren.</string>
+    <string name="blind_note_after">Geschrieben, nachdem die Werte sichtbar waren.</string>
+    <string name="blind_note_after_at">Am %1$s geschrieben, nachdem die Werte sichtbar waren.</string>
+    <string name="blind_note_cleared_after">Geschrieben, nachdem die Werte sichtbar waren, und am %1$s gelöscht.</string>
+    <string name="blind_table_cleared">Notiz später gelöscht.</string>
     <string name="blind_compare_title">Messungen und Notizen</string>
     <string name="blind_compare_open">Mit Notizen vergleichen</string>
     <string name="blind_compare_intro">Jeder Messversuch neben der Notiz und der Befindensangabe, die du gemacht hast. Was du im Blindmodus angegeben hast, steht so da, wie es angegeben wurde; spätere Änderungen erscheinen getrennt.</string>

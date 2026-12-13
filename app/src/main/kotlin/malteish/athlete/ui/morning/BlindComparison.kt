@@ -83,7 +83,7 @@ object BlindComparison {
                 r.blindNote.takeIf { r.blind },
                 r.blindNoteUtcMs?.takeIf { r.blind }?.let { dateTime(it, rowZone) },
                 later,
-                if (later != null || r.noteEditedUtcMs != null) r.noteEditedUtcMs?.let { dateTime(it, rowZone) } else null,
+                r.noteEditedUtcMs?.let { dateTime(it, rowZone) },
                 r.blindFeeling?.takeIf { r.blind }?.toString(),
                 r.blindFeelingUtcMs?.takeIf { r.blind }?.let { dateTime(it, rowZone) },
                 laterFeeling?.toString(),

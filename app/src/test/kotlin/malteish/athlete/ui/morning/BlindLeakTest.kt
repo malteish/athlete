@@ -61,11 +61,12 @@ class BlindLeakTest {
         )
     }
 
-    private val hidden = listOf(BlindMode.Loading, BlindMode.On("p"))
+    private val hidden = listOf(BlindMode.Loading, BlindMode.Unreadable, BlindMode.On("p"))
 
     @Test
     fun everyModeButOffHidesValues() {
         assertTrue(BlindMode.Loading.hidesValues, "cold start: the setting is not loaded yet")
+        assertTrue(BlindMode.Unreadable.hidesValues, "a stored value the app does not know")
         assertTrue(BlindMode.On("p").hidesValues)
         assertFalse(BlindMode.Off.hidesValues)
     }

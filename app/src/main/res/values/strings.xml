@@ -812,6 +812,11 @@
     <string name="blind_note_unchanged">Written blind (%1$s), unchanged since.</string>
     <string name="blind_table_note">Written blind: %1$s</string>
     <string name="blind_table_later">Changed later: %1$s</string>
+    <string name="blind_note_cleared">Cleared later, on %1$s, after the values could be seen.</string>
+    <string name="blind_note_after">Written after the values could be seen.</string>
+    <string name="blind_note_after_at">Written on %1$s, after the values could be seen.</string>
+    <string name="blind_note_cleared_after">Written after the values could be seen, then cleared on %1$s.</string>
+    <string name="blind_table_cleared">Note cleared later.</string>
     <string name="blind_compare_title">Measurements and notes</string>
     <string name="blind_compare_open">Compare with notes</string>
     <string name="blind_compare_intro">Every measurement attempt beside the note and the feeling rating you gave. What you gave in blind mode is shown as given; later changes appear separately.</string>

@@ -25,12 +25,11 @@ import malteish.athlete.R
 import malteish.athlete.data.MorningMeasurementEntity
 import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.Feeling
-import malteish.athlete.morning.FeelingFields
 import malteish.athlete.morning.FeelingHistory
 import malteish.athlete.morning.FeelingPickerState
+import malteish.athlete.morning.NoteHistory
 import malteish.athlete.morning.NoteWrite
 import malteish.athlete.morning.feelingPickerState
-import malteish.athlete.morning.feelingTapSubmits
 import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
@@ -57,15 +56,17 @@ fun feelingText(res: Resources, feeling: Int?): String = when (feeling) {
 }
 
 /**
- * The scale with one tap per point; a pick is saved at once through the ordered writer, handed over with the mode the
- * screen shows ([under]), which decides whether it counts as blind; the writer declines a pick from a screen that no
- * longer matches blind mode (the picker then keeps showing what is stored). [stored] is the rating as loaded. What
- * is marked comes from [feelingPickerState]: the picker's own submission while it is saving or has failed, else
+ * The scale with one tap per point; a pick is saved at once through the ordered writer ([MorningViewModel.tapFeeling],
+ * which also decides whether the tap changes anything), handed over with the mode the screen shows ([under]), which
+ * decides whether it counts as blind; the writer declines a pick from a screen that no longer matches blind mode or
+ * while the setting is not read yet (the picker then keeps showing what is stored). [stored] is the rating as loaded.
+ * What is marked comes from [feelingPickerState]: the picker's own submission while it is saving or has failed, else
  * exactly what is stored. Nothing of a pick is kept in saved state, so after the app was restarted the picker shows
  * what is stored (a write still running when the process ends is lost, as for notes). A failed save says so, with
  * "save again" (the same submission again, classified and dated as the original) and "discard", which drops the
- * failed write (so it no longer keeps the values hidden) and shows what is stored. [readOnly]: shown, but takes no
- * taps (while the values are about to be shown).
+ * failed write (so it no longer keeps the values hidden) and shows what is stored; the writer refuses a discard while
+ * that rating is being saved again or the values are about to be shown, and the picker then shows the outcome.
+ * [readOnly]: shown, but takes no taps (while the values are about to be shown, or the setting is being read).
  */
 @Composable
 fun FeelingPicker(id: String, stored: Int?, vm: MorningViewModel, under: BlindMode, readOnly: Boolean = false) {
@@ -80,13 +81,10 @@ fun FeelingPicker(id: String, stored: Int?, vm: MorningViewModel, under: BlindMo
     val state = feelingPickerState(id, stored, known, latest, write)
     val shownUnder by rememberUpdatedState(under)
     val storedNow by rememberUpdatedState(stored)
-    fun pick(value: Int?) {
-        vm.saveFeeling(id, value, shownUnder)?.let { latest = it }
-    }
-    // Decided by the state as of now, not as of the last composition: a second quick tap sees the first one.
+    // Whether a tap saves anything is decided by the writer, at once and against its own latest state, so a quick
+    // second tap is compared with the first one, whatever has been drawn or stored in between.
     fun tap(value: Int?) {
-        val now = feelingPickerState(id, storedNow, vm.storedFeelings.value, latest, vm.feelingWrites.value[id])
-        if (feelingTapSubmits(value, now)) pick(value)
+        vm.tapFeeling(id, value, storedNow, shownUnder)?.let { latest = it }
     }
     FlowRow(
         Modifier.fillMaxWidth().selectableGroup(),
@@ -111,7 +109,7 @@ fun FeelingPicker(id: String, stored: Int?, vm: MorningViewModel, under: BlindMo
             Text(stringResource(R.string.feeling_failed), color = MaterialTheme.colorScheme.error)
             // Wraps, so both buttons fit with large fonts on a narrow screen.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { pick(state.shown) }, enabled = !readOnly) { Text(stringResource(R.string.feeling_retry)) }
+                Button(onClick = { tap(state.shown) }, enabled = !readOnly) { Text(stringResource(R.string.feeling_retry)) }
                 TextButton(onClick = { vm.discardFeeling(id) }, enabled = !readOnly) { Text(stringResource(R.string.feeling_discard)) }
             }
         }
@@ -127,8 +125,7 @@ fun FeelingPicker(id: String, stored: Int?, vm: MorningViewModel, under: BlindMo
 @Composable
 fun BlindFeelingLines(m: MorningMeasurementEntity, zone: ZoneId) {
     val res = LocalResources.current
-    val fields = FeelingFields(m.feeling, m.blindFeeling, m.blindFeelingUtcMs, m.feelingEditedUtcMs)
-    when (val h = FeelingHistory.of(fields, blindMeasurement = m.blindPeriod != null)) {
+    when (val h = FeelingHistory.of(m)) {
         FeelingHistory.None, is FeelingHistory.Plain -> Unit
         is FeelingHistory.BlindOnly ->
             Muted(stringResource(R.string.feeling_blind_unchanged, Format.dateTime(h.blindUtcMs, zone), feelingText(res, h.blind)))
@@ -163,4 +160,21 @@ fun feelingListLines(res: Resources, h: FeelingHistory): List<String> = when (h)
     )
     is FeelingHistory.AfterReveal -> listOf(res.getString(R.string.feeling_table_after, feelingText(res, h.feeling)))
     is FeelingHistory.ClearedAfterReveal -> listOf(res.getString(R.string.feeling_table_cleared))
+}
+
+/** The note of a measurement in one or two lines for the trend list, by [NoteHistory], like [feelingListLines]. */
+fun noteListLines(res: Resources, h: NoteHistory): List<String> = when (h) {
+    NoteHistory.None -> emptyList()
+    is NoteHistory.Plain -> listOf(h.note)
+    is NoteHistory.BlindOnly -> listOf(res.getString(R.string.blind_table_note, h.blind))
+    is NoteHistory.BlindThenChanged -> listOf(
+        res.getString(R.string.blind_table_note, h.blind),
+        res.getString(R.string.blind_table_later, h.later),
+    )
+    is NoteHistory.BlindThenCleared -> listOf(
+        res.getString(R.string.blind_table_note, h.blind),
+        res.getString(R.string.blind_table_cleared),
+    )
+    is NoteHistory.AfterReveal -> listOf(h.note)
+    is NoteHistory.ClearedAfterReveal -> listOf(res.getString(R.string.blind_table_cleared))
 }

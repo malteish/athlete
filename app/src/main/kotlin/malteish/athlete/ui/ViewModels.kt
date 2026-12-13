@@ -39,6 +39,7 @@ import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
 import malteish.athlete.recording.Announcer
 import malteish.athlete.recording.GpsLocationSource
+import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.BlindNoteWriter
 import malteish.athlete.morning.HrvBlindMode
 import malteish.athlete.morning.MorningEngine
@@ -68,7 +69,7 @@ class AppViewModel @Inject constructor(
     private val announcer: Announcer,
     private val backups: BackupManager,
     morning: MorningEngine,
-    blindMode: HrvBlindMode,
+    private val blindMode: HrvBlindMode,
     private val blindWriter: BlindNoteWriter,
 ) : ViewModel() {
     val live = engine.live
@@ -80,11 +81,14 @@ class AppViewModel @Inject constructor(
      * Switching off stores every note and rating given while the values were hidden first, so they count as given
      * blind (spec 3.11); if that or the setting fails, the values stay hidden and a message says why.
      */
-    fun setHrvBlind(on: Boolean) {
+    fun setHrvBlind(on: Boolean, seen: BlindMode) {
         viewModelScope.launch {
-            blindSwitchMessage(blindWriter.setBlind(on))?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+            blindSwitchMessage(blindWriter.setBlind(on, seen))?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
         }
     }
+
+    /** Reads the blind-mode setting again now if it could not be read yet (the app came to the front). */
+    fun readBlindAgain() = blindMode.readAgain()
 
     /** A running morning measurement; a session does not start alongside it. */
     val morningLive = morning.live

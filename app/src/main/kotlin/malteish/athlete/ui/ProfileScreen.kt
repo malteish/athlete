@@ -59,7 +59,7 @@ fun ProfileScreen(app: AppViewModel, navigator: Navigator) {
             Text(stringResource(R.string.zones_profile_hint), style = MaterialTheme.typography.bodyMedium)
         }
         SectionCard(stringResource(R.string.blind_mode_title)) {
-            BlindModeSwitch(LocalHrvHidden.current, app::setHrvBlind)
+            BlindModeSwitch(app::setHrvBlind)
         }
         PermissionsCard()
         SectionCard(stringResource(R.string.profile_storage)) {

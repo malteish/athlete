@@ -116,7 +116,7 @@ private fun Setup(vm: MorningViewModel, navigator: Navigator, live: MorningLive)
             SwitchRow(stringResource(R.string.morning_vibrate), vibrate, vm::setVibrate)
             SwitchRow(stringResource(R.string.morning_sound), sound, vm::setSound)
             SwitchRow(stringResource(R.string.morning_keep_screen_on), keepOn, vm::setKeepScreenOn)
-            BlindModeSwitch(LocalHrvHidden.current, vm::setBlind)
+            BlindModeSwitch(vm::setBlind)
         }
         val streaming = sensor.connection == SensorConnection.STREAMING
         val sessionRunning = session.sessionId != null

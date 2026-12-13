@@ -37,10 +37,10 @@ import malteish.athlete.hrv.BaselineParams
 import malteish.athlete.hrv.BaselinePosition
 import malteish.athlete.hrv.MorningValidity
 import malteish.athlete.hrv.Posture
-import malteish.athlete.morning.BlindNotes
 import malteish.athlete.morning.FeelingFields
 import malteish.athlete.morning.FeelingHistory
 import malteish.athlete.morning.NoteFields
+import malteish.athlete.morning.NoteHistory
 import malteish.athlete.ui.BlindPlaceholder
 import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
@@ -299,11 +299,9 @@ private fun TableRow(row: MorningListRow, locale: Locale, hidden: Boolean, modif
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // Note projection (spec 3.11): the note as written blind, and a later edit marked as such.
-        val blindNote = row.blindNote.takeIf { row.blind }
-        if (blindNote != null) Muted(stringResource(R.string.blind_table_note, blindNote))
-        val later = BlindNotes.laterNote(NoteFields(row.note, row.blindNote, row.blindNoteUtcMs, row.noteEditedUtcMs), row.blind)
-        if (later != null) Muted(if (blindNote != null) stringResource(R.string.blind_table_later, later) else later)
+        // Note projection (spec 3.11): the note as written blind, and a later change or clearing marked as such.
+        val notes = NoteFields(row.note, row.blindNote, row.blindNoteUtcMs, row.noteEditedUtcMs)
+        noteListLines(res, NoteHistory.of(notes, blindMeasurement = row.blind)).forEach { Muted(it) }
         // The feeling rating: as given blind, and a later change or clearing marked as such (FeelingHistory).
         val feelings = FeelingFields(row.feeling, row.blindFeeling, row.blindFeelingUtcMs, row.feelingEditedUtcMs)
         feelingListLines(res, FeelingHistory.of(feelings, blindMeasurement = row.blind)).forEach { Muted(it) }
