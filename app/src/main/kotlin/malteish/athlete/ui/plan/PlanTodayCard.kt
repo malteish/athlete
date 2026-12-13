@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
 import malteish.athlete.plan.TableCsv
+import malteish.athlete.plan.weekStartOf
 import malteish.athlete.recording.Volumes
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -24,7 +25,7 @@ import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.Tab
 
-/** "This week" on Today (spec 6): the next planned session, plan vs actual, volumes and one goal. */
+/** "This week" on Today (spec 6): the next planned session, plan vs actual with the weekly quotas, volumes and one goal. */
 @Composable
 fun PlanTodayCard(navigator: Navigator, vm: PlanViewModel = viewModel()) {
     val data by vm.data.collectAsStateWithLifecycle()
@@ -54,11 +55,14 @@ fun PlanTodayCard(navigator: Navigator, vm: PlanViewModel = viewModel()) {
             }
         }
         d.plans.forEach { p ->
-            val b = d.tracker.weeklyBalance(p.planId, week, paused)
-            if (b.entries.isNotEmpty()) Text(
+            // The plan's own week (a plan week, else Monday-based), as on the plan page.
+            val b = d.tracker.weeklyBalance(p.planId, p.plan.weekStartOf(today), paused)
+            if (!b.isEmpty) Text(
                 p.plan.name + " · " + balanceText(b),
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanDetail(p.planId)) }.padding(vertical = 4.dp),
             )
+            // Weekly quotas: "Strength A — 1 of 2 this week", each with a start action; no date or time needed.
+            b.quotas.forEach { q -> QuotaRow(p.planId, q, d, vm, navigator) }
         }
         val acts = activities.orEmpty()
         val v = Volumes.weekly(acts.mapNotNull { a -> a.time?.let { Volumes.Item(a.localDate, it) } }, week, today).firstOrNull()

@@ -50,6 +50,22 @@ const val ENDURANCE_SQL = """
 
 const val SESSION_CORRECTIONS_SQL = "SELECT *, rowid AS seq FROM session_correction ORDER BY rowid"
 
+/** A workout as plan quotas count it (core:plan `PlanActivity`). [sport] is the stored recording sport name. */
+data class ActivityRow(
+    val id: String,
+    val kind: String,
+    val localDate: String,
+    val sport: String?,
+    val templateId: String?,
+    val startUtcMs: Long,
+)
+
+const val ACTIVITY_ROWS_SQL = """
+    SELECT id, 'endurance' AS kind, local_date AS localDate, sport AS sport, CAST(NULL AS TEXT) AS templateId, start_utc_ms AS startUtcMs FROM session
+    UNION ALL
+    SELECT id, 'strength' AS kind, local_date AS localDate, CAST(NULL AS TEXT) AS sport, template_id AS templateId, start_utc_ms AS startUtcMs FROM strength_workout
+"""
+
 class EnduranceSnapshot(val endurance: List<EnduranceRow>, val corrections: List<StoredCorrection>)
 
 @Dao
@@ -104,11 +120,12 @@ interface PlanDao {
     fun observeEntries(): Flow<List<GoalEntryEntity>>
 
     /** IDs of every endurance session and strength workout; a link to an activity that is gone does not count. */
-    @Query("SELECT id FROM session UNION ALL SELECT id FROM strength_workout")
-    fun observeActivityIds(): Flow<List<String>>
+    /** Every workout, endurance and strength, for links and quota counting. */
+    @Query(ACTIVITY_ROWS_SQL)
+    fun observeActivities(): Flow<List<ActivityRow>>
 
-    @Query("SELECT id FROM session UNION ALL SELECT id FROM strength_workout")
-    suspend fun activityIds(): List<String>
+    @Query(ACTIVITY_ROWS_SQL)
+    suspend fun activities(): List<ActivityRow>
 
     @Query("SELECT * FROM plan_revision ORDER BY plan_id, number")
     suspend fun revisions(): List<PlanRevisionEntity>

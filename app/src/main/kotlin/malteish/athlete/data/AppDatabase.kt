@@ -60,7 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun dayDao(): DayDao
 
     companion object {
-        const val VERSION = 11
+        const val VERSION = 12
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -142,9 +142,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 12 lets a plan link point at a weekly quota instead of a dated session (decided 2026-12-13). Existing
+         * links are links to sessions.
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MIGRATION_11_12_SQL.forEach(connection::execSQL)
+            }
+        }
+
         val MIGRATIONS = arrayOf<Migration>(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
-            MIGRATION_10_11,
+            MIGRATION_10_11, MIGRATION_11_12,
         )
     }
 }
@@ -243,4 +253,9 @@ internal val MIGRATION_10_11_SQL = listOf(
     "ALTER TABLE `morning_measurement` ADD COLUMN `blind_feeling` INTEGER",
     "ALTER TABLE `morning_measurement` ADD COLUMN `blind_feeling_utc_ms` INTEGER",
     "ALTER TABLE `morning_measurement` ADD COLUMN `feeling_edited_utc_ms` INTEGER",
+)
+
+/** Links to weekly quotas; must match `schemas/…/12.json` (MigrationTest checks that). */
+internal val MIGRATION_11_12_SQL = listOf(
+    "ALTER TABLE `plan_link` ADD COLUMN `target_type` TEXT NOT NULL DEFAULT 'session'",
 )

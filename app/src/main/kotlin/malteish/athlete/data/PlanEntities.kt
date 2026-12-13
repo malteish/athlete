@@ -46,9 +46,12 @@ data class PlanDocumentEntity(
 )
 
 /**
- * Links a workout (endurance session or strength workout) to a planned session, with the target pinned at that moment
- * ("Soll-Fassung", spec 3.4) as full text. Rows are only added; unlinking revokes a row. The link in force for an
- * activity is its newest row that is not revoked.
+ * Links a workout (endurance session or strength workout) to a planned session or a weekly quota, with the target pinned
+ * at that moment ("Soll-Fassung", spec 3.4) as full text. Rows are only added; unlinking revokes a row. The link in
+ * force for an activity is its newest row that is not revoked, so a workout counts for at most one session or quota.
+ * For a quota ([targetType] `quota`, version 11) [sessionKey] and [sessionInternalId] hold the quota's key and
+ * internal ID and [target] a [malteish.athlete.plan.QuotaTarget]. A workout with any row, even a revoked one, is
+ * never counted for a quota automatically: detaching an automatic count writes a revoked quota row.
  */
 @Entity(tableName = "plan_link", indices = [Index("activity_id")])
 data class PlanLinkEntity(
@@ -63,7 +66,12 @@ data class PlanLinkEntity(
     val target: String,
     @ColumnInfo(name = "created_utc_ms") val createdUtcMs: Long,
     @ColumnInfo(name = "revoked_utc_ms") val revokedUtcMs: Long?,
+    /** [LINK_SESSION] or [LINK_QUOTA]. */
+    @ColumnInfo(name = "target_type", defaultValue = LINK_SESSION) val targetType: String = LINK_SESSION,
 )
+
+const val LINK_SESSION = "session"
+const val LINK_QUOTA = "quota"
 
 /** An ability tag the user defined (`local:` reference, spec 3.4). The suggested ones are built in. */
 @Entity(tableName = "plan_ability")

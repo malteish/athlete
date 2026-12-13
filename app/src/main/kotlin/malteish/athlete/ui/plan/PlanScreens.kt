@@ -155,7 +155,7 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
                 if (w.targets.isNotEmpty()) Muted(w.targets.entries.joinToString { "${it.key}: ${malteish.athlete.plan.TableCsv.number(it.value)}" })
             }
             Text(balanceText(balance), style = MaterialTheme.typography.titleSmall)
-            if (balance.entries.isEmpty()) Muted(stringResource(R.string.plan_week_empty))
+            if (balance.isEmpty) Muted(stringResource(R.string.plan_week_empty))
             balance.entries.forEach { e ->
                 val current = e.current
                 SessionRow(
@@ -172,6 +172,15 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
             }
             OutlinedButton(onClick = { navigator.push(Route.PlanSessionEdit(planId, "", weekStart.toString())) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.plan_add_session))
+            }
+        }
+        SectionCard(stringResource(R.string.quota_section)) {
+            // Quotas of the week shown above: what they asked for then, and what counted (Quotas.kt).
+            val thisWeek = !today.isBefore(weekStart) && today.isBefore(weekStart.plusDays(7))
+            balance.quotas.forEach { q -> QuotaRow(planId, q, d, vm, navigator, showStart = thisWeek) }
+            if (info.quotas.isEmpty()) Muted(stringResource(R.string.quota_explain))
+            OutlinedButton(onClick = { navigator.push(Route.PlanQuotaEdit(planId, "")) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.quota_add))
             }
         }
         SectionCard(stringResource(R.string.plan_all_sessions)) {
@@ -299,37 +308,79 @@ fun candidates(d: PlanData, date: LocalDate, days: Long = 7): List<Pair<PlanInfo
         .filter { (_, s) -> LocalDate.parse(s.localDate).let { !it.isBefore(date.minusDays(days)) && !it.isAfter(date.plusDays(days)) } }
         .sortedBy { (_, s) -> Math.abs(LocalDate.parse(s.localDate).toEpochDay() - date.toEpochDay()) }
 
-/** Shows and changes which planned session a workout counts for (spec 3.4: "Nachträglich zuordnen"). */
+/**
+ * Shows and changes what a workout counts for (spec 3.4: "Nachträglich zuordnen"): a planned session or a weekly quota,
+ * or a quota it matches automatically. A workout counts for at most one of them; every change can be taken back.
+ */
 @Composable
 fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: PlanViewModel, navigator: Navigator) {
     val data by vm.data.collectAsStateWithLifecycle()
     val d = data ?: return
     val link = d.links[activityId]
+    val quotaLink = d.quotaLinks[activityId]
+    val automatic = if (link == null && quotaLink == null) d.automaticQuota(activityId) else null
     var choosing by rememberSaveable { mutableStateOf(false) }
     var confirmKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmQuota by rememberSaveable { mutableStateOf<String?>(null) }
     SectionCard(stringResource(R.string.plan_link_title)) {
-        if (link == null) {
-            Muted(stringResource(R.string.plan_link_none))
-            OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_link_assign)) }
-        } else {
-            val t = link.target
-            Text(t.session.title, style = MaterialTheme.typography.titleSmall)
-            Muted(stringResource(R.string.plan_link_target, dateText(t.localDate), t.planRevision))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { navigator.push(Route.PlannedSession(t.planId, t.sessionKey)) }) { Text(stringResource(R.string.plan_link_open)) }
-                OutlinedButton(onClick = { vm.unlink(activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
+        when {
+            link != null -> {
+                val t = link.target
+                Text(t.session.title, style = MaterialTheme.typography.titleSmall)
+                Muted(stringResource(R.string.plan_link_target, dateText(t.localDate), t.planRevision))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { navigator.push(Route.PlannedSession(t.planId, t.sessionKey)) }) { Text(stringResource(R.string.plan_link_open)) }
+                    OutlinedButton(onClick = { vm.unlink(activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
+                }
+                Muted(stringResource(R.string.plan_link_undo_hint))
             }
-            Muted(stringResource(R.string.plan_link_undo_hint))
+            quotaLink != null -> {
+                val t = quotaLink.target
+                Text(t.quota.title, style = MaterialTheme.typography.titleSmall)
+                Muted(stringResource(R.string.plan_link_quota, t.quota.title, countedByText(malteish.athlete.plan.CountedBy.byId(t.countedBy) ?: malteish.athlete.plan.CountedBy.ASSIGNED)))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { navigator.push(Route.PlanQuota(t.planId, t.quotaKey)) }) { Text(stringResource(R.string.plan_link_open_quota)) }
+                    OutlinedButton(onClick = { vm.unlink(activityId) }) { Text(stringResource(R.string.plan_link_remove)) }
+                }
+                Muted(stringResource(R.string.plan_link_undo_hint))
+            }
+            automatic != null -> {
+                val (planId, quota) = automatic
+                Text(quota.title, style = MaterialTheme.typography.titleSmall)
+                Muted(stringResource(R.string.plan_link_auto, quota.title))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { navigator.push(Route.PlanQuota(planId, quota.key)) }) { Text(stringResource(R.string.plan_link_open_quota)) }
+                    OutlinedButton(onClick = { vm.detachAutomatic(activityId, kind, planId, quota, localDate) }) { Text(stringResource(R.string.plan_link_auto_remove)) }
+                    OutlinedButton(onClick = { choosing = true }) { Text(stringResource(R.string.plan_link_assign)) }
+                }
+            }
+            else -> {
+                Muted(stringResource(R.string.plan_link_none))
+                OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_link_assign)) }
+            }
         }
     }
     if (choosing) {
         val list = candidates(d, localDate)
+        val quotas = d.quotaWeek(localDate, emptySet()).filter { it.second.current != null }
         AlertDialog(
             onDismissRequest = { choosing = false },
             title = { Text(stringResource(R.string.plan_link_assign)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (list.isEmpty()) Muted(stringResource(R.string.plan_link_no_candidates))
+                    if (list.isEmpty() && quotas.isEmpty()) Muted(stringResource(R.string.plan_link_no_candidates))
+                    if (quotas.isNotEmpty()) Text(stringResource(R.string.plan_link_quotas), style = MaterialTheme.typography.labelLarge)
+                    quotas.forEach { (p, q) ->
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { confirmQuota = "${p.planId}|${q.quotaKey}"; choosing = false }
+                                .padding(vertical = 6.dp),
+                        ) {
+                            Text(stringResource(R.string.quota_progress, q.quota.title, q.count, q.times))
+                            Muted(p.plan.name)
+                        }
+                    }
+                    if (list.isNotEmpty() && quotas.isNotEmpty()) Text(stringResource(R.string.plan_link_sessions), style = MaterialTheme.typography.labelLarge)
                     list.forEach { (p, s) ->
                         val taken = d.internalId(p.planId, s.key)?.let { d.activityFor(p.planId, it) } != null
                         Column(
@@ -363,6 +414,27 @@ fun PlanLinkCard(activityId: String, kind: String, localDate: LocalDate, vm: Pla
             },
             confirmButton = { TextButton(onClick = { confirmKey = null; vm.link(activityId, kind, planId, key) }) { Text(stringResource(R.string.plan_link_assign)) } },
             dismissButton = { TextButton(onClick = { confirmKey = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+    confirmQuota?.let { pk ->
+        val (planId, key) = pk.split('|', limit = 2).let { it[0] to it[1] }
+        val quota = d.plan(planId)?.quotas?.firstOrNull { it.key == key }
+        AlertDialog(
+            onDismissRequest = { confirmQuota = null },
+            title = { Text(stringResource(R.string.plan_link_confirm_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.plan_link_quota_confirm))
+                    quota?.let {
+                        Text(it.title, style = MaterialTheme.typography.titleSmall)
+                        Text(quotaContent(it, d))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmQuota = null; vm.linkQuota(activityId, kind, planId, key, localDate) }) { Text(stringResource(R.string.plan_link_assign)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmQuota = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }

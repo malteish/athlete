@@ -283,6 +283,30 @@ class MigrationTest {
     }
 
     @Test
+    fun migration11To12KeepsPlanLinksAsSessionLinks() = withConnection { connection ->
+        createFromSchema(connection, version = 11)
+        connection.execSQL("INSERT INTO plan_link VALUES ('l', 'w', 'strength', 'p', 'strength-a1', 'i', '{}', 1, NULL)")
+
+        AppDatabase.MIGRATION_11_12.migrate(connection)
+
+        assertSchema(connection, version = 12)
+        connection.prepare("SELECT target_type, session_key FROM plan_link WHERE id = 'l'").use { row ->
+            check(row.step())
+            assertEquals("session", row.getText(0), "links before weekly quotas are links to dated sessions")
+            assertEquals("strength-a1", row.getText(1))
+        }
+        // A link to a quota and a revoked one (a detached automatic count).
+        connection.execSQL(
+            "INSERT INTO plan_link (id, activity_id, activity_kind, plan_id, session_key, session_internal_id, target, created_utc_ms, revoked_utc_ms, target_type) " +
+                "VALUES ('q', 'r', 'endurance', 'p', 'easy-run', 'j', '{}', 2, 2, 'quota')",
+        )
+        connection.prepare("SELECT COUNT(*) FROM plan_link WHERE target_type = 'quota'").use { row ->
+            check(row.step())
+            assertEquals(1, row.getLong(0))
+        }
+    }
+
+    @Test
     fun fullChainFromVersion1() = withConnection { connection ->
         createFromSchema(connection, version = 1)
         AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }

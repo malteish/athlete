@@ -32,8 +32,6 @@ import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.backup.RestoreSwitch
 import malteish.athlete.data.HrSampleEntity
-import malteish.athlete.data.PlanLinkEntity
-import malteish.athlete.plan.targetVersionFromJson
 import malteish.athlete.data.LocationFixEntity
 import malteish.athlete.data.RawStreamEntity
 import malteish.athlete.data.SessionDao
@@ -42,7 +40,10 @@ import malteish.athlete.data.SessionEventEntity
 import malteish.athlete.sensor.HeartRateSensor
 import malteish.athlete.sensor.SensorStream
 
-/** [planTarget]: the pinned target of a planned session (TargetVersion JSON); the session is linked to it at the start. */
+/**
+ * [planTarget]: the pinned target of a planned session (TargetVersion JSON) or of a weekly quota (QuotaTarget JSON); the
+ * session is linked to it at the start.
+ */
 data class StartRequest(val sport: Sport, val outdoor: Boolean, val program: IntervalProgram? = null, val planTarget: String? = null)
 
 enum class GpsState { NOT_USED, NO_PERMISSION, DISABLED, WAITING, OK, STALE }
@@ -204,8 +205,7 @@ class RecordingEngine @Inject constructor(
         // session. A target that cannot be read never stops a recording; the session then starts without a link.
         val link = request.planTarget?.let { json ->
             try {
-                val t = targetVersionFromJson(json)
-                PlanLinkEntity(Uuid7.generate(now), id, "endurance", t.planId, t.sessionKey, t.sessionInternalId, json, now, null)
+                malteish.athlete.plan.PlanStore.linkRowFromJson(Uuid7.generate(now), id, "endurance", json, now)
             } catch (e: Exception) {
                 Log.e(TAG, "plan link", e)
                 null

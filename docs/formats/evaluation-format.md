@@ -9,7 +9,7 @@ the parts, sees a preview and saves the file; the app sends nothing anywhere. Th
 
 | option | default | contents |
 | --- | --- | --- |
-| plan vs actual | on | `planWeeks` and, per linked activity, `planned` with its comparison |
+| plan vs actual | on | `planWeeks` (with weekly quotas) and, per linked activity, `planned` with its comparison or `quota` |
 | sets | on | `exercises[].sets` of strength workouts |
 | metrics | on | times, distance, heart rate, exertion (RPE), interval program, minutes per movement |
 | notes | on | session, workout and exercise notes |
@@ -31,7 +31,11 @@ Weekly volumes are always included.
   ],
   "planWeeks": [
     {"planId": "acceptance-3", "weekStart": "2027-01-04", "completed": 2, "planned": 3,
-     "open": [{"sessionKey": "strength-b", "localDate": "2027-01-07", "title": "Strength B"}]}
+     "open": [{"sessionKey": "strength-b", "localDate": "2027-01-07", "title": "Strength B"}],
+     "quotas": [
+       {"quotaKey": "easy-run", "title": "Easy run", "kind": "endurance", "timesPerWeek": 2, "counted": 1,
+        "activities": [{"id": "0190…", "countedBy": "automatic"}]}
+     ]}
   ],
   "activities": [
     {
@@ -56,6 +60,14 @@ Weekly volumes are always included.
           {"subject": "walk", "quantity": "time", "unit": "s", "planned": 120, "actual": 120}
         ]
       }
+    },
+    {
+      "id": "0191…",
+      "kind": "endurance",
+      "localDate": "2027-01-06",
+      "timeZone": "Europe/Berlin",
+      "sport": "running",
+      "quota": {"planId": "acceptance-3", "quotaKey": "easy-run", "title": "Easy run", "countedBy": "automatic"}
     }
   ]
 }
@@ -73,3 +85,11 @@ Weekly volumes are always included.
 - Activities are ordered by start time.
 - A plan week counts sessions on days marked as a pause (sick, travel, pause; spec 3.4) apart: they are listed under
   `paused` (only when there are any) and are not part of `planned` or `open`.
+- Weekly quotas (`planWeeks[].quotas`, only when a week has any; added 2026-12-13 within version 1, readers ignore
+  what they do not know): `timesPerWeek` is what the quota asked for in that week, as the plan said at the end of the
+  week, not today; `counted` is how many workouts counted, which may be more than asked. `completed` and `planned` of
+  the week include each quota with what it asked for and at most that many done. `paused: true` means every day of
+  the week on which the quota applies was marked as a pause; its open rest is then not part of `planned`.
+- `countedBy` is `started` (started from the quota), `assigned` (assigned afterwards) or `automatic` (a strength
+  workout started from the quota's template, or an endurance workout of its sport, that was never linked to anything).
+  An activity has `planned` or `quota`, never both.

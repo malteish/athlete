@@ -32,7 +32,10 @@ import malteish.athlete.plan.Activity
 import malteish.athlete.plan.BalanceStatus
 import malteish.athlete.plan.EvalActivity
 import malteish.athlete.plan.EvalExercise
+import malteish.athlete.plan.CountedBy
 import malteish.athlete.plan.EvalPlanned
+import malteish.athlete.plan.EvalQuotaCount
+import malteish.athlete.plan.Quota
 import malteish.athlete.plan.EvalSet
 import malteish.athlete.plan.EvalVolume
 import malteish.athlete.plan.EvalWeek
@@ -277,6 +280,54 @@ class PlanViewModel @Inject constructor(
         viewModelScope.launch { store.unlink(activityId) }
     }
 
+    // ------------------------------------------------------------ weekly quotas
+
+    /** Starts a strength workout from a quota: its template, pre-filled from last time, counted for the quota. */
+    fun startQuotaStrength(planId: String, quotaKey: String, onStarted: (String) -> Unit) {
+        viewModelScope.launch {
+            val target = store.pinQuota(planId, quotaKey, today(), CountedBy.STARTED) ?: return@launch
+            val template = target.quota.strengthTemplateId?.let { id -> strength.snapshot().templates.firstOrNull { it.id == id } }
+            if (RestoreSwitch.pending(context.filesDir)) {
+                Toast.makeText(context, R.string.restore_pending_blocks_recording, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val id = strength.startFromQuota(template, { store.quotaLinkRow(it, KIND_STRENGTH, target) })
+            if (id == null) {
+                Toast.makeText(context, R.string.plan_start_strength_active, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            onStarted(id)
+        }
+    }
+
+    /** Prepares the quota target for a new endurance recording ("other" quotas record as sport other). */
+    fun pinQuotaForEnduranceStart(planId: String, quotaKey: String, onPinned: (String?) -> Unit) {
+        viewModelScope.launch {
+            val target = try {
+                store.pinQuota(planId, quotaKey, today(), CountedBy.STARTED)?.toJson()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("PlanViewModel", "Could not pin quota target", e)
+                null
+            }
+            onPinned(target)
+        }
+    }
+
+    /** Counts an existing workout on [date] for a quota (spec 3.4: "Nachträglich zuordnen"). */
+    fun linkQuota(activityId: String, kind: String, planId: String, quotaKey: String, date: LocalDate) {
+        viewModelScope.launch {
+            val target = store.pinQuota(planId, quotaKey, date, CountedBy.ASSIGNED) ?: return@launch
+            store.linkQuota(activityId, kind, target)
+        }
+    }
+
+    /** Stops an automatic count; the workout can still be assigned by hand. */
+    fun detachAutomatic(activityId: String, kind: String, planId: String, quota: Quota, date: LocalDate) {
+        viewModelScope.launch { store.detachAutomatic(activityId, kind, planId, quota, date) }
+    }
+
     // ------------------------------------------------------------ abilities and goals
 
     fun addAbility(name: String) {
@@ -339,6 +390,15 @@ class PlanViewModel @Inject constructor(
         val language = Locale.getDefault().language
         val list = acts.filter { it.finished && o.contains(it.localDate) }.map { a ->
             val link = d.links[a.id]
+            val quotaLink = d.quotaLinks[a.id]
+            val quota = when {
+                quotaLink != null -> EvalQuotaCount(
+                    quotaLink.target.planId, quotaLink.target.quotaKey, quotaLink.target.quota.title,
+                    CountedBy.byId(quotaLink.target.countedBy) ?: CountedBy.ASSIGNED,
+                )
+                link == null -> d.automaticQuota(a.id)?.let { (planId, q) -> EvalQuotaCount(planId, q.key, q.title, CountedBy.AUTOMATIC) }
+                else -> null
+            }
             val planned = link?.let { l ->
                 EvalPlanned(
                     l.target.planId, l.target.sessionKey, l.target.planRevision, l.target.session.title, l.target.localDate,
@@ -365,17 +425,18 @@ class PlanViewModel @Inject constructor(
                 activeSeconds = a.activeMs?.let { it / 1000 }, elapsedSeconds = a.elapsedMs?.let { it / 1000 },
                 distanceMeters = a.distanceM, avgHeartRate = a.avgHr, maxHeartRate = a.maxHr, rpe = a.rpe, note = a.note,
                 program = a.program?.encode(), movementSeconds = a.actualEndurance()?.movementSeconds.orEmpty(),
-                exercises = exercises, startLatitude = fix?.latitude, startLongitude = fix?.longitude, planned = planned,
+                exercises = exercises, startLatitude = fix?.latitude, startLongitude = fix?.longitude, planned = planned, quota = quota,
             )
         }
         val weekStarts = generateSequence(Volumes.weekStart(o.from)) { it.plusWeeks(1) }.takeWhile { !it.isAfter(o.to) }.toList()
         val paused = days.pausedDates().map { it.toString() }.toSet()
         val weeks = d.plans.flatMap { p ->
-            weekStarts.map { w -> d.tracker.weeklyBalance(p.planId, w, paused) }.filter { it.entries.isNotEmpty() }.map { b ->
+            weekStarts.map { w -> d.tracker.weeklyBalance(p.planId, w, paused) }.filter { !it.isEmpty }.map { b ->
                 EvalWeek(
                     p.planId, LocalDate.parse(b.weekStart), b.completed, b.planned,
                     b.entries.filter { it.status == BalanceStatus.OPEN }.map { Triple(it.sessionKey, it.localDate, it.target.title) },
                     b.entries.filter { it.status == BalanceStatus.PAUSED }.map { Triple(it.sessionKey, it.localDate, it.target.title) },
+                    b.quotas,
                 )
             }
         }

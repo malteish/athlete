@@ -12,7 +12,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import malteish.athlete.data.ActivityRow
 import malteish.athlete.data.AppDatabase
+import malteish.athlete.data.LINK_QUOTA
+import malteish.athlete.data.StrengthTemplateEntity
 import malteish.athlete.data.GoalEntity
 import malteish.athlete.data.GoalEntryEntity
 import malteish.athlete.data.GoalMilestoneEntity
@@ -56,26 +61,56 @@ data class PlanLink(val row: PlanLinkEntity, val target: TargetVersion)
 data class PlanInfo(val planId: String, val head: Revision, val revisions: List<Revision>) {
     val plan: Plan by lazy { head.state.toPlan() }
     val sessions: List<Session> by lazy { head.state.sessions() }
+    val quotas: List<Quota> by lazy { head.state.quotas() }
 }
 
 /** Everything the plan screens show, read from the database. */
 class PlanData(
     rows: PlanRows,
-    activityIds: Set<String>,
+    activityRows: List<ActivityRow>,
     val catalog: Catalog,
 ) {
-    /** Links in force by activity ID; links to deleted activities are left out. */
-    val links: Map<String, PlanLink> = rows.links.groupBy { it.activityId }
-        .mapNotNull { (activity, list) -> list.lastOrNull { it.revokedUtcMs == null }?.takeIf { activity in activityIds }?.let { row ->
-            runCatching { activity to PlanLink(row, targetVersionFromJson(row.target)) }.getOrNull()
-        } }.toMap()
+    private val activityIds = activityRows.map { it.id }.toSet()
 
-    val repository: SnapshotPlanRepository = PlanStore.repository(rows, links.values)
+    /** The link row in force for each existing activity: its newest row that is not revoked. */
+    private val inForce = rows.links.groupBy { it.activityId }
+        .mapNotNull { (activity, list) -> list.lastOrNull { it.revokedUtcMs == null }?.takeIf { activity in activityIds }?.let { activity to it } }
+        .toMap()
+
+    /** Links to dated sessions in force by activity ID; links to deleted activities are left out. */
+    val links: Map<String, PlanLink> = inForce.filterValues { it.targetType != LINK_QUOTA }.mapNotNull { (activity, row) ->
+        runCatching { activity to PlanLink(row, targetVersionFromJson(row.target)) }.getOrNull()
+    }.toMap()
+
+    /** Links to weekly quotas in force by activity ID (started from the quota or assigned afterwards). */
+    val quotaLinks: Map<String, QuotaLink> = inForce.filterValues { it.targetType == LINK_QUOTA }.mapNotNull { (activity, row) ->
+        runCatching { activity to QuotaLink(activity, quotaTargetFromJson(row.target), row.createdUtcMs) }.getOrNull()
+    }.toMap()
+
+    /** Every workout as quota counting sees it; one with any link row, revoked or not, is never counted automatically. */
+    val activities: List<PlanActivity> = rows.links.map { it.activityId }.toSet().let { linked ->
+        activityRows.mapNotNull { r ->
+            val date = runCatching { LocalDate.parse(r.localDate) }.getOrNull() ?: return@mapNotNull null
+            PlanActivity(r.id, r.kind, date, r.sport?.let { PlanStore.sportCode(it) }, r.templateId, r.startUtcMs, r.id in linked)
+        }
+    }
+
+    val repository: SnapshotPlanRepository = PlanStore.repository(rows, links.values, quotaLinks.values)
 
     val plans: List<PlanInfo> = repository.planIds().map { id -> PlanInfo(id, repository.head(id)!!, repository.revisions(id)) }
         .sortedBy { it.plan.name.lowercase() }
 
-    val tracker = PlanTracker(repository, { catalog })
+    val tracker = PlanTracker(repository, { catalog }, activities = { activities })
+
+    /** The quota [activityId] counts for automatically, as (plan ID, quota), or null. */
+    fun automaticQuota(activityId: String): Pair<String, Quota>? = tracker.quotaCounter.automaticFor(activityId)
+
+    fun templateName(id: String?): String? = id?.let { catalog.template(it)?.name }
+
+    /** The quotas of each plan for the week of [date] (the plan's week, see weekStartOf) with what counted. */
+    fun quotaWeek(date: LocalDate, pausedDays: Set<String>): List<Pair<PlanInfo, QuotaBalance>> = plans.flatMap { p ->
+        tracker.quotaCounter.balance(p.planId, p.plan.weekStartOf(date), pausedDays).map { p to it }
+    }
 
     val goals: List<Goal> = rows.goals.map { g -> g.toGoal(rows.milestones.filter { it.goalKey == g.key }) }
     val goalEntries: Map<String, List<GoalEntry>> = rows.entries.groupBy { it.goalKey }
@@ -126,22 +161,25 @@ class PlanStore @Inject constructor(
     @Suppress("UNCHECKED_CAST")
     val data: Flow<PlanData> = combine(
         dao.observeRevisions(), dao.observeKeys(), dao.observeDocuments(), dao.observeLinks(), dao.observeAbilities(),
-        dao.observeGoals(), dao.observeMilestones(), dao.observeEntries(), dao.observeActivityIds(), strengthDao.observeExercises(),
+        dao.observeGoals(), dao.observeMilestones(), dao.observeEntries(), dao.observeActivities(), strengthDao.observeExercises(),
+        strengthDao.observeTemplates(),
     ) { a ->
         val rows = PlanRows(
             revisions = a[0] as List<PlanRevisionEntity>, keys = a[1] as List<PlanKeyEntity>, documents = a[2] as List<PlanDocumentEntity>,
             links = a[3] as List<PlanLinkEntity>, abilities = a[4] as List<PlanAbilityEntity>, goals = a[5] as List<GoalEntity>,
             milestones = a[6] as List<GoalMilestoneEntity>, entries = a[7] as List<GoalEntryEntity>,
         )
-        PlanData(rows, (a[8] as List<String>).toSet(), catalog(rows, a[9] as List<StrengthExerciseEntity>))
+        PlanData(rows, a[8] as List<ActivityRow>, catalog(rows, a[9] as List<StrengthExerciseEntity>, a[10] as List<StrengthTemplateEntity>))
     }
 
-    private fun catalog(rows: PlanRows, exercises: List<StrengthExerciseEntity>): Catalog {
+    private fun catalog(rows: PlanRows, exercises: List<StrengthExerciseEntity>, templates: List<StrengthTemplateEntity>): Catalog {
         val language = language()
         return Catalog(
             exercises = Catalogue(exercises.mapNotNull { it.toExercise() }).planCatalog(language),
             abilities = BuiltinAbilities.abilities(language) + rows.abilities.map { CatalogAbility(it.ref, it.name) },
             goals = rows.goals.map { CatalogGoal("local:${it.key}", it.title) },
+            // Archived templates can still be started and stay valid references; deleted ones are gone.
+            strengthTemplates = templates.map { CatalogTemplate(it.id, it.name) },
         )
     }
 
@@ -152,8 +190,8 @@ class PlanStore @Inject constructor(
     /** Runs [block] on freshly loaded plan data and stores what it committed. Callers hold [lock]. */
     private suspend fun <T> commitPlanChange(block: suspend (PlanExchange, PlanTracker, SnapshotPlanRepository) -> T): T {
         val rows = dao.all()
-        val activities = dao.activityIds().toSet()
-        val catalog = catalog(rows, strengthDao.exercises())
+        val activities = dao.activities()
+        val catalog = catalog(rows, strengthDao.exercises(), strengthDao.templates())
         val data = PlanData(rows, activities, catalog)
         val repo = data.repository
         val result = block(PlanExchange(repo, { catalog }, now, ::newId), PlanTracker(repo, { catalog }, now), repo)
@@ -211,6 +249,30 @@ class PlanStore @Inject constructor(
         PlanLinkEntity(newId(), activityId, kind, target.planId, target.sessionKey, target.sessionInternalId, target.toJson(), now(), null)
 
     suspend fun unlink(activityId: String) = lock.withLock { dao.revokeLinks(activityId, now()) }
+
+    /** The quota to pin for a workout on [date] started from it or assigned to it. */
+    suspend fun pinQuota(planId: String, quotaKey: String, date: LocalDate, countedBy: CountedBy): QuotaTarget? =
+        transact { _, tracker, _ -> tracker.pinQuota(planId, quotaKey, date, countedBy) }
+
+    /** Counts [activityId] for the quota of [target]; replaces the link in force. Revertible with [unlink]. */
+    suspend fun linkQuota(activityId: String, kind: String, target: QuotaTarget) = lock.withLock { dao.relink(quotaLinkRow(activityId, kind, target)) }
+
+    /** A new quota link row for an activity being created now, written together with the activity. */
+    fun quotaLinkRow(activityId: String, kind: String, target: QuotaTarget, revoked: Boolean = false): PlanLinkEntity {
+        val t = now()
+        return PlanLinkEntity(newId(), activityId, kind, target.planId, target.quotaKey, target.quotaInternalId, target.toJson(), t, if (revoked) t else null, LINK_QUOTA)
+    }
+
+    /**
+     * Stops counting [activityId] automatically for [quota] of [planId]: writes a revoked quota link, so the workout has
+     * a link row and is never matched automatically again (Quotas.kt). It can still be assigned by hand.
+     */
+    suspend fun detachAutomatic(activityId: String, kind: String, planId: String, quota: Quota, date: LocalDate) {
+        val target = pinQuota(planId, quota.key, date, CountedBy.AUTOMATIC) ?: QuotaTarget(
+            planId, quota.key, "", "", "", quota, localDate = date.toString(), countedBy = CountedBy.AUTOMATIC.id, pinnedAtUtcMs = now(),
+        )
+        lock.withLock { dao.insertLink(quotaLinkRow(activityId, kind, target, revoked = true)) }
+    }
 
     // ------------------------------------------------------------ abilities and goals
 
@@ -277,7 +339,28 @@ class PlanStore @Inject constructor(
 
 
     companion object {
-        fun repository(rows: PlanRows, links: Collection<PlanLink>): SnapshotPlanRepository {
+        /** Plan sport code of a stored recording sport ([malteish.athlete.recording.Sport] name). */
+        fun sportCode(sport: String): String = when (sport) {
+            "RUNNING" -> "run"
+            "WALKING" -> "walk"
+            "CYCLING" -> "bike"
+            else -> "other"
+        }
+
+        /**
+         * The link row for [activityId] from a pinned target in JSON: a [TargetVersion] of a dated session or a
+         * [QuotaTarget] of a weekly quota (it has `quotaKey`). Throws if the text is neither.
+         */
+        fun linkRowFromJson(id: String, activityId: String, kind: String, json: String, nowUtcMs: Long): PlanLinkEntity =
+            if ("quotaKey" in Json.parseToJsonElement(json).jsonObject) {
+                val t = quotaTargetFromJson(json)
+                PlanLinkEntity(id, activityId, kind, t.planId, t.quotaKey, t.quotaInternalId, json, nowUtcMs, null, LINK_QUOTA)
+            } else {
+                val t = targetVersionFromJson(json)
+                PlanLinkEntity(id, activityId, kind, t.planId, t.sessionKey, t.sessionInternalId, json, nowUtcMs, null)
+            }
+
+        fun repository(rows: PlanRows, links: Collection<PlanLink>, quotaLinks: Collection<QuotaLink> = emptyList()): SnapshotPlanRepository {
             val revisions = rows.revisions.mapNotNull { r ->
                 runCatching {
                     Revision(r.id, r.number, r.planId, r.parentId, planStateFromStoredJson(r.state), RevisionSource.valueOf(r.source), r.documentIdentity, r.createdUtcMs)
@@ -286,7 +369,7 @@ class PlanStore @Inject constructor(
             val keys = rows.keys.mapNotNull { k -> EntityKind.byId(k.kind)?.let { (k.planId to EntityId(it, k.key)) to k.internalId } }.toMap()
             val applied = rows.documents.map { it.planId to it.documentIdentity }.toSet()
             val completions = links.map { Completion(it.target.planId, it.target.sessionInternalId, it.target, it.row.createdUtcMs) }
-            return SnapshotPlanRepository(revisions, keys, applied, completions)
+            return SnapshotPlanRepository(revisions, keys, applied, completions, quotaLinks.toList())
         }
     }
 }

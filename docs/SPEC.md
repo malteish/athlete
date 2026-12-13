@@ -81,18 +81,22 @@ Ein versehentlich gestopptes Training oder ein vergessener Satz ist der Normalfa
 
 Die App ist Plan-*Editor* und Plan-*Begleiter*. Sie erzeugt keine Pläne.
 
-- **[MVP]** Ein **Plan** hat Phasen, Wochen und Termine und verweist über IDs auf Ziele und Fähigkeiten. Ein Plan kann mehreren Zielen dienen.
+- **Begriffe (Entscheidung 2026-12-13):** Der **Plan** (Trainingsplan) ist das übergeordnete Vorhaben über mehrere Wochen. Eine **Vorlage** ist der Inhalt *einer* Einheit, z. B. die Übungen einer Krafteinheit mit Satzzahlen; jede Satzzeile wird mit den Werten vom letzten Mal vorbelegt, Gewicht und Wiederholungen folgen also dem Fortschritt und der Tagesform, nicht dem Plan. Ein Plan sagt, *wann* (Termin) oder *wie oft* (Wochenvorgabe) trainiert wird.
+- **[MVP]** Ein **Plan** hat Phasen, Wochen, Termine und Wochenvorgaben und verweist über IDs auf Ziele und Fähigkeiten. Ein Plan kann mehreren Zielen dienen. Termine und Wochenvorgaben können nebeneinander stehen; ein Plan nur aus Wochenvorgaben ist gültig und ganz in der App anlegbar.
   - *Phase:* Name, Zielsetzung, Dauerspanne, Ein- und Austrittsbedingungen zum manuellen Abhaken. **[Ausbau]** Bedingungen, die sich über eine deklarative Regel selbst erfüllen (z. B. „Benchmark X ≥ Wert“).
   - *Woche:* lokales Startdatum in der Zeitzone des Plans, Typ (Belastung, Erholung, Tapering, Wettkampf), Sollwerte.
   - *Termin (geplante Einheit):* Schrittfolge oder Satzvorgaben, Fähigkeits-Tags, Priorität und entweder festes Datum oder Fenster, in dem er verschoben werden darf.
+  - *Wochenvorgabe (Entscheidung 2026-12-13):* „N-mal pro Woche X“ ohne Datum und Uhrzeit: Titel, Art (Kraft, Ausdauer, Sonstiges wie Funktionstraining), Anzahl pro Woche (mindestens 1), bei Kraft eine Vorlage, bei Ausdauer optional eine Sportart, Notiz und optional ein Gültigkeitszeitraum (von/bis; ohne Angabe ab der Woche des Anlegens, ohne Ende). Sie ist eine Regel auf Planebene und wird nicht in datierte Termine aufgefaltet. Keine Wochentage, keine Rotation, keine Lastvorgaben.
 - **[MVP]** **Start aus dem Plan:** Beim Start wird die gültige Vorgabe als unveränderliche **Soll-Fassung** an die Einheit geheftet. Sie enthält Termin-ID, Planrevision, lokales Datum mit Zeitzone, die Schritte oder Satzvorgaben samt Einheiten sowie die damaligen Ziel- und Fähigkeitsbezüge im Wortlaut, nicht nur als Verweis. Spätere Planänderungen, Umbenennungen und Archivierungen ändern sie nicht.
-- **[MVP]** **Nachträglich zuordnen:** Ungeplantes Training lässt sich einem Termin zuordnen oder davon lösen. Die App zeigt die dafür gewählte Soll-Fassung zur Bestätigung; die Zuordnung ist rücknehmbar. Beim Teilen und Zusammenführen bleiben Zuordnungen je Abschnitt bzw. Satz erhalten.
-- **[MVP]** **Wochenbilanz:** Absolvierte Termine werden gegen ihre angeheftete Soll-Fassung bewertet, offene gegen den aktuellen Plan. Ändert ein Import einen bereits absolvierten Termin, bleibt dieser absolviert und erscheint nicht erneut als offen; die Abweichung zwischen damaligem und heutigem Soll ist einsehbar.
-- **[MVP]** **Vollständig in der App bearbeitbar:** Pläne, Phasen, Wochen und Termine anlegen, ändern, kopieren und löschen; Termine verschieben (Ziehen oder Datumsauswahl), tauschen, auslassen; Schritte und Satzvorgaben ändern. Der JSON-Austausch ist ein zweiter Weg, kein Ersatz. Jede Änderung ist rücknehmbar und steht mit Zeitpunkt und Urheber (lokal, Import) im Änderungsprotokoll.
+- **[MVP]** **Start aus einer Wochenvorgabe** (Heute und Planwoche zeigen z. B. „Kraft A — 1 von 2 diese Woche“ mit Start): Kraft startet die verknüpfte Vorlage (ohne oder mit gelöschter Vorlage ein leeres Training), Ausdauer eine Aufzeichnung der Sportart, *Sonstiges* eine Aufzeichnung mit der Sportart „Freies Cardio“ (die allgemeine Aufzeichnung der App); alternativ wird ein nachgetragenes Training zugeordnet. Die Vorgabe wird beim Start bzw. Zuordnen wie ein Termin als Soll-Fassung angeheftet.
+- **[MVP]** **Zählen für Wochenvorgaben:** Ein Training zählt für eine Vorgabe seiner Woche, wenn es aus ihr gestartet, ihr nachträglich zugeordnet wurde oder eindeutig passt (Krafttraining aus der Vorlage der Vorgabe, Ausdauer in ihrer Sportart, auch aus dem Trainingsbereich gestartet). Automatisches Zählen ist sichtbar und durch Lösen rücknehmbar; ein einmal zugeordnetes oder gelöstes Training zählt nie mehr automatisch. Ein Training zählt für höchstens einen Termin oder eine Vorgabe, und nur einmal. Mehr als verlangt ist neutral („3 von 2“), nichts wird blockiert oder als Versäumnis gefärbt. Die Woche ist die der Wochenbilanz (Planwoche, sonst Montag bis Sonntag); ein Training zählt an seinem lokalen Datum.
+- **[MVP]** **Nachträglich zuordnen:** Ungeplantes Training lässt sich einem Termin oder einer Wochenvorgabe zuordnen oder davon lösen. Die App zeigt die dafür gewählte Soll-Fassung zur Bestätigung; die Zuordnung ist rücknehmbar. Beim Teilen und Zusammenführen bleiben Zuordnungen je Abschnitt bzw. Satz erhalten.
+- **[MVP]** **Wochenbilanz:** Absolvierte Termine werden gegen ihre angeheftete Soll-Fassung bewertet, offene gegen den aktuellen Plan. Wochenvorgaben zählen mit der Anzahl, die sie in jener Woche verlangten: maßgeblich ist die Planrevision, die am Ende der Woche (Zeitzone des Plans) galt. Eine Änderung von „2-mal“ auf „3-mal“ heute ändert vergangene Wochen nicht. Übererfüllung erhöht die Summe nicht über das Verlangte hinaus. Ändert ein Import einen bereits absolvierten Termin, bleibt dieser absolviert und erscheint nicht erneut als offen; die Abweichung zwischen damaligem und heutigem Soll ist einsehbar.
+- **[MVP]** **Vollständig in der App bearbeitbar:** Pläne, Phasen, Wochen, Termine und Wochenvorgaben anlegen, ändern, kopieren und löschen; Termine verschieben (Ziehen oder Datumsauswahl), tauschen, auslassen; Schritte und Satzvorgaben ändern. Der JSON-Austausch ist ein zweiter Weg, kein Ersatz. Jede Änderung ist rücknehmbar und steht mit Zeitpunkt und Urheber (lokal, Import) im Änderungsprotokoll.
 - **[MVP]** **Soll-Ist** neutral formuliert („4 von 5 geplanten Einheiten“). Dieselben Ist-Minuten zählen im Wochenumfang genau einmal.
 - **[MVP]** **Fähigkeiten** sind frei definierbare Tags für Termine und Benchmarks (Vorschlag: aerobe Basis, Maximalkraft, Kraftausdauer, Zugkraft, Griff, Tragen, Sprungkraft, Beweglichkeit, Technik). Ein Tag sagt, was trainiert wurde, nicht, dass sich die Fähigkeit verändert hat; das zeigen nur Benchmarks.
 - **[MVP]** **Benchmark:** frei definierter Test mit Aufbau, Seite, Hilfsmitteln, Abbruchbedingung, Messrichtung und Protokollfassung. Ergebnisse werden erfasst und als Liste gezeigt. **[Ausbau]** Verlaufsdiagramme; sie vergleichen nur Versuche derselben Fassung. Keine zusammengesetzten Fähigkeitswerte, keine allgemeinen Richtwerte.
-- **[MVP]** **Pause-Marker** (krank, Reise, Pause): markierte Tage zählen im Soll-Ist als pausiert statt als ausgelassen. **[Ausbau]** Verschieben der verschiebbaren Termine und relativen Fristen nach einer Vorschau. Feste Ereignisdaten bleiben immer fest und sichtbar.
+- **[MVP]** **Pause-Marker** (krank, Reise, Pause): markierte Tage zählen im Soll-Ist als pausiert statt als ausgelassen. Eine Wochenvorgabe hat keinen Tag: Ihr offener Rest zählt nur als pausiert, wenn alle Tage der Woche, an denen sie gilt, pausiert sind; eine teilweise pausierte Woche verlangt die volle Anzahl. **[Ausbau]** Verschieben der verschiebbaren Termine und relativen Fristen nach einer Vorschau. Feste Ereignisdaten bleiben immer fest und sichtbar.
 - **[MVP]** **Einschränkungen** mit Quelle, Gültigkeit und Geltungsbereich (z. B. „höchstens 3 Lauftage je Woche bis …“). Konflikte werden beim Planen erklärt, tatsächliche Überschreitungen protokolliert. Die App blockiert nichts.
 - **[Ausbau]** Vorlagen für ganze Pläne (Kopie mit Herkunftsfassung), Hinweise zur Verträglichkeit von Kraft und Ausdauer.
 
@@ -103,9 +107,9 @@ Pläne entstehen mit einem KI-Assistenten oder von Hand und werden wiederholt fo
 **Identität**
 
 - Jedes Dokument trägt Schemafassung, Plan-ID, Basisrevision und Modus. Eine Revision wird über eine ID mit Inhaltsprüfsumme bezeichnet, damit derselbe Stand auch nach einer Wiederherstellung oder auf einer zweiten Installation eindeutig erkannt wird. Ein Erstimport kennzeichnet eine leere Basis.
-- Phasen, Wochen, Termine, Schritte und Satzvorgaben haben dauerhafte Schlüssel. Ein erster Import darf lesbare Schlüssel verwenden (`"run-b"`); die App ordnet sie im Namensraum des Plans einmalig internen IDs zu und exportiert sie unverändert.
+- Phasen, Wochen, Termine, Schritte, Satzvorgaben und Wochenvorgaben haben dauerhafte Schlüssel. Ein erster Import darf lesbare Schlüssel verwenden (`"run-b"`); die App ordnet sie im Namensraum des Plans einmalig internen IDs zu und exportiert sie unverändert.
 - Ein neuer Schlüssel ist immer ein neues Objekt; die App rät keine Gleichheit.
-- Verweise auf Übungen und Fähigkeiten enthalten Namensraum und ID. Ein maschinenlesbarer **Katalogauszug** (inklusive eigener Übungen, Messprofile, Einheiten, Fähigkeiten) wird mit exportiert, damit der Assistent nur vorhandene Einträge referenziert.
+- Verweise auf Übungen und Fähigkeiten enthalten Namensraum und ID. Ein maschinenlesbarer **Katalogauszug** (inklusive eigener Übungen, Messprofile, Einheiten, Fähigkeiten und Kraft-Vorlagen mit ihrer Austausch-ID) wird mit exportiert, damit der Assistent nur vorhandene Einträge referenziert. Eine Wochenvorgabe verweist über `strengthTemplateId` auf eine Vorlage; ein unbekannter Verweis ist ein Fehler mit der Liste der gültigen IDs. Wird eine verknüpfte Vorlage später gelöscht, bleibt die Vorgabe bestehen, zeigt „Vorlage fehlt“ und lässt sich weiter starten (leeres Training) und zuordnen. Wochenvorgaben sind eine Ergänzung innerhalb von Schemafassung 1; Dokumente ohne sie bleiben gültig.
 
 **Zwei Modi**
 
@@ -147,7 +151,7 @@ Pläne entstehen mit einem KI-Assistenten oder von Hand und werden wiederholt fo
 2. *Umbenannter Schlüssel:* Der eingehende Plan enthält `lauf-b` statt des absolvierten `run-b`. Ergebnis: Vorschau zeigt Archivierung von `run-b` und Neuanlage von `lauf-b` mit dem Hinweis, dass ein neuer offener Termin neben dem absolvierten entstünde.
 3. *Änderung gegen alte Basis:* Lokal wurde auf Donnerstag verschoben, die eingehende Änderung setzt Freitag. Ergebnis: Feldkonflikt mit Wahl; eine unabhängige Laständerung im selben Dokument wird vorgeschlagen.
 
-**Auswertungs-Export [MVP]:** kompakte Zusammenfassung eines Zeitraums für die Planfortschreibung. Vor dem Export werden Zeitraum und Felder gewählt und eine Vorschau gezeigt. Standardmäßig enthalten sind Soll-Ist, Sätze, Einheiten-Kennzahlen und die Notizen zu Übungen und Einheiten; der Standort ist standardmäßig ausgeklammert.
+**Auswertungs-Export [MVP]:** kompakte Zusammenfassung eines Zeitraums für die Planfortschreibung. Vor dem Export werden Zeitraum und Felder gewählt und eine Vorschau gezeigt. Standardmäßig enthalten sind Soll-Ist (mit Wochenvorgaben und den dafür gezählten Trainings), Sätze, Einheiten-Kennzahlen und die Notizen zu Übungen und Einheiten; der Standort ist standardmäßig ausgeklammert.
 
 ### 3.6 Ziele
 
@@ -334,10 +338,10 @@ Leitlinie: Der häufigste Schritt ist ein Tipp, die Tiefe liegt höchstens zwei 
 
 | Bereich | Inhalt |
 |---|---|
-| **Heute** | Zuerst die laufende oder nächste Einheit mit Start bzw. Fortsetzen und, falls vorhanden, *ein* Fehler, der sofortiges Handeln braucht. Beides bleibt auch bei großer Schrift ohne Scrollen erreichbar. Darunter Wochenplan mit Soll-Ist, Wochenumfänge, letzte Einheit, ein Ziel. |
+| **Heute** | Zuerst die laufende oder nächste Einheit mit Start bzw. Fortsetzen und, falls vorhanden, *ein* Fehler, der sofortiges Handeln braucht. Beides bleibt auch bei großer Schrift ohne Scrollen erreichbar. Darunter Wochenplan mit Soll-Ist und den Wochenvorgaben der Woche („Kraft A — 1 von 2 diese Woche“, mit Start), Wochenumfänge, letzte Einheit, ein Ziel. |
 | **Training** | Kraft, Ausdauer oder Benchmark starten; Vorlagen; Sensorstatus direkt am Start |
 | **Auswertung** | Zeitleiste, Kraft, Ausdauer, Benchmarks, Körper |
-| **Plan** | Wochenansicht, Phasen, Ziele und Meilensteine, Import |
+| **Plan** | Wochenansicht mit Terminen und Wochenvorgaben, Phasen, Ziele und Meilensteine, Import |
 | *Profil* | Sensoren, Daten und Sicherung, Export, Einstellungen, Info-Blätter |
 
 Eine laufende Einheit ist aus jedem Bereich mit einem Tipp erreichbar.
@@ -359,6 +363,7 @@ Eine laufende Einheit ist aus jedem Bereich mit einem Tipp erreichbar.
 **Plan**
 
 - Wochenansicht mit Terminen; Verschieben per Ziehen oder Datumsauswahl, jeweils rücknehmbar.
+- Darunter die Wochenvorgaben der gezeigten Woche mit Fortschritt als Text („1 von 2“), Start, Anlegen, Bearbeiten, Kopieren und Entfernen (rücknehmbar, im Änderungsprotokoll). Ein Satz erklärt den Unterschied zwischen Plan und Vorlage. Kein Datum und keine Uhrzeit sind nötig.
 - Importvorschau wie in [3.5](#35-planaustausch).
 
 **Gestaltung**
@@ -375,9 +380,9 @@ Farben, Schriften und Detailgestaltung werden nach den Nutzungskonzepten festgel
 ## 7. Datenmodell (Überblick)
 
 - **Katalog:** Übung (Messprofil, Lastkonvention, Muskeln), Variante, Fähigkeit, Sportart. Je Text und Sprache: Quelle, Autor, Lizenzfassung, Link, Bearbeitungsvermerk.
-- **Protokoll:** Einheit (Typ, lokales Datum, Zeitzone, UTC-Zeit, Dauer, Belastungsempfinden, Termin-ID und angeheftete Soll-Fassung) → Kraftübung → Satz; Runden und Schritte; Benchmark-Ergebnis; Körpermaß; Notiz an Übung, Einheit und Tag. Korrekturen als eigene Schicht mit Verlauf.
+- **Protokoll:** Einheit (Typ, lokales Datum, Zeitzone, UTC-Zeit, Dauer, Belastungsempfinden, Termin- oder Wochenvorgaben-ID und angeheftete Soll-Fassung) → Kraftübung → Satz; Runden und Schritte; Benchmark-Ergebnis; Körpermaß; Notiz an Übung, Einheit und Tag. Korrekturen als eigene Schicht mit Verlauf.
 - **Zeitreihen:** zuerst fortlaufend gesicherte Einzelwerte, danach verlustfrei verdichtete Blöcke. Je Kanal sind Codec, Byte-Reihenfolge, Einheit, Skalierung, Darstellung fehlender Werte und Zeitbasis veröffentlicht. Pausen und Lücken bleiben im Inhalt erhalten. Der Speicherbedarf wird gemessen (inklusive Indizes und Sicherung), nicht geschätzt.
-- **Planung:** Plan (Revisionen, Änderungsprotokoll) → Phase → Woche → Termin; Ziel, Meilenstein, Ausweichziel; Einschränkung; Benchmark-Definition; Vorlage.
+- **Planung:** Plan (Revisionen, Änderungsprotokoll) → Phase → Woche → Termin; Plan → Wochenvorgabe (Anzahl pro Woche, Verweis auf eine Vorlage oder Sportart, Gültigkeit; Entscheidung 2026-12-13); Zuordnung Training → Termin oder Wochenvorgabe mit angehefteter Soll-Fassung; Ziel, Meilenstein, Ausweichziel; Einschränkung; Benchmark-Definition; Vorlage (Inhalt einer Einheit).
 - **Profil:** Bereiche und Schwellen (datiert, je Sportart, mit Quelle), Sensoren, Einstellungen.
 - **Abgeleitet:** neu berechenbarer Zwischenspeicher. Jeder Wert kennt Eingangsrevisionen, Parameter, Algorithmus-Version und Gültigkeitszeitraum.
 - **IDs:** UUIDv7 als Identität; Sortierung und Revision haben eigene Felder. Der Zeitanteil einer exportierten UUID kann den Erstellzeitpunkt verraten.

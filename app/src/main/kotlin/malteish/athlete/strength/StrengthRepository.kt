@@ -109,6 +109,23 @@ class StrengthRepository @Inject constructor(
         return dao.startLinkedWorkout(StrengthData(workouts = listOf(w)).toRows(), link(w.id))
     }
 
+    /**
+     * Starts a workout from a weekly quota: from its template like a start from the template list (so set rows are
+     * pre-filled with last time's values), or empty if the quota has no template (any more). Its link ([link] builds it
+     * for the new id) is written in the same transaction. Returns null when a workout is active already.
+     */
+    suspend fun startFromQuota(template: Template?, link: (String) -> PlanLinkEntity, zone: ZoneId = ZoneId.systemDefault()): String? =
+        RestoreSwitch.recordingStart.withLock {
+            if (RestoreSwitch.pending(context.filesDir)) return@withLock null
+            val start = now()
+            val w = Workout(
+                id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
+                localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
+                entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
+            )
+            dao.startLinkedWorkout(StrengthData(workouts = listOf(w)).toRows(), link(w.id))
+        }
+
     /** A past workout entered afterwards (spec 3.3); its sets are added on its page. */
     suspend fun createManual(date: LocalDate, startTime: LocalTime, durationMin: Int, zone: ZoneId = ZoneId.systemDefault()): String {
         val start = date.atTime(startTime).atZone(zone).toInstant().toEpochMilli()
