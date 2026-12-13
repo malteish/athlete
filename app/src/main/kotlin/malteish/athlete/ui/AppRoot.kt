@@ -39,12 +39,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
-import malteish.athlete.morning.BlindMode
-import malteish.athlete.morning.hidesValues
 import malteish.athlete.ui.morning.MorningMeasureScreen
 import malteish.athlete.ui.morning.MorningNotesScreen
 import malteish.athlete.ui.plan.AbilitiesScreen
@@ -270,14 +267,9 @@ fun rememberNavigator(): Navigator {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int, openMorningRequests: Int = 0) {
-    // HRV blind mode (spec 3.11): one value for the whole app; hidden while the setting loads.
-    val blind by app.hrvBlind.collectAsStateWithLifecycle()
-    // A setting that could not be read yet is read again whenever the app comes to the front (besides its own retries).
-    LifecycleStartEffect(blind) {
-        if (blind == BlindMode.Loading) app.readBlindAgain()
-        onStopOrDispose { }
-    }
-    CompositionLocalProvider(LocalHrvHidden provides blind.hidesValues, LocalBlindMode provides blind) {
+    // Whether HRV values are shown on screen (spec 3.11): one value for the whole app, toggled by every eye icon.
+    val shown by app.hrvShown.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalHrvHidden provides !shown, LocalSetHrvShown provides app::setHrvShown) {
         AppContent(app, navigator, openLiveRequests, openMorningRequests)
     }
 }
@@ -309,6 +301,12 @@ private fun AppContent(app: AppViewModel, navigator: Navigator, openLiveRequests
     CompositionLocalProvider(LocalNavigator provides navigator) { MainScaffold(app, navigator, route) }
 }
 
+/** Screens that show HRV or morning-measurement values carry the eye icon in their top bar (spec 3.11). */
+private fun Route.showsHrvValues(): Boolean = when (this) {
+    is Route.Detail, Route.Morning, is Route.MorningResult, Route.MorningTrend, Route.MorningNotes, Route.Zones, is Route.ZoneEdit -> true
+    else -> false
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) {
@@ -328,6 +326,7 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                         }
                     },
                     actions = {
+                        if (route.showsHrvValues()) HrvEye()
                         if (route is Route.Main) {
                             IconButton(onClick = { navigator.push(Route.Profile) }) {
                                 Icon(painterResource(R.drawable.ic_profile), contentDescription = stringResource(R.string.title_profile))
@@ -444,7 +443,7 @@ private fun titleOf(route: Route): Int = when (route) {
     is Route.MorningResult -> R.string.morning_result_title
     Route.MorningTrend -> R.string.morning_trend_title
     Route.MorningProtocol -> R.string.morning_protocol
-    Route.MorningNotes -> R.string.blind_compare_title
+    Route.MorningNotes -> R.string.compare_title
     is Route.Workout -> R.string.strength_workout_title
     is Route.ExerciseDetail -> R.string.strength_exercise_title
     Route.Catalogue -> R.string.strength_catalogue

@@ -49,30 +49,21 @@ data class MorningMeasurementEntity(
     @ColumnInfo(name = "last_persisted_utc_ms") val lastPersistedUtcMs: Long?,
     @ColumnInfo(name = "sensor_id") val sensorId: String?,
     @ColumnInfo(name = "sensor_name") val sensorName: String?,
-    /** The current note: the one written blind ([blindNote]) or a later edit of it. */
+    /** The note, free text; null for none. */
     val note: String?,
-    /**
-     * The blind period ([malteish.athlete.morning.BlindMode.On.period]) the measurement was taken in; null when blind
-     * mode was off (version 10). Its values are unseen while the same period is still on.
+    /*
+     * Legacy, unused after v0.7.1 (the former blind mode, dropped 2026-12-13): the blind period, the note and rating copies "as given blind"
+     * with their times, and the edit times. Kept in the schema and in backups; existing rows keep their values,
+     * new rows leave them null, nothing reads them. [note] and [feeling] always held the latest text and rating.
      */
     @ColumnInfo(name = "blind_period") val blindPeriod: String? = null,
-    /**
-     * The note as written while the values of this blind measurement had not been shown yet, frozen once they could
-     * be seen; [blindNoteUtcMs] is when it was last written so.
-     */
     @ColumnInfo(name = "blind_note") val blindNote: String? = null,
     @ColumnInfo(name = "blind_note_utc_ms") val blindNoteUtcMs: Long? = null,
-    /** When [note] was last changed after its values could be seen; null if never (or before version 10). */
     @ColumnInfo(name = "note_edited_utc_ms") val noteEditedUtcMs: Long? = null,
-    /**
-     * How the user felt, on the scale 1 (very bad) … 5 (very good); null when not given, which is not the same as 3
-     * (version 11). The current rating: the one given blind ([blindFeeling]) or a later change of it.
-     */
+    /** How the user felt, on the scale 1 (very bad) … 5 (very good); null when not given, which is not the same as 3. */
     val feeling: Int? = null,
-    /** The rating as given while the values had not been shown yet, frozen like [blindNote]; [blindFeelingUtcMs] is when. */
     @ColumnInfo(name = "blind_feeling") val blindFeeling: Int? = null,
     @ColumnInfo(name = "blind_feeling_utc_ms") val blindFeelingUtcMs: Long? = null,
-    /** When [feeling] was last changed after its values could be seen; null if never. */
     @ColumnInfo(name = "feeling_edited_utc_ms") val feelingEditedUtcMs: Long? = null,
 )
 

@@ -12,14 +12,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import malteish.athlete.data.MorningDao
 import malteish.athlete.data.MorningListRow
-import malteish.athlete.morning.BlindMode
-import malteish.athlete.morning.HrvBlindMode
-import malteish.athlete.morning.hidesValues
 import malteish.athlete.data.PlanDao
 import malteish.athlete.plan.Activity
 import malteish.athlete.plan.KIND_ENDURANCE
@@ -52,7 +50,6 @@ class TrainingViewModel @Inject constructor(
     private val summaries: SessionSummaries,
     planDao: PlanDao,
     morningDao: MorningDao,
-    blindMode: HrvBlindMode,
     strength: StrengthRepository,
 ) : ViewModel() {
     val zoneSets: StateFlow<List<ZoneSet>?> = repo.observeZoneSets().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -63,9 +60,9 @@ class TrainingViewModel @Inject constructor(
         Activity.build(e, c, s)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** The resting heart rate offered from the morning measurement (never applied by itself); none in blind mode. */
-    val restingOffer: StateFlow<RestingHrOffer?> = combine(morningDao.observeList(), blindMode.mode) { rows, mode ->
-        restingOffer(rows, mode, today())
+    /** The resting heart rate offered from the morning measurement (never applied by itself). */
+    val restingOffer: StateFlow<RestingHrOffer?> = morningDao.observeList().map { rows ->
+        restingOffer(rows, today())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _settings = MutableStateFlow<LoadSettings?>(null)
@@ -161,9 +158,8 @@ class TrainingViewModel @Inject constructor(
     }
 }
 
-/** The resting heart rate the zone editor offers from morning measurements; null while blind mode hides values. */
-internal fun restingOffer(rows: List<MorningListRow>, mode: BlindMode, today: LocalDate): RestingHrOffer? {
-    if (mode.hidesValues) return null
+/** The resting heart rate the zone editor offers from morning measurements. */
+internal fun restingOffer(rows: List<MorningListRow>, today: LocalDate): RestingHrOffer? {
     val values = rows.filter { it.restingHrValid == true && it.restingHrBpm != null }
         .mapNotNull { r -> runCatching { LocalDate.parse(r.localDate) to r.restingHrBpm!! }.getOrNull() }
     return RestingHrOffers.offer(values, today)

@@ -69,8 +69,6 @@ data class MorningLive(
     /** Quality of the current phase so far. */
     val quality: LiveQuality? = null,
     val persistLate: Boolean = false,
-    /** Set only in the blind view ([malteish.athlete.morning.withoutValues]): the strap should be checked; replaces the quality figure. */
-    val checkStrap: Boolean = false,
     /** Set when a measurement has ended normally; the screen opens its result and clears it. */
     val finishedId: String? = null,
     val startError: String? = null,
@@ -91,7 +89,6 @@ class MorningEngine @Inject constructor(
     private val prefs: MorningPrefs,
     private val recording: RecordingEngine,
     private val gate: MorningGate,
-    private val blindMode: HrvBlindMode,
 ) {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> Log.e(TAG, "morning", e) })
@@ -149,20 +146,12 @@ class MorningEngine @Inject constructor(
         }
     }
 
-    /**
-     * Asks for a measurement to start: refused at once, with the reason as start error, while the blind-mode setting
-     * is not read yet – the foreground service is then not started at all. The only way the app starts one.
-     */
-    fun requestStart(): Boolean =
-        MorningStart.request(blindMode.mode.value, refuse = { reportStartError(context.getString(it)) }) { MorningService.start(context) }
+    /** Asks for a measurement to start, through [MorningService]. The only way the app starts one. */
+    fun requestStart() = MorningService.start(context)
 
-    /**
-     * Starts a measurement with the current protocol. Called by [MorningService] once it is in the foreground (which
-     * [requestStart] starts only when the setting is known). Refused at once, never waiting, while it is not known.
-     */
+    /** Starts a measurement with the current protocol. Called by [MorningService] once it is in the foreground. */
     suspend fun start(): String? = withContext(dispatcher) {
         MorningStart.run<Pair<VersionedProtocol, MorningSettings>, String>(
-            mode = { blindMode.mode.value },
             lock = RestoreSwitch.recordingStart,
             gate = gate,
             clock = clock::nowUtcMs,
@@ -177,13 +166,13 @@ class MorningEngine @Inject constructor(
                 }
             },
             prepare = { repository.currentProtocol() to prefs.load() },
-            create = { (protocol, settings), blindPeriod, now -> startNew(protocol, settings, blindPeriod, now) },
+            create = { (protocol, settings), now -> startNew(protocol, settings, now) },
             started = { active != null },
         )
     }
 
     /** [now] is taken after everything the start waited for, so the settling and measurement windows start now. */
-    private suspend fun startNew(protocol: VersionedProtocol, settings: MorningSettings, blindPeriod: String?, now: Long): String {
+    private suspend fun startNew(protocol: VersionedProtocol, settings: MorningSettings, now: Long): String {
         val zone = ZoneId.systemDefault()
         val id = Uuid7.generate(now)
         val windowStart = now + protocol.protocol.stabilisationS * 1000L
@@ -206,7 +195,6 @@ class MorningEngine @Inject constructor(
                     sensorId = device?.id,
                     sensorName = device?.name,
                     note = null,
-                    blindPeriod = blindPeriod,
                 ),
             )
         }
@@ -363,34 +351,13 @@ class MorningPrefs @Inject constructor(private val settings: SettingDao) {
 }
 
 /**
- * The start of a morning measurement as plain rules, apart from Android (tested in BlindModeTest). A measurement
- * belongs to the blind period it is taken in (spec 3.11), so it does not start while the blind-mode setting is not
- * known yet ([BlindMode.Loading]): refused at once, never by waiting for the read.
+ * The start of a morning measurement as plain rules, apart from Android. After [settle], under [lock] (shared by every
+ * recording start): [resume] gives a measurement already running; [blocked] may refuse with a message; then [gate] is
+ * marked running, [prepare] loads what the start needs, and only then the start time is read from [clock] and
+ * [create] gets it. If [create] fails before a measurement is [started], [gate] is cleared again.
  */
 internal object MorningStart {
-    /** Why a measurement cannot start now (a message), or null. */
-    fun refusal(mode: BlindMode): Int? = if (mode == BlindMode.Loading) R.string.morning_wait_for_setting else null
-
-    /** Asks for a start under [mode]: refused ([refuse]) without calling [launch] (the foreground service), or launched. */
-    fun request(mode: BlindMode, refuse: (Int) -> Unit, launch: () -> Unit): Boolean {
-        refusal(mode)?.let {
-            refuse(it)
-            return false
-        }
-        launch()
-        return true
-    }
-
-    /**
-     * Runs a start. Refused at once while the setting is not known, before anything else: [settle] does not run,
-     * [lock] (shared by every recording start) is not taken and [gate] is not marked running. Otherwise, after
-     * [settle], under [lock]: [resume] gives a measurement already running; [blocked] may refuse with a message; then
-     * [gate] is marked running, [prepare] loads what the start needs, and only then the start time is read from
-     * [clock] and [create] gets it with the blind period of the setting (known since the entry; it never becomes
-     * unknown again). If [create] fails before a measurement is [started], [gate] is cleared again.
-     */
     suspend fun <P, T : Any> run(
-        mode: () -> BlindMode,
         lock: Mutex,
         gate: MorningGate,
         clock: () -> Long,
@@ -399,13 +366,9 @@ internal object MorningStart {
         resume: () -> T?,
         blocked: () -> Int?,
         prepare: suspend () -> P,
-        create: suspend (prepared: P, blindPeriod: String?, nowUtcMs: Long) -> T,
+        create: suspend (prepared: P, nowUtcMs: Long) -> T,
         started: () -> Boolean,
     ): T? {
-        refusal(mode())?.let {
-            refuse(it)
-            return null
-        }
         settle()
         return lock.withLock {
             resume()?.let { return@withLock it }
@@ -416,7 +379,7 @@ internal object MorningStart {
             gate.running = true
             try {
                 val prepared = prepare()
-                create(prepared, (mode() as? BlindMode.On)?.period, clock())
+                create(prepared, clock())
             } catch (e: Throwable) {
                 if (!started()) gate.running = false
                 throw e

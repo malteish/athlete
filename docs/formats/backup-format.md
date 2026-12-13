@@ -222,14 +222,15 @@ Ausbau).
 
 Not in a backup: the backup settings themselves (folder permission, daily schedule, stored passphrase), which are
 tied to the phone, and caches such as exported GPX files. Everything in the database is included, also settings
-like the last interval setup and the remembered strap. HRV blind mode never changes what is written: a backup always
-holds every value, and the setting itself (`hrv_blind_mode`) travels with it. A backup never changes the blind
-period, manual or automatic, encrypted or not. On restore one exception applies: if blind mode is on (or unreadable) in the
-database being replaced when the restore is switched in at app start, it stays on, and blind mode on after a restore
-always starts a new blind period (`BlindRestore.atSwitch`), so a restored measurement never collects a blind note or
-blind feeling rating again. Schema version 10 added the blind-mode columns of `morning_measurement`, schema version 11
+like the last interval setup and the remembered strap. A backup always holds every value; whether HRV values are
+shown on screen (the eye icon, spec 3.11) is a SharedPreferences setting of the device, not part of the backup, and a
+restore does not touch it. Schema version 10 added the blind-mode columns of `morning_measurement`, schema version 11
 its feeling-rating columns (`feeling` and `blind_feeling`: an integer 1–5, or NULL for no rating;
-`blind_feeling_utc_ms` and `feeling_edited_utc_ms`: times in UTC milliseconds, or NULL). A restore refuses a backup
+`blind_feeling_utc_ms` and `feeling_edited_utc_ms`: times in UTC milliseconds, or NULL). Since the blind mode was
+dropped (after v0.7.1) these columns other than `note` and `feeling` – `blind_period`, `blind_note`,
+`blind_note_utc_ms`, `note_edited_utc_ms`, `blind_feeling`, `blind_feeling_utc_ms`, `feeling_edited_utc_ms` – are
+legacy and unused: still in the schema and in every backup, restored as they are, null on new rows, read by nothing.
+The old `hrv_blind_mode` row of the `setting` table is likewise restored as it is and no longer read. A restore refuses a backup
 whose `feeling` or `blind_feeling` holds anything else (another number, a fraction, or a number written as text);
 more generally, an INTEGER or REAL column must hold a JSON number, never a string, and an INTEGER column a whole-number
 token (so `50000000000000001e-16` is refused, not rounded to 5); a REAL column also accepts a whole-number token such

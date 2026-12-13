@@ -282,9 +282,9 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
         Text(stringResource(R.string.zone_rest_max), style = MaterialTheme.typography.titleSmall)
         Muted(stringResource(R.string.zone_rest_max_hint, ZoneParams.REST_RANGE.first, ZoneParams.REST_RANGE.last, ZoneParams.MAX_RANGE.first, ZoneParams.MAX_RANGE.last, ZoneParams.MIN_RESERVE_BPM))
         PlanTextField(stringResource(R.string.zone_rest), rest, { rest = it.take(3) }, number = true)
-        // The offer comes from the morning measurement: hidden in blind mode (spec 3.11), including its button.
-        HrvValues {
-            restingOffer?.let { o ->
+        // The offer comes from the morning measurement: hidden with the eye (spec 3.11), including its button.
+        restingOffer?.let { o ->
+            HrvValues {
                 Muted(stringResource(R.string.zone_rest_offer, o.bpm, o.measurements, dateText(o.from), dateText(o.to)))
                 OutlinedButton(onClick = { rest = o.bpm.toString() }) { Text(stringResource(R.string.zone_rest_offer_apply, o.bpm)) }
             }

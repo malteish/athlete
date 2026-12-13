@@ -48,15 +48,12 @@ import malteish.athlete.hrv.MorningProtocol
 import malteish.athlete.hrv.Posture
 import malteish.athlete.hrv.STRAP_CHECK_PERCENT
 import malteish.athlete.hrv.rr1024ToMs
-import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.MorningLive
 import malteish.athlete.morning.MorningPhase
 import malteish.athlete.morning.VersionedProtocol
 import malteish.athlete.sensor.SensorConnection
-import malteish.athlete.ui.BlindModeSwitch
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.HrvValues
-import malteish.athlete.ui.LocalBlindMode
 import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -118,22 +115,18 @@ private fun Setup(vm: MorningViewModel, navigator: Navigator, live: MorningLive)
             SwitchRow(stringResource(R.string.morning_vibrate), vibrate, vm::setVibrate)
             SwitchRow(stringResource(R.string.morning_sound), sound, vm::setSound)
             SwitchRow(stringResource(R.string.morning_keep_screen_on), keepOn, vm::setKeepScreenOn)
-            BlindModeSwitch(vm::setBlind)
         }
         val streaming = sensor.connection == SensorConnection.STREAMING
         val sessionRunning = session.sessionId != null
-        // A measurement belongs to the blind period it is taken in, so it starts only once the setting is known.
-        val settingRead = LocalBlindMode.current != BlindMode.Loading
         Button(
             onClick = {
                 if (context.granted(Manifest.permission.POST_NOTIFICATIONS)) vm.start() else permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             },
-            enabled = streaming && !sessionRunning && protocol != null && settingRead,
+            enabled = streaming && !sessionRunning && protocol != null,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.morning_start)) }
         when {
             sessionRunning -> Muted(stringResource(R.string.morning_session_running))
-            !settingRead -> Muted(stringResource(R.string.morning_wait_for_setting))
             !streaming -> Muted(stringResource(R.string.morning_wait_for_strap))
         }
         live.startError?.let { Text(stringResource(R.string.start_error, it), color = MaterialTheme.colorScheme.error) }
@@ -229,25 +222,33 @@ private fun Running(vm: MorningViewModel, live: MorningLive) {
             }
         }
         SectionCard(null) {
-            if (LocalHrvHidden.current) {
-                BlindSignal(live, now)
-                return@SectionCard
-            }
+            val hidden = LocalHrvHidden.current
             val fresh = live.heartRate != null && live.heartRateUtcMs != null && now - live.heartRateUtcMs < 5_000 && live.contact != false
-            Text(
-                stringResource(R.string.morning_live_hr, if (fresh) live.heartRate.toString() else "––"),
-                style = MaterialTheme.typography.headlineSmall.tabular(),
-            )
+            if (hidden) {
+                // Values hidden: only whether beats arrive, in words.
+                Text(
+                    stringResource(if (fresh) R.string.morning_signal_ok else R.string.morning_signal_waiting),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            } else {
+                Text(
+                    stringResource(R.string.morning_live_hr, if (fresh) live.heartRate.toString() else "––"),
+                    style = MaterialTheme.typography.headlineSmall.tabular(),
+                )
+            }
             if (live.contact == false) Text(stringResource(R.string.morning_no_contact), color = MaterialTheme.colorScheme.error)
             val q = live.quality
             val pct = q?.artifactPercent
-            Text(
-                when {
-                    q == null || pct == null -> stringResource(R.string.morning_quality_waiting)
-                    else -> stringResource(R.string.morning_quality, q.corrected, q.analysed, Format.share(pct, locale))
-                },
-                style = MaterialTheme.typography.bodyMedium.tabular(),
-            )
+            if (!hidden) {
+                Text(
+                    when {
+                        q == null || pct == null -> stringResource(R.string.morning_quality_waiting)
+                        else -> stringResource(R.string.morning_quality, q.corrected, q.analysed, Format.share(pct, locale))
+                    },
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                )
+            }
             if (stabilising && pct != null && pct > STRAP_CHECK_PERCENT) {
                 Text(stringResource(R.string.morning_check_strap), color = MaterialTheme.colorScheme.error)
             }
@@ -272,23 +273,6 @@ private fun Running(vm: MorningViewModel, live: MorningLive) {
             dismissButton = { TextButton(onClick = { confirmAbort = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
-}
-
-/**
- * Blind mode during the measurement: whether beats arrive and the strap has contact, in words, without heart rate or
- * quality figures ([live] is already stripped of them).
- */
-@Composable
-private fun BlindSignal(live: MorningLive, now: Long) {
-    val receiving = live.heartRateUtcMs != null && now - live.heartRateUtcMs < 5_000 && live.contact != false
-    Text(
-        stringResource(if (receiving) R.string.blind_signal_ok else R.string.blind_signal_waiting),
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
-    if (live.contact == false) Text(stringResource(R.string.morning_no_contact), color = MaterialTheme.colorScheme.error)
-    if (live.checkStrap) Text(stringResource(R.string.morning_check_strap), color = MaterialTheme.colorScheme.error)
-    if (live.persistLate) Text(stringResource(R.string.notification_persist_late), color = MaterialTheme.colorScheme.error)
 }
 
 /** RR intervals as received so far; the window starts where the shading ends. */
