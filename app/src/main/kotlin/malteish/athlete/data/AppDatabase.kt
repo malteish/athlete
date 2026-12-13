@@ -256,8 +256,14 @@ internal val MIGRATION_10_11_SQL = listOf(
     "ALTER TABLE `morning_measurement` ADD COLUMN `feeling_edited_utc_ms` INTEGER",
 )
 
-/** Links to weekly quotas and stored finished weeks; must match `schemas/…/12.json` (MigrationTest checks that). */
+/**
+ * Links to weekly quotas and stored finished weeks; must match `schemas/…/12.json` (MigrationTest checks that). Version 11
+ * deleted workouts without their plan links; those links point at nothing and are removed here, so a later workout
+ * with the same kind and ID never takes one over.
+ */
 internal val MIGRATION_11_12_SQL = listOf(
     "ALTER TABLE `plan_link` ADD COLUMN `target_type` TEXT NOT NULL DEFAULT 'session'",
     "CREATE TABLE `plan_week` (`plan_id` TEXT NOT NULL, `start_date` TEXT NOT NULL, `end_date` TEXT NOT NULL, `content` TEXT NOT NULL, `closed_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`plan_id`, `start_date`))",
+    "DELETE FROM `plan_link` WHERE NOT ((`activity_kind` = 'endurance' AND `activity_id` IN (SELECT `id` FROM `session`)) " +
+        "OR (`activity_kind` = 'strength' AND `activity_id` IN (SELECT `id` FROM `strength_workout`)))",
 )

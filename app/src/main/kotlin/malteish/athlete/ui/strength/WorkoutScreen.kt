@@ -256,7 +256,7 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
         AlertDialog(
             onDismissRequest = { askDelete = false },
             title = { Text(stringResource(R.string.strength_delete_title)) },
-            text = { Text(stringResource(R.string.strength_delete_text)) },
+            text = { Text(stringResource(R.string.strength_delete_text, malteish.athlete.ui.plan.deletedAssignmentText(KIND_STRENGTH, workout.id, planVm))) },
             confirmButton = { TextButton(onClick = { askDelete = false; vm.delete(workout.id) { navigator.back() } }) { Text(stringResource(R.string.action_delete_confirm)) } },
             dismissButton = { TextButton(onClick = { askDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )

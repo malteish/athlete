@@ -40,6 +40,7 @@ class StrengthRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val dao: StrengthDao,
     private val settings: SettingDao,
+    private val weeks: malteish.athlete.plan.StoredWeekUpdater,
 ) {
     var now: () -> Long = System::currentTimeMillis
 
@@ -133,14 +134,15 @@ class StrengthRepository @Inject constructor(
             id = id(), state = WorkoutState.FINISHED, startUtcMs = start, endUtcMs = start + durationMin * 60_000L,
             timeZone = zone.id, localDate = date.toString(), manual = true,
         )
-        dao.insertWorkout(w.toEntity())
+        // Finished workouts dated in a stored plan week update that week in the same transaction (spec 3.4).
+        weeks.insertManualWorkout(w.toEntity())
         return w.id
     }
 
-    suspend fun finish(workoutId: String) = dao.setWorkoutState(workoutId, WorkoutState.FINISHED.id, now())
+    suspend fun finish(workoutId: String) = weeks.finishWorkout(workoutId, now())
 
-    /** Final deletion (spec 3.3). */
-    suspend fun delete(workoutId: String) = dao.deleteWorkout(workoutId)
+    /** Final deletion (spec 3.3), its plan links too; a stored plan week it counted in is updated with it. */
+    suspend fun delete(workoutId: String) = weeks.deleteWorkout(workoutId)
 
     suspend fun addExercise(workoutId: String, ref: String): String {
         val entry = StrengthEntryEntity(id(), workoutId, 0, ref, null, null)
@@ -237,7 +239,9 @@ class StrengthRepository @Inject constructor(
         val existing = snapshot()
         // Parsing and checking a large file takes a while; keep it off the main thread.
         val result = withContext(Dispatchers.Default) { importStrength(text, existing, now()) }
-        if (result is StrengthImport.Ready && !result.isEmpty) dao.insertAll(result.toAdd.toRows())
+        // Imported workouts dated in a stored plan week update that week in the same transaction, counted against the
+        // week's stored quotas (spec 3.4), exactly as recording them late would.
+        if (result is StrengthImport.Ready && !result.isEmpty) weeks.importStrength(result.toAdd.toRows())
         return result
     }
 

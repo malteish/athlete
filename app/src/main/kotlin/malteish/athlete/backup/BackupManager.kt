@@ -117,6 +117,7 @@ class BackupManager @Inject constructor(
     private val strengthDao: StrengthDao,
     private val engine: RecordingEngine,
     private val morning: MorningGate,
+    private val plans: dagger.Lazy<malteish.athlete.plan.PlanStore>,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val mutex = Mutex()
@@ -261,6 +262,15 @@ class BackupManager @Inject constructor(
         val dbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
         val dbBytes = listOf("", "-wal").sumOf { File(dbFile.path + it).takeIf(File::exists)?.length() ?: 0L }
         if (work.usableSpace < dbBytes * 2 + MARGIN_BYTES) return fail(BackupFailure.LOCAL_SPACE, null)
+        // Plan weeks that have ended are stored first, as before an export, so the backup never carries a finished
+        // week that is still to be stored (spec 3.4). A failure here does not stop the backup.
+        try {
+            malteish.athlete.plan.closePlanWeeksForBackup(plans.get())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("BackupManager", "closing plan weeks before the backup", e)
+        }
         // Wait for starts and continuations, then capture immutable raw prefixes before letting either proceed.
         val raw = RestoreSwitch.recordingStart.withLock {
             if (recording()) return fail(BackupFailure.RECORDING, null)

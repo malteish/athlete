@@ -180,8 +180,8 @@ interface PlanDao {
     suspend fun deleteDocument(planId: String, identity: String)
 
     /**
-     * Writes what one plan transaction committed, all or nothing, with the automatic quota counts the change would
-     * otherwise have taken away ([links], core:plan QuotaBook.keptCounts).
+     * Writes what one plan transaction committed, all or nothing, with the automatic quota counts of the running week
+     * pinned as links before the change ([links], core:plan QuotaBook.liveAutomatic), so the change moves none.
      */
     @Transaction
     suspend fun writeCommits(
@@ -198,15 +198,20 @@ interface PlanDao {
         links.forEach { relink(it) }
     }
 
-    @Insert
-    suspend fun insertWeeks(rows: List<PlanWeekEntity>)
+    /** Stores finished weeks: a new one, or a stored one counted again after the user's action (core:plan StoredWeeks). */
+    @Upsert
+    suspend fun upsertWeeks(rows: List<PlanWeekEntity>)
 
-    /** Stores finished weeks and the automatic counts that became facts with them, all or nothing. */
-    @Transaction
-    suspend fun writeFacts(weeks: List<PlanWeekEntity>, links: List<PlanLinkEntity>) {
-        insertWeeks(weeks)
-        links.forEach { relink(it) }
-    }
+    /** The local date of a workout, by kind and ID; null if it does not exist. */
+    @Query(
+        "SELECT local_date FROM session WHERE :kind = 'endurance' AND id = :id " +
+            "UNION ALL SELECT local_date FROM strength_workout WHERE :kind = 'strength' AND id = :id",
+    )
+    suspend fun activityDate(kind: String, id: String): String?
+
+    /** Takes back every quota link of [planId] in force (deleting the plan). */
+    @Query("UPDATE plan_link SET revoked_utc_ms = :utcMs WHERE plan_id = :planId AND target_type = 'quota' AND revoked_utc_ms IS NULL")
+    suspend fun revokeQuotaLinks(planId: String, utcMs: Long)
 
     @Query("DELETE FROM plan_week WHERE plan_id = :planId")
     suspend fun deleteWeeks(planId: String)
@@ -220,7 +225,10 @@ interface PlanDao {
     @Query("DELETE FROM plan_document WHERE plan_id = :planId")
     suspend fun deleteDocuments(planId: String)
 
-    /** Final deletion of a plan. Links keep their pinned targets, so done workouts keep what they were done against. */
+    /**
+     * Final deletion of a plan with its stored weeks. Links to dated sessions keep their pinned targets, so done workouts
+     * keep what they were done against; quota links are taken back by the caller in the same transaction.
+     */
     @Transaction
     suspend fun deletePlan(planId: String) {
         deleteRevisions(planId)

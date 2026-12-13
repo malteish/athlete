@@ -59,6 +59,7 @@ fun StoredCorrection.toCorrection(): Correction? = with(row) {
 class SessionEditing @Inject constructor(
     private val dao: SessionDao,
     private val summaries: SessionSummaries,
+    private val weeks: malteish.athlete.plan.StoredWeekUpdater,
 ) {
     /** Stores a manual session; its distance, exertion and note are its first correction rows. Returns its id. */
     suspend fun createManual(entry: ManualSession, nowUtcMs: Long): String {
@@ -91,7 +92,8 @@ class SessionEditing @Inject constructor(
             entry.rpe?.let { CorrectionField.RPE to it },
             entry.note?.takeIf { it.isNotEmpty() }?.let { CorrectionField.NOTE to it },
         ).map { (field, value) -> SessionCorrectionEntity(Uuid7.generate(nowUtcMs), id, field.name, value, nowUtcMs, null) }
-        dao.insertManual(session, events, values)
+        // A finished workout dated in a stored plan week updates that week in the same transaction (spec 3.4).
+        weeks.insertManualSession(session, events, values)
         summaries.store(id)
         return id
     }

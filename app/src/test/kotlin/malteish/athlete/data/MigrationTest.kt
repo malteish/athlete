@@ -285,6 +285,7 @@ class MigrationTest {
     @Test
     fun migration11To12KeepsPlanLinksAsSessionLinks() = withConnection { connection ->
         createFromSchema(connection, version = 11)
+        connection.execSQL("INSERT INTO strength_workout (id, state, start_utc_ms, end_utc_ms, time_zone, local_date, template_id, note, body_weight_g, manual) VALUES ('w', 'finished', 1, 2, 'Europe/Berlin', '2026-12-11', NULL, NULL, NULL, 0)")
         connection.execSQL("INSERT INTO plan_link VALUES ('l', 'w', 'strength', 'p', 'strength-a1', 'i', '{}', 1, NULL)")
 
         AppDatabase.MIGRATION_11_12.migrate(connection)
@@ -314,6 +315,29 @@ class MigrationTest {
     }
 
     @Test
+    fun migration11To12RemovesLinksOfWorkoutsDeletedBefore() = withConnection { connection ->
+        // Version 11 deleted workouts but kept their plan links. Links of existing workouts stay, by kind and ID.
+        createFromSchema(connection, version = 11)
+        connection.execSQL("INSERT INTO strength_workout (id, state, start_utc_ms, end_utc_ms, time_zone, local_date, template_id, note, body_weight_g, manual) VALUES ('w', 'finished', 1, 2, 'Europe/Berlin', '2026-12-11', NULL, NULL, NULL, 0)")
+        connection.execSQL(
+            "INSERT INTO session (id, sport, outdoor, state, start_utc_ms, end_utc_ms, time_zone, local_date, last_seq, last_persisted_utc_ms, " +
+                "sensor_id, sensor_name, manual, program) VALUES ('s', 'RUNNING', 1, 'FINISHED', 1, 2, 'Europe/Berlin', '2026-12-09', 7, 2, NULL, NULL, 0, NULL)",
+        )
+        connection.execSQL("INSERT INTO plan_link VALUES ('kept-w', 'w', 'strength', 'p', 'a', 'i', '{}', 1, NULL)")
+        connection.execSQL("INSERT INTO plan_link VALUES ('kept-s', 's', 'endurance', 'p', 'b', 'j', '{}', 2, 3)")
+        connection.execSQL("INSERT INTO plan_link VALUES ('gone-w', 'deleted', 'strength', 'p', 'a', 'i', '{}', 4, NULL)")
+        connection.execSQL("INSERT INTO plan_link VALUES ('gone-s', 'deleted', 'endurance', 'p', 'b', 'j', '{}', 5, NULL)")
+        // Same ID, other kind: the strength workout 's' does not exist, only the session 's'.
+        connection.execSQL("INSERT INTO plan_link VALUES ('gone-kind', 's', 'strength', 'p', 'a', 'i', '{}', 6, NULL)")
+
+        AppDatabase.MIGRATION_11_12.migrate(connection)
+
+        assertSchema(connection, version = 12)
+        val ids = buildList { connection.prepare("SELECT id FROM plan_link ORDER BY id").use { while (it.step()) add(it.getText(0)) } }
+        assertEquals(listOf("kept-s", "kept-w"), ids)
+    }
+
+    @Test
     fun migration10To12KeepsMeasurementsUnratedAndPlanLinksAsSessionLinks() = withConnection { connection ->
         createFromSchema(connection, version = 10)
         connection.execSQL("INSERT INTO morning_protocol VALUES (1, 1765000000000, 'LYING', 'AFTER_WAKING', 'SPONTANEOUS', NULL, 60, 120)")
@@ -321,6 +345,7 @@ class MigrationTest {
             "INSERT INTO morning_measurement VALUES ('m', 1, 'COMPLETE', 1765090000000, 1765090060000, 1765090180000, 1765090180000, " +
                 "'Europe/Berlin', '2026-12-07', 1, 1765090180000, NULL, 'H10', 'later', 'period-1', 'tired', 1765090200000, 1765190000000)",
         )
+        connection.execSQL("INSERT INTO strength_workout (id, state, start_utc_ms, end_utc_ms, time_zone, local_date, template_id, note, body_weight_g, manual) VALUES ('w', 'finished', 1, 2, 'Europe/Berlin', '2026-12-11', NULL, NULL, NULL, 0)")
         connection.execSQL("INSERT INTO plan_link VALUES ('l', 'w', 'strength', 'p', 'strength-a1', 'i', '{}', 1, NULL)")
 
         AppDatabase.MIGRATIONS.filter { it.startVersion >= 10 }.forEach { it.migrate(connection) }

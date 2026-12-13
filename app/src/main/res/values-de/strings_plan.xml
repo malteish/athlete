@@ -37,7 +37,7 @@
     <string name="plan_delete">Plan löschen</string>
     <string name="plan_export_hint">Die Datei enthält den Plan mit seiner Fassung. Ändere sie woanders und importiere sie wieder: Die App vergleicht sie mit dieser Fassung und zeigt jeden Unterschied, bevor sich etwas ändert.</string>
     <string name="plan_copy_name">Kopie von %s</string>
-    <string name="plan_delete_text">„%s“ mit allen Fassungen löschen? Aufgezeichnete Trainings bleiben; ihre Verbindung zu diesem Plan wird nicht mehr angezeigt.</string>
+    <string name="plan_delete_text">„%s“ mit allen Fassungen und den abgeschlossenen Wochen löschen? Aufgezeichnete Trainings bleiben. Trainings zu geplanten Einheiten behalten, wogegen sie gemacht wurden. Trainings, die für seine Wochenvorgaben gezählt haben, zählen danach für keine Vorgabe mehr; du kannst sie von Hand neu zuordnen.</string>
     <string name="plan_delete_confirm">Löschen</string>
     <string name="plan_zone">Zeitzone (IANA, z. B. Europe/Berlin)</string>
 
@@ -339,8 +339,13 @@
     <string name="quota_remove_text">Diese Wochenvorgabe aus dem Plan entfernen? Trainings, die diese Woche schon gezählt haben, bleiben gezählt; was noch offen ist, wird nicht mehr verlangt. Vergangene Wochen bleiben, wie sie endeten.</string>
     <string name="quota_gone">Diese Wochenvorgabe ist nicht mehr im Plan.</string>
     <string name="quota_now">Jetzt im Plan: %1$s</string>
-    <string name="quota_auto_hint">Beendete Trainings zählen automatisch, wenn sie eindeutig passen: Krafttraining aus der Vorlage (ohne Vorlage: jedes Krafttraining), Ausdauer in der Sportart (ohne Sportart: jedes Ausdauertraining). Eine Vorgabe mit Vorlage oder Sportart geht vor. Eine automatische Zählung kannst du auf der Seite des Trainings zurücknehmen.</string>
-    <string name="quota_history_hint">Eine Änderung gilt für diese und spätere Wochen. Eine vergangene Woche bleibt, wie sie endete.</string>
+    <string name="quota_auto_hint">Beendete Trainings zählen automatisch, wenn sie eindeutig passen: Krafttraining aus der Vorlage (ohne Vorlage: jedes Krafttraining), Ausdauer in der Sportart (ohne Sportart: jedes Ausdauertraining). Passen mehrere Vorgaben, geht eine mit freien Plätzen vor, und unter diesen eine mit Vorlage oder Sportart; sind alle voll, zählt das zusätzliche Training für die mit Vorlage oder Sportart. Eine automatische Zählung kannst du auf der Seite des Trainings zurücknehmen.</string>
+    <string name="quota_history_hint">Eine Änderung gilt für diese und spätere Wochen; Trainings, die diese Woche schon zählen, bleiben, wo sie sind. Eine vergangene Woche bleibt, wie sie endete.</string>
+    <string name="quota_week_stored">Diese Woche ist vorbei: Sie zeigt, was sie verlangt hat und was gezählt hat, als sie endete. Nur ein Training dieser Woche (hinzufügen, löschen, zuordnen) oder eine Pause an einem ihrer Tage ändert sie.</string>
+    <string name="quota_start_gone">Diese Wochenvorgabe gilt heute nicht mehr, deshalb wurde nichts gestartet. Du kannst das Training trotzdem aufzeichnen oder eintragen und zuordnen.</string>
+    <string name="delete_assignment_session">Die Zuordnung zur geplanten Einheit „%1$s“ (%2$s) entfällt.</string>
+    <string name="delete_assignment_quota">Die Zählung für die Wochenvorgabe „%1$s“ entfällt; die Woche wird angepasst, auch wenn sie vorbei ist.</string>
+    <string name="delete_assignment_none">Es gibt keine Zuordnung zu einer geplanten Einheit oder Wochenvorgabe.</string>
     <string name="plan_link_quota">Zählt für die Wochenvorgabe %1$s (%2$s)</string>
     <string name="plan_link_auto">Automatisch gezählt für die Wochenvorgabe %1$s</string>
     <string name="plan_link_auto_remove">Nicht zählen</string>

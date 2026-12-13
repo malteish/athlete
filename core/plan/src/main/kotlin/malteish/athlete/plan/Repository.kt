@@ -131,9 +131,16 @@ class InMemoryPlanRepository : PlanRepository {
         linked -= activity
     }
 
-    /** Stores what [QuotaBook.pendingFacts] or [QuotaBook.keptCounts] returned, as the app does in one transaction. */
-    fun record(facts: QuotaFacts) {
-        closed += facts.weeks
-        facts.links.forEach(::linkQuota)
+    /** Stores [weeks], replacing a stored week with the same plan and start, as the app's `plan_week` table does. */
+    fun storeWeeks(weeks: List<ClosedWeek>) {
+        for (w in weeks) {
+            closed.removeAll { it.planId == w.planId && it.start == w.start }
+            closed += w
+        }
+    }
+
+    /** Deletes the stored weeks of [planId], as deleting the plan does. */
+    fun deleteWeeks(planId: String) {
+        closed.removeAll { it.planId == planId }
     }
 }

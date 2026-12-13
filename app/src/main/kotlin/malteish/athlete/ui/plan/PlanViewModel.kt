@@ -86,7 +86,8 @@ class PlanViewModel @Inject constructor(
      * "first evaluation after the week ended", core:plan Quotas.kt); the data then comes again without pending facts.
      */
     val data: StateFlow<PlanData?> = store.data
-        .onEach { d -> if (!d.pendingFacts.isEmpty) viewModelScope.launch { store.closeWeeks() } }
+        // PlanData works out its pending weeks while it is built, on a background thread (PlanStore.data).
+        .onEach { d -> if (d.pendingWeeks.isNotEmpty()) viewModelScope.launch { store.closeWeeks() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Days marked as a pause (spec 3.4, 3.11), as ISO dates: open sessions on them count as paused. */
@@ -287,10 +288,13 @@ class PlanViewModel @Inject constructor(
 
     // ------------------------------------------------------------ weekly quotas
 
+    /** The quota no longer applies today (changed meanwhile): nothing is started, and the user is told so. */
+    private fun quotaGone() = Toast.makeText(context, R.string.quota_start_gone, Toast.LENGTH_LONG).show()
+
     /** Starts a strength workout from a quota: its template, pre-filled from last time, counted for the quota. */
     fun startQuotaStrength(planId: String, quotaKey: String, onStarted: (String) -> Unit) {
         viewModelScope.launch {
-            val target = store.pinQuota(planId, quotaKey, today(), CountedBy.STARTED) ?: return@launch
+            val target = store.pinQuota(planId, quotaKey, today(), CountedBy.STARTED) ?: return@launch quotaGone()
             val template = target.quota.strengthTemplateId?.let { id -> strength.snapshot().templates.firstOrNull { it.id == id } }
             if (RestoreSwitch.pending(context.filesDir)) {
                 Toast.makeText(context, R.string.restore_pending_blocks_recording, Toast.LENGTH_LONG).show()
@@ -305,8 +309,12 @@ class PlanViewModel @Inject constructor(
         }
     }
 
-    /** Prepares the quota target for a new endurance recording ("other" quotas record as sport other). */
-    fun pinQuotaForEnduranceStart(planId: String, quotaKey: String, onPinned: (String?) -> Unit) {
+    /**
+     * Prepares the quota target for a new endurance recording ("other" quotas record as sport other). If the quota no
+     * longer applies today (it was changed or removed while the permission dialog was open), [onPinned] is not called:
+     * the recording is not started, never started without its link, and the user is told why.
+     */
+    fun pinQuotaForEnduranceStart(planId: String, quotaKey: String, onPinned: (String) -> Unit) {
         viewModelScope.launch {
             val target = try {
                 store.pinQuota(planId, quotaKey, today(), CountedBy.STARTED)?.toJson()
@@ -316,7 +324,19 @@ class PlanViewModel @Inject constructor(
                 Log.e("PlanViewModel", "Could not pin quota target", e)
                 null
             }
-            onPinned(target)
+            if (target == null) quotaGone() else onPinned(target)
+        }
+    }
+
+    /**
+     * Saves a quota ([quota] with the key chosen on the screen). A new one gets a fresh key if that one was taken or
+     * retired meanwhile (PlanStore.editWithKeys); [onDone] gets the key it was saved under, or null.
+     */
+    fun putQuota(planId: String, operations: EditOperations, key: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val (r, renamed) = store.editWithKeys(planId, operations)
+            report(r)
+            onDone(if (r is ApplyResult.Applied || r == ApplyResult.NoChange) renamed[key] ?: key else null)
         }
     }
 

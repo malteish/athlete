@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,7 +38,9 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.plan.Activity
 import malteish.athlete.plan.BalanceStatus
@@ -46,6 +49,7 @@ import malteish.athlete.plan.EvaluationOptions
 import malteish.athlete.plan.KIND_STRENGTH
 import malteish.athlete.plan.TableColumn
 import malteish.athlete.plan.TableCsv
+import malteish.athlete.plan.WeeklyBalance
 import malteish.athlete.recording.Volumes
 import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
@@ -169,17 +173,12 @@ fun PlanVsActualScreen(vm: PlanViewModel, navigator: Navigator) {
         if (d.plans.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             d.plans.forEach { p -> ChoiceChip(selected = p.planId == info.planId, onClick = { planId = p.planId }, label = { Text(p.plan.name) }) }
         }
-        val book = d.quotas
-        // Weekly quotas have no dates: from the plan's first day on this installation (no earlier week asks for anything)
-        // up to today, as long as the plan has or had quotas or a workout was counted for one.
-        val hadQuotas = info.revisions.any { r -> r.state.entities.keys.any { it.kind == malteish.athlete.plan.EntityKind.QUOTA } } ||
-            d.quotaLinks.values.any { it.target.planId == info.planId }
-        val dates = info.sessions.mapNotNull { runCatching { LocalDate.parse(it.localDate) }.getOrNull() } +
-            d.repository.completions(info.planId).mapNotNull { runCatching { LocalDate.parse(it.target.localDate) }.getOrNull() } +
-            (if (hadQuotas) listOfNotNull(book.firstDay(info.planId), vm.today()) else emptyList())
-        // The plan's own weeks (core:plan Weeks.kt), as on the plan page and in the evaluation export.
-        val balances = if (dates.isEmpty()) emptyList() else
-            book.weeksBetween(info.planId, dates.min(), dates.max()).map { d.tracker.weeklyBalance(info.planId, it, paused, book) }.filter { !it.isEmpty }
+        // Every weekly balance of the plan, worked out on a background thread, not while drawing (PlanData.planVsActual).
+        val today = vm.today()
+        val computed by produceState<Pair<String, List<WeeklyBalance>>?>(null, d, info.planId, paused, today) {
+            value = info.planId to withContext(Dispatchers.Default) { d.planVsActual(info.planId, paused, today) }
+        }
+        val balances = computed?.takeIf { it.first == info.planId }?.second ?: emptyList()
         SectionCard(info.plan.name) {
             Muted(stringResource(R.string.plan_vs_actual_hint))
             if (balances.isEmpty()) Muted(stringResource(R.string.plan_week_empty))

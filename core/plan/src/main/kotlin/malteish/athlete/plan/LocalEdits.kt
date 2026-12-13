@@ -218,6 +218,39 @@ object PlanEdits {
     fun newQuotaKey(state: PlanState, title: String, everUsed: Set<String>): String =
         uniqueKey(title, everUsed + state.entities.keys.filter { it.kind == EntityKind.QUOTA }.map { it.key })
 
+    /**
+     * [operations] of a local edit, checked against the plan as it is when the edit is committed: an `add` of a quota
+     * without a `remove` of the same key before it creates a new quota, and a new quota always gets a fresh identity. If
+     * its key is in the plan now or was ever used ([everUsed]), it is given [newQuotaKey] of its title instead, so an
+     * edit prepared before another change can never bring back a retired quota and its counts. Import and undo restore
+     * keys on purpose and do not go through this. Returns the operations and the keys that were changed (old to new).
+     */
+    fun freshQuotaKeys(state: PlanState, operations: EditOperations, everUsed: Set<String>): Pair<EditOperations, Map<String, String>> {
+        val removed = HashSet<String>()
+        val renamed = linkedMapOf<String, String>()
+        val taken = everUsed.toMutableSet()
+        val out = operations.operations.map { op ->
+            val entity = (op["entity"] as? JsonPrimitive)?.content
+            val kind = (op["op"] as? JsonPrimitive)?.content
+            if (entity != EntityKind.QUOTA.id) return@map op
+            if (kind == "remove") (op["id"] as? JsonPrimitive)?.content?.let { removed += it }
+            if (kind != "add") return@map op
+            val value = op["value"] as? JsonObject ?: return@map op
+            val key = (value["key"] as? JsonPrimitive)?.content ?: return@map op
+            if (key in removed) return@map op
+            if (key !in taken && EntityId(EntityKind.QUOTA, key) !in state) {
+                taken += key
+                return@map op
+            }
+            val title = (value["title"] as? JsonPrimitive)?.content ?: key
+            val fresh = uniqueKey(title, taken + state.entities.keys.filter { it.kind == EntityKind.QUOTA }.map { it.key })
+            taken += fresh
+            renamed[key] = fresh
+            add(EntityKind.QUOTA, JsonObject(value + ("key" to JsonPrimitive(fresh))))
+        }
+        return EditOperations(out) to renamed
+    }
+
     /** A key derived from [base] that is not in [taken]: `base`, then `base-2`, `base-3`, … */
     fun uniqueKey(base: String, taken: Set<String>): String {
         val clean = keyFrom(base)

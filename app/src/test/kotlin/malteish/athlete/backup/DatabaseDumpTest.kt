@@ -620,6 +620,34 @@ class DatabaseDumpTest {
     }
 
     @Test
+    fun aBackupWithInconsistentWeeksOrLinksIsRefused() = runTest {
+        // Review 3, finding 9: every stored week and plan link is checked against its row and the workouts.
+        val tampers = listOf(
+            "content belongs to another week" to "UPDATE plan_week SET start_date = '2026-11-24'",
+            "overlapping weeks" to "INSERT INTO plan_week VALUES ('winter-a', '2026-11-26', '2026-12-02', '${CLOSED_WEEK.replace("2026-11-23", "2026-11-26").replace("2026-11-29", "2026-12-02")}', 1)",
+            "content cannot be read" to "UPDATE plan_week SET content = '{'",
+            "rows without workout" to "INSERT INTO plan_link VALUES ('l9', 'gone', 'strength', 'winter-a', 'easy-run', '$EASY_RUN_ID', '$QUOTA_TARGET', 1, NULL, 'quota')",
+            "more than one link in force" to "INSERT INTO plan_link VALUES ('l9', '$sid', 'endurance', 'winter-a', 'easy-run', '$EASY_RUN_ID', '$QUOTA_TARGET', 1, NULL, 'quota')",
+        )
+        val clean = open("clean.db")
+        createFromSchema(clean, AppDatabase.VERSION)
+        fill(clean, withV4 = true)
+        assertNull(DatabaseDump.referenceProblem(clean))
+        clean.close()
+        for ((i, tamper) in tampers.withIndex()) {
+            val (expected, sql) = tamper
+            val c = open("tampered-$i.db")
+            createFromSchema(c, AppDatabase.VERSION)
+            fill(c, withV4 = true)
+            c.execSQL(sql)
+            val problem = DatabaseDump.referenceProblem(c)
+            assertNotNull(problem, expected)
+            kotlin.test.assertContains(problem, expected)
+            c.close()
+        }
+    }
+
+    @Test
     fun version11BackupIsMigratedToQuotaLinks() = runTest {
         val source = open("v11.db")
         createFromSchema(source, 11)

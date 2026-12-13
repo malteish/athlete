@@ -94,10 +94,13 @@ class SnapshotPlanRepository(
 
     override fun closedWeeks(planId: String): List<ClosedWeek> = closed.filter { it.planId == planId }
 
-    /** Takes facts the caller has just stored into this loaded state, so later evaluations see them. */
-    fun record(facts: QuotaFacts) {
-        closed += facts.weeks
-        for (link in facts.links) quotaLinks[link.activity] = link
+    /** Takes weeks and links the caller has just stored into this loaded state, so later evaluations see them. */
+    fun record(weeks: List<ClosedWeek>, links: List<QuotaLink> = emptyList()) {
+        for (w in weeks) {
+            closed.removeAll { it.planId == w.planId && it.start == w.start }
+            closed += w
+        }
+        for (link in links) quotaLinks[link.activity] = link
     }
 
     /** Every object of [planId] that was ever given an internal ID, with that ID. */

@@ -19,7 +19,7 @@ data class DayEntry(val date: LocalDate, val pause: PauseKind?, val note: String
 
 /** Day notes, pause markers and benchmarks; all in Room, so the backup covers them. */
 @Singleton
-class DayRepository @Inject constructor(private val dao: DayDao) {
+class DayRepository @Inject constructor(private val dao: DayDao, private val weeks: malteish.athlete.plan.StoredWeekUpdater) {
     fun observeDays(): Flow<List<DayEntry>> = dao.observeDays().map { rows ->
         rows.mapNotNull { r -> runCatching { LocalDate.parse(r.localDate) }.getOrNull()?.let { DayEntry(it, PauseKind.byId(r.pause), r.note) } }
     }
@@ -31,18 +31,25 @@ class DayRepository @Inject constructor(private val dao: DayDao) {
         runCatching { LocalDate.parse(date) }.getOrNull()
     }.toSet()
 
-    /** Sets the marker and note of [date]; a day with neither is removed. */
-    suspend fun setDay(date: LocalDate, pause: PauseKind?, note: String?) {
+    /**
+     * Sets the marker and note of [date]; a day with neither is removed. A pause marker on a day of a stored plan week
+     * updates that week in the same transaction (spec 3.4).
+     */
+    suspend fun setDay(date: LocalDate, pause: PauseKind?, note: String?) = weeks.change {
         val text = note?.trim()?.ifEmpty { null }
         if (pause == null && text == null) dao.deleteDay(date.toString())
         else dao.putDay(DayEntryEntity(date.toString(), pause?.id, text, System.currentTimeMillis()))
+        day(date)
     }
 
     /** Marks every day from [from] to [to] (inclusive) with [pause], keeping each day's note. */
     suspend fun setPause(from: LocalDate, to: LocalDate, pause: PauseKind?) {
         val dates = generateSequence(from.takeIf { it <= to }) { date -> date.takeIf { it < to }?.plusDays(1) }
             .map { it.toString() }.toList()
-        dao.setPause(dates, pause?.id, System.currentTimeMillis())
+        weeks.change {
+            dao.setPause(dates, pause?.id, System.currentTimeMillis())
+            days(dates.map(LocalDate::parse))
+        }
     }
 
     fun observeBenchmarks(): Flow<List<Benchmark>> = combine(dao.observeBenchmarks(), dao.observeBenchmarkVersions(), dao.observeBenchmarkResults()) { b, v, r ->

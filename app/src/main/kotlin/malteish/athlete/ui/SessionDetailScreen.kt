@@ -233,6 +233,9 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
                         d.hrSampleCount,
                         d.fixCount,
                         Format.bytes(d.rawBytes, locale),
+                        malteish.athlete.ui.plan.deletedAssignmentText(
+                            malteish.athlete.plan.KIND_ENDURANCE, sessionId, androidx.lifecycle.viewmodel.compose.viewModel(),
+                        ),
                     ),
                 )
             },

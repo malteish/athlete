@@ -95,6 +95,7 @@ class RecordingEngine @Inject constructor(
     private val summaries: SessionSummaries,
     private val announcer: Announcer,
     private val morning: MorningGate,
+    private val weeks: malteish.athlete.plan.StoredWeekUpdater,
 ) {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> Log.e(TAG, "recorder", e) })
@@ -285,9 +286,15 @@ class RecordingEngine @Inject constructor(
         val seq = maxOf(s.lastSeq, rawStore.maxSeq(id)) + 1
         dao.insertEvents(listOf(SessionEventEntity(id, seq, EventType.STOP.name, end, -1, "finished after interruption")))
         dao.markPersisted(id, seq, end)
-        dao.setState(id, SessionState.FINISHED.name, end)
+        finished(id, end)
         summaries.store(id)
     }
+
+    /**
+     * Marks the session finished. A recording dated in a plan week that was stored meanwhile (it ran past midnight on
+     * the week's last day) updates that week in the same transaction (spec 3.4).
+     */
+    private suspend fun finished(id: String, end: Long) = weeks.finishSession(id, end)
 
     private fun anchorDetail(): String {
         val (utc, elapsed) = clock.anchor
@@ -552,7 +559,7 @@ class RecordingEngine @Inject constructor(
         withContext(Dispatchers.IO) {
             rawStore.close(a.id)
             runCatching {
-                dao.setState(a.id, SessionState.FINISHED.name, end)
+                finished(a.id, end)
                 summaries.store(a.id)
             }
         }

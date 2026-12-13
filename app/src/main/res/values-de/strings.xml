@@ -177,7 +177,7 @@
     <string name="raw_none">Kein EKG und keine Beschleunigung aufgezeichnet.</string>
     <string name="raw_files_total">Rohdateien auf diesem Telefon</string>
     <string name="delete_title">Einheit löschen?</string>
-    <string name="delete_text">Die Einheit vom %1$s wird endgültig gelöscht: %2$d Herzfrequenzwerte, %3$d Standortfixes, die Rohdateien (%4$s), Einträge und Korrekturen. Planverknüpfungen gibt es noch nicht. Bestehende Sicherungen und bereits exportierte oder geteilte Dateien enthalten sie weiterhin.</string>
+    <string name="delete_text">Die Einheit vom %1$s wird endgültig gelöscht: %2$d Herzfrequenzwerte, %3$d Standortfixes, die Rohdateien (%4$s), Einträge und Korrekturen. %5$s Bestehende Sicherungen und bereits exportierte oder geteilte Dateien enthalten sie weiterhin.</string>
 
     <!-- Plan -->
     <string name="plan_title">Pläne</string>
@@ -653,7 +653,7 @@
     <string name="strength_date_label">Datum (JJJJ-MM-TT)</string>
     <string name="strength_delete_template">Vorlage löschen</string>
     <string name="strength_delete_template_text">Die Vorlage wird entfernt. Trainings, die daraus gestartet wurden, bleiben unverändert.</string>
-    <string name="strength_delete_text">Das Training mit allen Sätzen, Notizen und Korrekturen wird endgültig gelöscht. Kopien in bestehenden Sicherungen und Exporten bleiben davon unberührt.</string>
+    <string name="strength_delete_text">Das Training mit allen Sätzen, Notizen und Korrekturen wird endgültig gelöscht. %1$s Kopien in bestehenden Sicherungen und Exporten bleiben davon unberührt.</string>
     <string name="strength_delete_title">Dieses Training löschen?</string>
     <string name="strength_delete_workout">Training löschen</string>
     <string name="strength_duration">Dauer</string>

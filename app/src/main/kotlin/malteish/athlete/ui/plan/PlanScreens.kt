@@ -318,6 +318,19 @@ fun candidates(d: PlanData, date: LocalDate, days: Long = 7): List<Pair<PlanInfo
         .sortedBy { (_, s) -> Math.abs(LocalDate.parse(s.localDate).toEpochDay() - date.toEpochDay()) }
 
 /**
+ * What deleting a workout takes away from the plans, for the delete confirmation: its link to a dated session or the
+ * weekly quota it counts for (started, assigned or automatic), or that it counts for nothing.
+ */
+@Composable
+fun deletedAssignmentText(kind: String, activityId: String, vm: PlanViewModel): String {
+    val data by vm.data.collectAsStateWithLifecycle()
+    val d = data ?: return ""
+    d.link(kind, activityId)?.let { return stringResource(R.string.delete_assignment_session, it.target.session.title, dateText(it.target.localDate)) }
+    d.quotaCount(kind, activityId)?.let { return stringResource(R.string.delete_assignment_quota, it.quota.title) }
+    return stringResource(R.string.delete_assignment_none)
+}
+
+/**
  * Shows and changes what a workout counts for (spec 3.4: "Nachträglich zuordnen"): a planned session or a weekly quota,
  * or a quota it matches automatically. A workout counts for at most one of them; every change can be taken back.
  */

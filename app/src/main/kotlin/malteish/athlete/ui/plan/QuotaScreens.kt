@@ -37,7 +37,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import malteish.athlete.R
 import malteish.athlete.plan.CountedBy
-import malteish.athlete.plan.EditResult
 import malteish.athlete.plan.KIND_STRENGTH
 import malteish.athlete.plan.MAX_TIMES_PER_WEEK
 import malteish.athlete.plan.PlanData
@@ -82,13 +81,16 @@ fun countedByText(by: CountedBy): String = stringResource(
     },
 )
 
-/** What a quota is: kind, times per week, template or sport (or "any"), validity. */
+/**
+ * What a quota is: kind, times per week, template or sport (or "any"), validity. [week]: the quota as a week shows it;
+ * a stored week brings the template name it was stored with, never today's catalog.
+ */
 @Composable
-fun quotaContent(q: Quota, d: PlanData): String = listOfNotNull(
+fun quotaContent(q: Quota, d: PlanData, week: QuotaBalance? = null): String = listOfNotNull(
     quotaKindText(q.kind),
     stringResource(R.string.quota_times, q.timesPerWeek),
     when (q.kind) {
-        QuotaKind.STRENGTH -> q.strengthTemplateId?.let { d.templateName(it) ?: stringResource(R.string.quota_template_missing) }
+        QuotaKind.STRENGTH -> q.strengthTemplateId?.let { (if (week?.stored == true) week.templateName else d.templateName(it)) ?: stringResource(R.string.quota_template_missing) }
             ?: stringResource(R.string.quota_template_none)
         QuotaKind.ENDURANCE -> q.sport?.let { sportText(it) } ?: stringResource(R.string.quota_sport_any)
         QuotaKind.OTHER -> null
@@ -127,7 +129,7 @@ fun QuotaRow(planId: String, b: QuotaBalance, d: PlanData, vm: PlanViewModel, na
         }
         Muted(
             listOfNotNull(
-                quotaContent(b.quota, d),
+                quotaContent(b.quota, d, b),
                 if (!b.owed) stringResource(R.string.quota_removed) else null,
                 if (b.paused) stringResource(R.string.quota_paused) else null,
                 if (b.inProgress.isNotEmpty()) stringResource(R.string.quota_in_progress, b.inProgress.size) else null,
@@ -157,6 +159,7 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
 
     fun startRecording(withGps: Boolean) {
         val q = current ?: return
+        // Not started if the quota no longer applies today (PlanViewModel.pinQuotaForEnduranceStart says why).
         vm.pinQuotaForEnduranceStart(planId, key) { target ->
             val sport = when (recordingSport(q.sport)) {
                 "run" -> Sport.RUNNING
@@ -179,19 +182,17 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
         }
         val week = d.weekOf(planId, weekText.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today)
         val balance = d.tracker.weeklyBalance(planId, week, paused, d.quotas).quotas.firstOrNull { it.quotaKey == key }
-        val shown = current ?: balance?.quota
-        if (shown == null) {
-            Muted(stringResource(R.string.quota_gone))
-            return@Column
-        }
-        SectionCard(shown.title) {
-            Muted(quotaContent(shown, d))
+        // A week shows the quota as it asked for it then (a finished week: as it was stored); today's plan only where
+        // there is no such week row.
+        val shown = balance?.quota ?: current
+        if (shown != null) SectionCard(shown.title) {
+            Muted(quotaContent(shown, d, balance))
             shown.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            if (current == null) Muted(stringResource(R.string.quota_gone))
             Muted(stringResource(R.string.quota_auto_hint))
         }
         val thisWeek = today in week
         SectionCard(if (thisWeek) stringResource(R.string.quota_this_week, dateText(week.start)) else weekTitle(week)) {
+            // The week buttons come first, so a week without this quota can always be left.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { navigator.replaceTop(Route.PlanQuota(planId, key, d.weekOf(planId, week.start.minusDays(1)).start.toString())) }) {
                     Text(stringResource(R.string.plan_week_prev))
@@ -204,7 +205,8 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
                 Muted(stringResource(R.string.quota_not_this_week))
             } else {
                 Text(stringResource(R.string.quota_count, balance.count, balance.times), style = MaterialTheme.typography.titleMedium)
-                if (current != null && balance.quota != current) Muted(stringResource(R.string.quota_now, quotaContent(current, d)))
+                if (balance.stored) Muted(stringResource(R.string.quota_week_stored))
+                else if (current != null && balance.quota != current) Muted(stringResource(R.string.quota_now, quotaContent(current, d)))
                 if (!balance.owed) Muted(stringResource(R.string.quota_removed_hint))
                 if (balance.paused) Muted(stringResource(R.string.quota_paused))
                 if (balance.counted.isEmpty()) Muted(stringResource(R.string.quota_counted_none))
@@ -212,6 +214,10 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
                 // Started from the quota, not finished yet: it counts once it is finished.
                 balance.inProgress.forEach { a -> CountedRow(a, stringResource(R.string.quota_running), live.sessionId, navigator) }
             }
+        }
+        if (current == null) {
+            Muted(stringResource(R.string.quota_gone))
+            return@Column
         }
         if (current == null) return@Column
         if (current.appliesOn(today)) SectionCard(stringResource(R.string.plan_start)) {
@@ -377,8 +383,9 @@ fun QuotaEditScreen(planId: String, key: String, vm: PlanViewModel, navigator: N
                     notes = notes.trim().ifEmpty { null },
                     validFrom = from.trim().ifEmpty { null }, validUntil = until.trim().ifEmpty { null },
                 )
-                vm.edit(planId, EditResult.Ok(PlanEdits.putQuota(info.head.state, quota))) { ok ->
-                    if (ok) navigator.replaceTop(Route.PlanQuota(planId, quota.key))
+                // A new quota gets a fresh key if this one was taken or retired meanwhile (PlanStore.editWithKeys).
+                vm.putQuota(planId, PlanEdits.putQuota(info.head.state, quota), quota.key) { saved ->
+                    if (saved != null) navigator.replaceTop(Route.PlanQuota(planId, saved))
                 }
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),

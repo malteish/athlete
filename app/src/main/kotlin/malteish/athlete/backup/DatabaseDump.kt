@@ -137,6 +137,45 @@ object DatabaseDump {
      * an existing protocol version; and that feeling ratings are within their scale. Returns a description of the
      * first problem, or null.
      */
+    /**
+     * Stored plan weeks and plan links of version 12: every week's content is a readable week of its own row (same plan,
+     * start and end, at most seven days, its counts and paused days inside it), weeks of one plan do not overlap, every
+     * link points at an existing workout of its kind, and a workout has at most one link in force.
+     */
+    private fun planWeekProblem(connection: SQLiteConnection, names: Set<String>, count: (String) -> Long): String? {
+        val overlaps = count(
+            "SELECT COUNT(*) FROM plan_week a JOIN plan_week b ON a.plan_id = b.plan_id AND a.start_date < b.start_date AND b.start_date <= a.end_date",
+        )
+        if (overlaps > 0) return "plan_week: $overlaps overlapping weeks"
+        connection.prepare("SELECT plan_id, start_date, end_date, content FROM plan_week").use { st ->
+            while (st.step()) {
+                val key = "${st.getText(0)}/${st.getText(1)}"
+                val week = runCatching { malteish.athlete.plan.closedWeekFromJson(st.getText(3)) }.getOrNull()
+                    ?: return "plan_week $key: content cannot be read"
+                val range = runCatching { week.week }.getOrNull() ?: return "plan_week $key: invalid dates"
+                if (week.planId != st.getText(0) || week.start != st.getText(1) || week.end != st.getText(2)) return "plan_week $key: content belongs to another week"
+                if (range.end.isBefore(range.start) || range.days.size > 7) return "plan_week $key: not a week"
+                val dates = week.counts.map { it.localDate } + week.pausedDays
+                if (dates.any { d -> runCatching { java.time.LocalDate.parse(d) }.getOrNull()?.let { it !in range } != false }) return "plan_week $key: a date outside the week"
+                val quotas = (week.quotas + week.notOwed).map { it.internalId }.toSet()
+                if (week.counts.any { it.quotaInternalId !in quotas }) return "plan_week $key: a workout counted for an unknown quota"
+                if (week.counts.map { it.activity }.toSet().size != week.counts.size) return "plan_week $key: a workout counted twice"
+            }
+        }
+        if ("plan_link" in names) {
+            val missing = count(
+                "SELECT COUNT(*) FROM plan_link WHERE NOT ((activity_kind = 'endurance' AND activity_id IN (SELECT id FROM session)) " +
+                    "OR (activity_kind = 'strength' AND activity_id IN (SELECT id FROM strength_workout)))",
+            )
+            if (missing > 0) return "plan_link: $missing rows without workout"
+            val several = count(
+                "SELECT COUNT(*) FROM (SELECT 1 FROM plan_link WHERE revoked_utc_ms IS NULL GROUP BY activity_kind, activity_id HAVING COUNT(*) > 1)",
+            )
+            if (several > 0) return "plan_link: $several workouts with more than one link in force"
+        }
+        return null
+    }
+
     fun referenceProblem(connection: SQLiteConnection): String? {
         val tables = tables(connection)
         val names = tables.map { it.name }.toSet()
@@ -179,6 +218,8 @@ object DatabaseDump {
             val broken = count("SELECT COUNT(*) FROM plan_revision r WHERE r.parent_id IS NOT NULL AND r.parent_id NOT IN (SELECT id FROM plan_revision p WHERE p.plan_id = r.plan_id)")
             if (broken > 0) return "plan_revision: $broken revisions without their parent"
         }
+        // Weekly quotas (version 12; older backups are checked before their migration, which cleans their links).
+        if ("plan_week" in names) planWeekProblem(connection, names, ::count)?.let { return it }
         if ("goal" in names) {
             for (t in listOf("goal_milestone", "goal_entry").filter { it in names }) {
                 val orphans = count("SELECT COUNT(*) FROM `$t` WHERE goal_key NOT IN (SELECT `key` FROM goal)")

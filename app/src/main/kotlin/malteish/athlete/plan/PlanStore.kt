@@ -75,31 +75,33 @@ class PlanData(
 ) {
     private fun ref(row: PlanLinkEntity) = ActivityRef(row.activityKind, row.activityId)
 
+    /** Every workout as quota counting sees it. */
+    val activities: List<PlanActivity> = activityRows.mapNotNull { PlanStore.planActivity(it) }
+
     /** Every workout that exists, by kind and ID: an endurance session and a strength workout may share an ID. */
     private val refs = activityRows.map { ActivityRef(it.kind, it.id) }.toSet()
+    private val finished = activities.filter { it.finished }.map { it.ref }.toSet()
 
     /** The link row in force for each existing activity: its newest row that is not revoked. */
-    private val inForce: Map<ActivityRef, PlanLinkEntity> = rows.links.groupBy(::ref)
-        .mapNotNull { (activity, list) -> list.lastOrNull { it.revokedUtcMs == null }?.takeIf { activity in refs }?.let { activity to it } }
-        .toMap()
+    private val inForce: Map<ActivityRef, PlanLinkEntity> = PlanStore.inForce(rows.links, refs)
 
     /** Links to dated sessions in force; links to deleted activities are left out. */
     val links: Map<ActivityRef, PlanLink> = inForce.filterValues { it.targetType != LINK_QUOTA }.mapNotNull { (activity, row) ->
         runCatching { activity to PlanLink(row, targetVersionFromJson(row.target)) }.getOrNull()
     }.toMap()
 
-    /** Links to weekly quotas in force (started from the quota, assigned afterwards, or a stored automatic count). */
-    val quotaLinks: Map<ActivityRef, QuotaLink> = inForce.filterValues { it.targetType == LINK_QUOTA }.mapNotNull { (activity, row) ->
-        runCatching { activity to QuotaLink(activity, quotaTargetFromJson(row.target), row.createdUtcMs) }.getOrNull()
-    }.toMap()
+    /** Links to weekly quotas in force (started from the quota, assigned afterwards, or an automatic count pinned). */
+    val quotaLinks: Map<ActivityRef, QuotaLink> = PlanStore.quotaLinks(inForce)
 
-    /** Every workout as quota counting sees it. */
-    val activities: List<PlanActivity> = activityRows.mapNotNull { r ->
-        val date = runCatching { LocalDate.parse(r.localDate) }.getOrNull() ?: return@mapNotNull null
-        PlanActivity(ActivityRef(r.kind, r.id), date, r.sport?.let { PlanStore.sportCode(it) }, r.templateId, r.startUtcMs, r.finished)
-    }
+    /**
+     * Only a finished workout completes a dated session in Soll-Ist, as for quotas: a recording or strength workout
+     * started from the session that is still running is linked, but not done yet.
+     */
+    val repository: SnapshotPlanRepository =
+        PlanStore.repository(rows, links.filterKeys { it in finished }.values, quotaLinks.values, rows.links.map(::ref).toSet())
 
-    val repository: SnapshotPlanRepository = PlanStore.repository(rows, links.values, quotaLinks.values, rows.links.map(::ref).toSet())
+    /** Stored weeks whose content could not be read: kept with their boundaries, never written over (PlanStore). */
+    val unreadableWeeks: List<String> = rows.weeks.filter { runCatching { closedWeekFromJson(it.content) }.isFailure }.map { "${it.planId}/${it.startDate}" }
 
     val plans: List<PlanInfo> = repository.planIds().map { id -> PlanInfo(id, repository.head(id)!!, repository.revisions(id)) }
         .sortedBy { it.plan.name.lowercase() }
@@ -109,8 +111,28 @@ class PlanData(
     /** Weeks, quotas and counts (core:plan Quotas.kt), worked out here, off the main thread. */
     val quotas: QuotaBook = tracker.quotas()
 
-    /** Weeks that have ended and automatic counts that have become facts, to be stored ([PlanStore.closeWeeks]). */
-    val pendingFacts: QuotaFacts by lazy { quotas.pendingFacts() }
+    /** Weeks that have ended and are not stored yet ([PlanStore.closeWeeks]); worked out here, off the main thread. */
+    val pendingWeeks: List<ClosedWeek> = quotas.pendingWeeks()
+
+    /** Every stored week that could be read, all plans. */
+    val storedWeeks: List<ClosedWeek> get() = repository.planIds().flatMap { quotas.closedWeeks(it) }.filter { "${it.planId}/${it.start}" !in unreadableWeeks }
+
+    /**
+     * Soll-Ist of plan [planId] (spec 3.8): every week with planned sessions or weekly quotas, in the plan's own weeks
+     * (core:plan Weeks.kt). Weekly quotas have no dates: from the plan's first day on this installation (no earlier
+     * week asks for anything) up to [today], as long as the plan has or had quotas or a workout was counted for one.
+     * Heavy: call it off the main thread.
+     */
+    fun planVsActual(planId: String, paused: Set<String>, today: LocalDate): List<WeeklyBalance> {
+        val info = plan(planId) ?: return emptyList()
+        val hadQuotas = info.revisions.any { r -> r.state.entities.keys.any { it.kind == EntityKind.QUOTA } } ||
+            quotaLinks.values.any { it.target.planId == planId } || quotas.closedWeeks(planId).any { it.counts.isNotEmpty() }
+        val dates = info.sessions.mapNotNull { runCatching { LocalDate.parse(it.localDate) }.getOrNull() } +
+            repository.completions(planId).mapNotNull { runCatching { LocalDate.parse(it.target.localDate) }.getOrNull() } +
+            (if (hadQuotas) listOfNotNull(quotas.firstDay(planId), today) else emptyList())
+        if (dates.isEmpty()) return emptyList()
+        return quotas.weeksBetween(planId, dates.min(), dates.max()).map { tracker.weeklyBalance(planId, it, paused, quotas) }.filter { !it.isEmpty }
+    }
 
     fun link(kind: String, activityId: String): PlanLink? = links[ActivityRef(kind, activityId)]
 
@@ -126,7 +148,7 @@ class PlanData(
 
     /**
      * The quotas a workout on [date] can be assigned to: of each plan, the quotas of that workout's week that apply
-     * on that day, with that week's progress.
+     * on that day, with that week's progress (a stored week as it was stored).
      */
     fun assignable(date: LocalDate, pausedDays: Set<String>): List<Pair<PlanInfo, QuotaBalance>> {
         val offered = quotas.assignable(date).map { (set, q) -> set.planId to q.internalId }.toSet()
@@ -168,7 +190,9 @@ private fun GoalEntity.toGoal(milestones: List<GoalMilestoneEntity>) = Goal(
 
 /**
  * Plans in the database (spec 3.4, 3.5). Every change loads the plan rows, lets core:plan decide, and writes what it
- * committed in one transaction, all under one lock, so two changes cannot both build on the same head.
+ * committed in one write transaction, all under one lock, so two changes cannot both build on the same head. Each
+ * operation samples the clock once: closing the weeks that have ended, the plan revision and every row it writes use
+ * that one instant.
  */
 @Singleton
 class PlanStore @Inject constructor(
@@ -176,6 +200,7 @@ class PlanStore @Inject constructor(
     private val strengthDao: StrengthDao,
     private val days: DayRepository,
     private val database: AppDatabase,
+    private val updater: StoredWeekUpdater,
 ) {
     var now: () -> Long = System::currentTimeMillis
     private val lock = Mutex()
@@ -210,48 +235,66 @@ class PlanStore @Inject constructor(
         )
     }
 
+    /** A plan change at one instant, in one write transaction with closing the weeks that ended before it. */
     private suspend fun <T> transact(block: (PlanExchange, PlanTracker, SnapshotPlanRepository) -> T): T = lock.withLock {
-        commitPlanChange { exchange, tracker, repo -> withContext(Dispatchers.Default) { block(exchange, tracker, repo) } }
+        val t = now()
+        database.withWriteTransaction {
+            commitPlanChange(t) { exchange, tracker, repo -> withContext(Dispatchers.Default) { block(exchange, tracker, repo) } }
+        }
     }
 
-    private suspend fun load(): PlanData {
+    /** Reads the plans at one instant after storing the weeks that ended before it; writes nothing else. */
+    private suspend fun <T> read(block: (PlanExchange, PlanTracker, SnapshotPlanRepository) -> T): T = lock.withLock {
+        val t = now()
+        val data = database.withWriteTransaction { closeLocked(t) }
+        val repo = data.repository
+        withContext(Dispatchers.Default) {
+            block(PlanExchange(repo, { data.catalog }, { t }, ::newId), PlanTracker(repo, { data.catalog }, { t }, { data.activities }), repo)
+        }
+    }
+
+    private suspend fun load(t: Long): PlanData {
         val rows = dao.all()
-        return withContext(Dispatchers.Default) { PlanData(rows, dao.activities(), catalog(rows, strengthDao.exercises(), strengthDao.templates()), now()) }
-    }
-
-    /** Stores [facts] in one transaction: finished weeks and the automatic counts that became facts. */
-    private suspend fun write(facts: QuotaFacts) {
-        if (facts.isEmpty) return
-        dao.writeFacts(
-            facts.weeks.map { PlanWeekEntity(it.planId, it.start, it.end, it.toJson(), it.closedUtcMs) },
-            facts.links.map { quotaLinkRow(it.activity.id, it.activity.kind, it.target) },
-        )
+        val activities = dao.activities()
+        val catalog = catalog(rows, strengthDao.exercises(), strengthDao.templates())
+        return withContext(Dispatchers.Default) { PlanData(rows, activities, catalog, t) }
     }
 
     /**
-     * Stores every week that has ended and is not stored yet, with its automatic counts (core:plan Quotas.kt). Done at
-     * the first evaluation after a week ended and before every plan change, so no later change rewrites a finished week.
+     * Stores every week that has ended by [t] and is not stored yet, counted from the facts (core:plan
+     * StoredWeeks.close). The caller holds [lock] and is inside a write transaction, so what is read and what is
+     * written belong together: a workout deleted meanwhile is either gone before or removed by its own update after.
      */
-    suspend fun closeWeeks() = lock.withLock { closeWeeksLocked() }
-
-    private suspend fun closeWeeksLocked(): PlanData {
-        val data = load()
-        if (data.pendingFacts.isEmpty) return data
-        write(data.pendingFacts)
-        return load()
+    private suspend fun closeLocked(t: Long): PlanData {
+        val data = load(t)
+        if (data.pendingWeeks.isEmpty()) return data
+        val facts = updater.facts()
+        val weeks = withContext(Dispatchers.Default) { StoredWeeks.close(data.pendingWeeks, data.storedWeeks, facts) }
+        dao.upsertWeeks(weeks.map { it.toRow() })
+        return load(t)
     }
 
     /**
-     * Runs [block] on freshly loaded plan data and stores what it committed. Callers hold [lock]. Finished weeks are
-     * stored first; automatic counts the change would take away are stored as links together with the commit.
+     * Stores every week that has ended (core:plan Quotas.kt). Done at the first evaluation after a week ended, before
+     * every plan change, export and backup, so no later change rewrites a finished week.
      */
-    private suspend fun <T> commitPlanChange(block: suspend (PlanExchange, PlanTracker, SnapshotPlanRepository) -> T): T {
-        val data = closeWeeksLocked()
+    suspend fun closeWeeks(): PlanData = lock.withLock {
+        val t = now()
+        database.withWriteTransaction { closeLocked(t) }
+    }
+
+    /**
+     * Runs [block] on freshly loaded plan data at [t] and stores what it committed. Callers hold [lock] and are inside
+     * a write transaction. Finished weeks are stored first; every automatic count of the running week is pinned as a
+     * link together with the commit, so the change moves none.
+     */
+    private suspend fun <T> commitPlanChange(t: Long, block: suspend (PlanExchange, PlanTracker, SnapshotPlanRepository) -> T): T {
+        val data = closeLocked(t)
         val repo = data.repository
         val catalog = data.catalog
-        val result = block(PlanExchange(repo, { catalog }, now, ::newId), PlanTracker(repo, { catalog }, now, { data.activities }), repo)
+        val pins = data.quotas.liveAutomatic()
+        val result = block(PlanExchange(repo, { catalog }, { t }, ::newId), PlanTracker(repo, { catalog }, { t }, { data.activities }), repo)
         if (repo.commits.isNotEmpty()) {
-            val kept = withContext(Dispatchers.Default) { data.quotas.keptCounts(QuotaBook(repo, catalog, now(), data.activities)) }
             dao.writeCommits(
                 revisions = repo.commits.map { c ->
                     val r = c.revision
@@ -260,7 +303,7 @@ class PlanStore @Inject constructor(
                 keys = repo.commits.flatMap { c -> c.newKeys.map { (e, internal) -> PlanKeyEntity(c.revision.planId, e.kind.id, e.key, internal) } },
                 forget = repo.commits.mapNotNull { c -> c.forgetDocument?.let { PlanDocumentEntity(c.revision.planId, it) } },
                 remember = repo.commits.mapNotNull { c -> c.revision.documentIdentity?.let { PlanDocumentEntity(c.revision.planId, it) } },
-                links = kept.map { quotaLinkRow(it.activity.id, it.activity.kind, it.target) },
+                links = pins.map { quotaLinkRow(it.activity.id, it.activity.kind, it.target, at = t) },
             )
         }
         return result
@@ -268,15 +311,28 @@ class PlanStore @Inject constructor(
 
     suspend fun create(planId: String, name: String, timeZone: String): ApplyResult = transact { ex, _, _ -> ex.create(planId, name, timeZone) }
     suspend fun copy(source: String, planId: String, name: String): ApplyResult = transact { ex, _, _ -> ex.copy(source, planId, name) }
-    suspend fun edit(planId: String, operations: EditOperations): ApplyResult = transact { ex, _, _ -> ex.editLocally(planId, operations.toString()) }
+
+    /**
+     * A local edit. A quota it creates always gets a fresh identity, checked against the plan as it is now: a key
+     * chosen before another change created or retired it is replaced (core:plan PlanEdits.freshQuotaKeys). Returns the
+     * result and the keys that were replaced.
+     */
+    suspend fun editWithKeys(planId: String, operations: EditOperations): Pair<ApplyResult, Map<String, String>> = transact { ex, _, repo ->
+        val head = repo.head(planId) ?: return@transact ex.editLocally(planId, operations.toString()) to emptyMap()
+        val (fresh, renamed) = PlanEdits.freshQuotaKeys(head.state, operations, repo.quotaKeys(planId))
+        ex.editLocally(planId, fresh.toString()) to renamed
+    }
+
+    suspend fun edit(planId: String, operations: EditOperations): ApplyResult = editWithKeys(planId, operations).first
 
     /** Recheck the confirmed preview against the current plan, links, pause days and local time. */
     suspend fun applyPauseShift(planId: String, revisionId: String, preview: List<ShiftLine>): ApplyResult = lock.withLock {
+        val t = now()
         database.withWriteTransaction {
-            commitPlanChange { exchange, tracker, repo ->
+            commitPlanChange(t) { exchange, tracker, repo ->
                 val head = repo.head(planId) ?: return@commitPlanChange ApplyResult.Stale
                 if (head.id != revisionId) return@commitPlanChange ApplyResult.Stale
-                val current = tracker.pauseShiftAt(planId, days.pausedDates(), Instant.ofEpochMilli(now()))
+                val current = tracker.pauseShiftAt(planId, days.pausedDates(), Instant.ofEpochMilli(t))
                 if (current != preview) return@commitPlanChange ApplyResult.Stale
                 val operations = PauseShift.operations(head.state, current) ?: return@commitPlanChange ApplyResult.NoChange
                 exchange.editLocally(planId, operations.toString())
@@ -284,24 +340,56 @@ class PlanStore @Inject constructor(
         }
     }
     suspend fun revert(planId: String): ApplyResult = transact { ex, _, _ -> ex.revertHead(planId) }
-    suspend fun preview(text: String): PreviewResult = transact { ex, _, _ -> ex.preview(text) }
+    suspend fun preview(text: String): PreviewResult = read { ex, _, _ -> ex.preview(text) }
     suspend fun apply(preview: ImportPreview, choices: Map<String, Choice>): ApplyResult = transact { ex, _, _ -> ex.apply(preview, choices) }
-    suspend fun export(planId: String): String? = transact { ex, _, _ -> ex.export(planId) }
-    suspend fun errorReport(errors: List<PlanError>): String = transact { ex, _, _ -> ex.errorReport(errors) }
+    suspend fun export(planId: String): String? = read { ex, _, _ -> ex.export(planId) }
+    suspend fun errorReport(errors: List<PlanError>): String = read { ex, _, _ -> ex.errorReport(errors) }
 
-    /** Final deletion of a plan; done workouts keep their pinned targets. Other plans' finished weeks are stored first. */
+    /**
+     * Final deletion of a plan with its stored weeks and its quota links (spec 3.4). Other plans' finished weeks are
+     * stored first. Every workout that counted for one of its quotas (a link, or an automatic count of a stored week)
+     * keeps a revoked quota link: it counts for nothing afterwards and is never counted automatically again, so a plan
+     * imported again under the same ID starts empty and no other plan's finished week changes. Links to dated sessions
+     * keep their pinned targets, so done workouts keep what they were done against.
+     */
     suspend fun deletePlan(planId: String) = lock.withLock {
-        closeWeeksLocked()
-        dao.deletePlan(planId)
+        val t = now()
+        database.withWriteTransaction {
+            val data = closeLocked(t)
+            for (w in data.quotas.closedWeeks(planId)) {
+                val quotas = (w.quotas + w.notOwed).associateBy { it.internalId }
+                for (c in w.counts) {
+                    if (c.countedBy != CountedBy.AUTOMATIC.id) continue
+                    val q = quotas[c.quotaInternalId] ?: continue
+                    val target = QuotaTarget(planId, q.quota.key, q.internalId, w.planRevision.orEmpty(), w.timeZone, q.quota, q.templateName, c.localDate, CountedBy.AUTOMATIC.id, t)
+                    dao.insertLink(quotaLinkRow(c.id, c.kind, target, revoked = true, at = t))
+                }
+            }
+            dao.revokeQuotaLinks(planId, t)
+            dao.deletePlan(planId)
+        }
     }
 
     /** The target to pin for starting [sessionKey] now (spec 3.4: "Start aus dem Plan"). */
-    suspend fun pin(planId: String, sessionKey: String): TargetVersion? = transact { _, tracker, _ -> tracker.pin(planId, sessionKey) }
+    suspend fun pin(planId: String, sessionKey: String): TargetVersion? = read { _, tracker, _ -> tracker.pin(planId, sessionKey) }
+
+    /**
+     * A user action on one workout at one instant: finished weeks are stored first, then [block] writes, and the stored
+     * week the workout lies in is counted again, all in one write transaction (StoredWeekUpdater).
+     */
+    private suspend fun <T> action(kind: String, activityId: String, block: suspend (Long, PlanData) -> T): T = lock.withLock {
+        val t = now()
+        database.withWriteTransaction {
+            val data = closeLocked(t)
+            val date = dao.activityDate(kind, activityId)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            val result = block(t, data)
+            updater.updateLocked(setOfNotNull(date))
+            result
+        }
+    }
 
     /** Links [activityId] to the planned session of [target]; replaces the link in force. Revertible with [unlink]. */
-    suspend fun link(activityId: String, kind: String, target: TargetVersion) = lock.withLock {
-        closeWeeksLocked()
-        val t = now()
+    suspend fun link(activityId: String, kind: String, target: TargetVersion) = action(kind, activityId) { t, _ ->
         dao.relink(PlanLinkEntity(newId(), activityId, kind, target.planId, target.sessionKey, target.sessionInternalId, target.toJson(), t, null))
     }
 
@@ -309,39 +397,33 @@ class PlanStore @Inject constructor(
     fun linkRow(activityId: String, kind: String, target: TargetVersion): PlanLinkEntity =
         PlanLinkEntity(newId(), activityId, kind, target.planId, target.sessionKey, target.sessionInternalId, target.toJson(), now(), null)
 
-    /** A user action on one workout: finished weeks are stored first, so it changes only what concerns that workout. */
-    suspend fun unlink(kind: String, activityId: String) = lock.withLock {
-        closeWeeksLocked()
-        dao.revokeLinks(kind, activityId, now())
-    }
+    /** Takes back the link in force of a workout. */
+    suspend fun unlink(kind: String, activityId: String) = action(kind, activityId) { t, _ -> dao.revokeLinks(kind, activityId, t) }
 
     /** The quota to pin for a workout on [date] started from it or assigned to it. */
     suspend fun pinQuota(planId: String, quotaKey: String, date: LocalDate, countedBy: CountedBy): QuotaTarget? =
-        transact { _, tracker, _ -> tracker.pinQuota(planId, quotaKey, date, countedBy) }
+        read { _, tracker, _ -> tracker.pinQuota(planId, quotaKey, date, countedBy) }
 
     /** Counts [activityId] for the quota of [target]; replaces the link in force. Revertible with [unlink]. */
-    suspend fun linkQuota(activityId: String, kind: String, target: QuotaTarget) = lock.withLock {
-        closeWeeksLocked()
-        dao.relink(quotaLinkRow(activityId, kind, target))
+    suspend fun linkQuota(activityId: String, kind: String, target: QuotaTarget) = action(kind, activityId) { t, _ ->
+        dao.relink(quotaLinkRow(activityId, kind, target, at = t))
     }
 
-    /** A new quota link row for an activity being created now, written together with the activity. */
-    fun quotaLinkRow(activityId: String, kind: String, target: QuotaTarget, revoked: Boolean = false): PlanLinkEntity {
-        val t = now()
-        return PlanLinkEntity(newId(), activityId, kind, target.planId, target.quotaKey, target.quotaInternalId, target.toJson(), t, if (revoked) t else null, LINK_QUOTA)
-    }
+    /** A new quota link row for an activity being created now (or at [at]), written together with the activity. */
+    fun quotaLinkRow(activityId: String, kind: String, target: QuotaTarget, revoked: Boolean = false, at: Long = now()): PlanLinkEntity =
+        PlanLinkEntity(newId(), activityId, kind, target.planId, target.quotaKey, target.quotaInternalId, target.toJson(), at, if (revoked) at else null, LINK_QUOTA)
 
     /**
      * Stops counting [activityId] automatically ("do not count"): writes a revoked quota link, so the workout has a link
      * row and is never matched automatically again (Quotas.kt). It can still be assigned by hand.
      */
-    suspend fun detachAutomatic(activityId: String, kind: String, date: LocalDate) {
-        val count = closeWeeks().quotaCount(kind, activityId)
-        val target = count?.let { pinQuota(it.planId, it.quotaKey, date, CountedBy.AUTOMATIC) } ?: QuotaTarget(
+    suspend fun detachAutomatic(activityId: String, kind: String, date: LocalDate) = action(kind, activityId) { t, data ->
+        val count = data.quotaCount(kind, activityId)
+        val target = count?.let { data.quotas.pin(it.planId, it.quotaKey, date, CountedBy.AUTOMATIC) } ?: QuotaTarget(
             count?.planId.orEmpty(), count?.quotaKey.orEmpty(), "", "", "", count?.quota ?: Quota("", "", QuotaKind.OTHER, 1),
-            localDate = date.toString(), countedBy = CountedBy.AUTOMATIC.id, pinnedAtUtcMs = now(),
+            localDate = date.toString(), countedBy = CountedBy.AUTOMATIC.id, pinnedAtUtcMs = t,
         )
-        lock.withLock { dao.relink(quotaLinkRow(activityId, kind, target, revoked = true)) }
+        dao.relink(quotaLinkRow(activityId, kind, target, revoked = true, at = t))
     }
 
     // ------------------------------------------------------------ abilities and goals
@@ -430,6 +512,31 @@ class PlanStore @Inject constructor(
                 PlanLinkEntity(id, activityId, kind, t.planId, t.sessionKey, t.sessionInternalId, json, nowUtcMs, null)
             }
 
+        /** A workout row as quota counting sees it; null if its date cannot be read. */
+        fun planActivity(r: ActivityRow): PlanActivity? {
+            val date = runCatching { LocalDate.parse(r.localDate) }.getOrNull() ?: return null
+            return PlanActivity(ActivityRef(r.kind, r.id), date, r.sport?.let { sportCode(it) }, r.templateId, r.startUtcMs, r.finished)
+        }
+
+        /** The link row in force for each workout of [refs]: its newest row (storage order) that is not revoked. */
+        fun inForce(links: List<PlanLinkEntity>, refs: Set<ActivityRef>): Map<ActivityRef, PlanLinkEntity> =
+            links.groupBy { ActivityRef(it.activityKind, it.activityId) }
+                .mapNotNull { (activity, list) -> list.lastOrNull { it.revokedUtcMs == null }?.takeIf { activity in refs }?.let { activity to it } }
+                .toMap()
+
+        /** The quota links among [inForce]. */
+        fun quotaLinks(inForce: Map<ActivityRef, PlanLinkEntity>): Map<ActivityRef, QuotaLink> =
+            inForce.filterValues { it.targetType == LINK_QUOTA }.mapNotNull { (activity, row) ->
+                runCatching { activity to QuotaLink(activity, quotaTargetFromJson(row.target), row.createdUtcMs) }.getOrNull()
+            }.toMap()
+
+        /** What stored weeks are counted from (core:plan StoredWeeks): workouts, quota links in force, linked workouts, pauses. */
+        fun weekFacts(links: List<PlanLinkEntity>, activityRows: List<ActivityRow>, paused: Set<LocalDate>): WeekFacts {
+            val activities = activityRows.mapNotNull(::planActivity)
+            val inForce = inForce(links, activityRows.map { ActivityRef(it.kind, it.id) }.toSet())
+            return WeekFacts(activities, quotaLinks(inForce).values.toList(), links.map { ActivityRef(it.activityKind, it.activityId) }.toSet(), paused)
+        }
+
         fun repository(
             rows: PlanRows,
             links: Collection<PlanLink>,
@@ -444,8 +551,20 @@ class PlanStore @Inject constructor(
             val keys = rows.keys.mapNotNull { k -> EntityKind.byId(k.kind)?.let { (k.planId to EntityId(it, k.key)) to k.internalId } }.toMap()
             val applied = rows.documents.map { it.planId to it.documentIdentity }.toSet()
             val completions = links.map { Completion(it.target.planId, it.target.sessionInternalId, it.target, it.row.createdUtcMs) }
-            val closed = rows.weeks.mapNotNull { runCatching { closedWeekFromJson(it.content) }.getOrNull() }
+            // A stored week is never dropped: one whose content cannot be read keeps its days (so no other week is
+            // stored over them) and shows nothing; a restore refuses such rows (DatabaseDump.referenceProblem).
+            val closed = rows.weeks.map { w ->
+                runCatching { closedWeekFromJson(w.content) }.getOrElse { ClosedWeek(w.planId, w.startDate, w.endDate, null, "UTC", emptyList(), w.closedUtcMs) }
+            }
             return SnapshotPlanRepository(revisions, keys, applied, completions, quotaLinks.toList(), linked, closed)
         }
     }
+}
+
+/**
+ * What a full backup does before its database snapshot (BackupManager): store the plan weeks that have ended, as before
+ * an export, so a backup never carries a finished week that is still to be stored (spec 3.4).
+ */
+suspend fun closePlanWeeksForBackup(plans: PlanStore) {
+    plans.closeWeeks()
 }
