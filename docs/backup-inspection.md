@@ -10,9 +10,12 @@ corrections) and `core/hrv` (RR correction, morning analysis).
 ## Keep real data private
 
 A backup holds personal health and location data. Put real backups only into the git-ignored `private/` folder
-of the repository, for example `private/backups/`. The tool writes its report to `private/inspect/<backup name>/`
-by default (relative to the current directory; `./gradlew … run` runs from the repository root), and unpacks the
-archive into a temporary folder inside the output folder, deleted at the end. Reports, JSON and CSV dumps contain
+of the repository, for example `private/backups/`. The tool reads a backup from anywhere, but prints a reminder
+when it is not inside a `private/` folder. It writes its report to `private/inspect/<backup name>/` of the
+repository by default. It finds the repository from the current directory or from its own location, and requires
+`--out` when it cannot. It unpacks the archive into a temporary folder inside the output folder and deletes it at
+the end. Every write is checked to stay inside the output folder: ids from the archive that are not plain UUIDs
+become hashed folder names, and symbolic links in the output folder are not followed. Reports, JSON and CSV dumps contain
 the same personal data as the backup: do not commit them, attach them to issues or paste them into pull requests.
 
 ## Run
@@ -33,12 +36,13 @@ tools/inspect/build/install/athlete-inspect/bin/athlete-inspect private/backups/
 
 | Option | Meaning |
 |---|---|
-| `--out DIR` | output folder (default `private/inspect/<backup name>/`) |
+| `--out DIR` | output folder (default `<repository>/private/inspect/<backup name>/`) |
 | `--csv` | also write `csv/`: findings, sessions, and per session events, heart rate with RR, GPS fixes with the distance filter's decision, raw frame timing |
 | `--session ID` | examine only this session or morning measurement; archive checks always cover everything |
 | `--passphrase-file FILE` / `--ask-passphrase` | for an encrypted backup (`.zip.enc`); without one the tool stops and asks for an unencrypted backup |
 
-Exit status: 0 no errors, 1 errors found, 2 the backup could not be read at all.
+Exit status: 0 no errors, 1 errors found, 2 the backup could not be read at all (also a wrong passphrase). A damaged
+archive, including a damaged encrypted chunk, still gives a report of the entries before the damage.
 
 ## Output
 
@@ -65,15 +69,19 @@ delivered leave no trace unless they show up as gaps in time or sequence numbers
    receiver time of GPS fixes against the session clock, `PERSIST_LATE` events, heart-rate cadence and ECG/
    accelerometer sample rate against the channel settings in the file header.
 4. **GPS:** each fix's fate in the distance filter (accepted, accuracy, speed, duplicate, paused), accuracy
-   distribution, reception gaps over the filter's 15 s limit with their straight-line distance, time to first fix
-   after every start and continuation, segments, and the distance of every filter version this build of
-   `core/recording` offers (found at run time, so a newer version is compared as soon as it exists).
-5. **Heart rate and strap:** coverage of active time with valid values, dropouts with nearby `SENSOR_LOST`,
+   distribution, reception gaps over the filter's 15 s limit with their straight-line distance (inside active
+   intervals and at their edges), time to first fix within each recorder segment, segments, and the distance of
+   every filter version this build of `core/recording` implements. A session is examined with the filter version
+   its stored summary used (summary algorithm 1 → filter 1, 2 → filter 2, in `TrackVersions`), else with the
+   build's default.
+5. **Heart rate and strap:** coverage of active time with valid values, dropouts (gaps inside each active
+   interval, including its start and end) with nearby `SENSOR_LOST`,
    interruptions or late saves, reconnect times, RR intervals summed against receipt time, artefact rate from the
    RR correction, and continuity of the ECG and accelerometer sensor timestamps.
 6. **Sessions:** stored state against the replayed events, orphaned sessions, interruptions and continuations,
-   pauses, interval steps, and the stored summary against a recomputation (algorithm version 1, with distance
-   corrections applied).
+   pauses, interval steps, and the stored summary against a recomputation with the filter of its algorithm version
+   and distance corrections applied. Unknown versions, and versions whose filter this build lacks, are marked "not
+   evaluated".
 7. **Morning measurements:** window against the protocol, sequence and receipt gaps, contact, RR sum, and the
    stored result against a recomputation with the current method versions.
 

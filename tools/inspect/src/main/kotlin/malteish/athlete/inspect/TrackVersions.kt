@@ -1,50 +1,31 @@
 package malteish.athlete.inspect
 
-import java.lang.reflect.Method
-import java.lang.reflect.Modifier
 import malteish.athlete.recording.TrackFilterParams
 
 /**
- * The distance filter versions this build of `core/recording` offers. A newer version (for example one that bridges
- * reception gaps) is found without a compile-time dependency: every public factory on [TrackFilterParams], its
- * companion or the file's top-level functions that returns parameters (without arguments, or for a version number)
- * is asked, and the results are keyed by their [TrackFilterParams.version]. The default constructor counts too.
- * Versions this build does not offer are simply absent.
+ * Distance filter versions and how stored summaries map onto them.
+ *
+ * Only versions the build really implements are offered. The highest is `TrackFilterParams.CURRENT_VERSION` when that
+ * constant exists, and 1 otherwise. Before that constant existed, `version` was only a label, so
+ * `TrackFilterParams(version = 2)` would silently run version 1. Every version is built as
+ * `TrackFilterParams(version = n)`, so the tool needs no change when a version is added.
  */
 object TrackVersions {
-    val available: Map<Int, TrackFilterParams> by lazy { discover() }
-
-    private fun discover(): Map<Int, TrackFilterParams> {
-        val found = sortedMapOf<Int, TrackFilterParams>()
-        fun offer(value: Any?) {
-            if (value is TrackFilterParams) found.putIfAbsent(value.version, value)
-        }
-        offer(TrackFilterParams())
-        val type = TrackFilterParams::class.java
-        val companion = runCatching { type.getField("Companion").get(null) }.getOrNull()
-        val holders = listOfNotNull(
-            type to null,
-            companion?.let { it.javaClass to it },
-            runCatching { Class.forName("malteish.athlete.recording.TrackKt") }.getOrNull()?.let { it to null },
-        )
-        for ((cls, receiver) in holders) {
-            for (field in cls.fields) {
-                if (Modifier.isStatic(field.modifiers) && field.type == type) offer(runCatching { field.get(null) }.getOrNull())
-            }
-            for (method in cls.methods) {
-                if (method.returnType != type || method.isSynthetic || '$' in method.name) continue
-                val static = Modifier.isStatic(method.modifiers)
-                if (!static && receiver == null) continue // instance methods of TrackFilterParams such as copy()
-                val target = if (static) null else receiver
-                when {
-                    method.parameterCount == 0 -> offer(call(method, target))
-                    method.parameterCount == 1 && method.parameterTypes[0] == Int::class.javaPrimitiveType ->
-                        (1..5).forEach { offer(call(method, target, it)) }
-                }
-            }
-        }
-        return found
+    val current: Int by lazy {
+        runCatching { TrackFilterParams::class.java.getField("CURRENT_VERSION").getInt(null) }.getOrNull() ?: 1
     }
 
-    private fun call(method: Method, target: Any?, vararg args: Any): Any? = runCatching { method.invoke(target, *args) }.getOrNull()
+    val available: Map<Int, TrackFilterParams> by lazy { (1..current).associateWith { TrackFilterParams(version = it) } }
+
+    /**
+     * Summary algorithm version (the app's `SessionSummaries.ALGORITHM_VERSION`) → distance filter version it used.
+     * Version 1 used filter 1; version 2 (distance filter v2 becomes the default) uses filter 2.
+     */
+    val summaryFilter: Map<Long, Int> = mapOf(1L to 1, 2L to 2)
+
+    /** The filter of summary [algorithmVersion], or null when the mapping or the filter is missing in this build. */
+    fun forSummary(algorithmVersion: Long?): TrackFilterParams? = summaryFilter[algorithmVersion]?.let { available[it] }
+
+    /** The build's default, which the app uses for new summaries. */
+    val default: TrackFilterParams get() = TrackFilterParams()
 }

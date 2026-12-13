@@ -2,10 +2,17 @@ package malteish.athlete.inspect
 
 import java.io.File
 import java.nio.file.Files
+import java.io.IOException
 import kotlin.test.AfterTest
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import malteish.athlete.backup.BackupException
+import malteish.athlete.recording.Fix
 import org.junit.Test
 
 class InspectorTest {
@@ -104,22 +111,162 @@ class InspectorTest {
     @Test
     fun reportFilesAndCsvAreWritten() {
         val r = inspect(Faults(gpsGap = true))
-        val out = File(dir, "out")
+        val out = SafeOutput(File(dir, "out"))
         ReportWriter.writeAll(r, out, csv = true)
-        val md = File(out, "report.md").readText()
+        val md = File(dir, "out/report.md").readText()
         assertTrue("cannot prove that the phone never lost data" in md)
         assertTrue("GPS_GAP" in md)
-        assertTrue("GPS_GAP" in File(out, "report.json").readText())
-        val gps = File(out, "csv/${SyntheticBackup.SESSION}/gps.csv").readLines()
+        assertTrue("GPS_GAP" in File(dir, "out/report.json").readText())
+        val gps = File(dir, "out/csv/${SyntheticBackup.SESSION}/gps.csv").readLines()
+        assertTrue(gps[0].endsWith(",filter_v1"), gps[0])
         assertTrue(gps.size > 500 && gps[1].endsWith(",accepted"), gps.take(2).toString())
-        assertTrue(File(out, "csv/${SyntheticBackup.SESSION}/raw_ecg_frames.csv").exists())
+        assertTrue(File(dir, "out/csv/${SyntheticBackup.SESSION}/raw_ecg_frames.csv").exists())
     }
 
     @Test
-    fun sessionFilterAndDefaultOutputUnderPrivate() {
+    fun sessionFilterSelectsOneSession() {
         assertEquals(0, inspect(sessionId = "01900000-0000-7000-8000-00000000ffff").sessions.size)
+        assertEquals(1, inspect(sessionId = SyntheticBackup.SESSION).sessions.size)
+    }
+
+    // ------------------------------------------------------------ 1. output containment
+
+    @Test
+    fun hostileSessionIdStaysInsideTheOutputFolder() {
+        val hostile = "../../escaped"
+        val r = inspect(Faults(extraSessionId = hostile))
+        assertEquals(2, r.sessions.size)
+        val root = File(dir, "out")
+        ReportWriter.writeAll(r, SafeOutput(root), csv = true)
+        assertFalse(File(dir, "escaped").exists())
+        assertFalse(File(root, "escaped").exists())
+        val folders = File(root, "csv").listFiles()!!.filter { it.isDirectory }.map { it.name }.toSet()
+        assertEquals(setOf(SyntheticBackup.SESSION, SafeOutput.safeName(hostile)), folders)
+        assertTrue(SafeOutput.safeName(hostile).matches(Regex("id-[0-9a-f]{16}")))
+    }
+
+    @Test
+    fun symlinksInTheOutputFolderAreNotFollowed() {
+        val outside = File(dir, "outside").apply { mkdirs() }
+        val root = File(dir, "out").apply { mkdirs() }
+        Files.createSymbolicLink(File(root, "csv").toPath(), outside.toPath())
+        Files.createSymbolicLink(File(root, "report.md").toPath(), File(outside, "report.md").toPath())
+        val out = SafeOutput(root)
+        assertFailsWith<IOException> { out.writeText("report.md", "x") }
+        assertFailsWith<IOException> { out.writeText("csv/findings.csv", "x") }
+        assertFailsWith<IOException> { out.writeText("../escape.txt", "x") }
+        assertEquals(0, outside.listFiles()!!.size)
+    }
+
+    @Test
+    fun defaultOutputIsInTheRepositoryPrivateFolder() {
+        val repo = findRepoRoot()
+        assertNotNull(repo, "tests run inside the repository")
+        assertTrue(File(repo, "settings.gradle.kts").isFile)
+        assertEquals(File(repo, "private/inspect/athlete-backup-20251206-120000"), defaultOutput(File("/x/athlete-backup-20251206-120000.zip"), repo))
+        assertEquals(File(repo, "private/inspect/a_b"), defaultOutput(File("/x/a b.zip"), repo))
+        assertNull(findRepoRoot(listOf(dir)))
+        assertNull(defaultOutput(File("b.zip"), root = null))
+        assertTrue(isUnderPrivate(File("/home/u/private/backups/b.zip")))
+        assertFalse(isUnderPrivate(File("/home/u/Downloads/b.zip")))
         val o = parse(arrayOf("backups/athlete-backup-20251206-120000.zip", "--csv"))!!
-        assertEquals(File("private/inspect/athlete-backup-20251206-120000"), o.out)
+        assertNull(o.out)
         assertTrue(o.csv)
+    }
+
+    @Test
+    fun passphraseFileIsReadAsCharacters() {
+        val f = File(dir, "pass.txt").apply { writeText("synthetic pass\r\nsecond line\n") }
+        assertEquals("synthetic pass", String(readPassphrase(f)!!))
+        assertNull(readPassphrase(File(dir, "missing.txt")))
+    }
+
+    // ------------------------------------------------------------ 2. heart rate and RR
+
+    @Test
+    fun pauseIsNotADropoutEvenWithSilenceOnBothSides() {
+        val r = inspect(Faults(pauseWithoutHr = true))
+        assertTrue("HR_DROPOUT" !in r.codes(Severity.WARNING), r.describe())
+        assertEquals(emptySet(), r.codes(Severity.ERROR, Severity.WARNING), r.describe())
+    }
+
+    @Test
+    fun trailingSilenceBeforeTheStopIsADropout() {
+        val r = inspect(Faults(trailingSilence = true))
+        val drop = r.findings.single { it.code == "HR_DROPOUT" }
+        assertTrue("interval end" in drop.message, drop.message)
+    }
+
+    @Test
+    fun notificationWithoutRrDoesNotHideTheFollowingRun() {
+        val r = inspect(Faults(rrEmptyThenDoubled = true))
+        assertTrue("RR_SUM_MISMATCH" in r.codes(Severity.WARNING), r.describe())
+    }
+
+    // ------------------------------------------------------------ 3. summary and filter versions
+
+    @Test
+    fun summaryV1IsComparedWithFilterV1WhateverTheDefault() {
+        // A reception gap: filter v1 counts nothing across it, v2 the straight line. The v1 row must match v1.
+        val r = inspect(Faults(gpsGap = true))
+        assertTrue("SUMMARY_MISMATCH" !in r.codes(Severity.WARNING), r.describe())
+        val gps = r.sessions.single().stats["gps"] as Map<*, *>
+        assertEquals(1, gps["filterVersion"])
+        assertEquals(1, r.sessions.single().filterVersion)
+    }
+
+    @Test
+    fun summaryV2IsEvaluatedOnlyWhenFilterV2Exists() {
+        val r = inspect(Faults(summaryVersion = 2))
+        if (TrackVersions.current >= 2) {
+            assertTrue("SUMMARY_NOT_EVALUATED" !in r.codes(Severity.INFO), r.describe())
+            assertEquals(2, r.sessions.single().filterVersion)
+        } else {
+            assertTrue("SUMMARY_NOT_EVALUATED" in r.codes(Severity.INFO), r.describe())
+            assertEquals(TrackVersions.default.version, r.sessions.single().filterVersion)
+        }
+        assertTrue("SUMMARY_MISMATCH" !in r.codes(Severity.WARNING), r.describe())
+        val unknown = inspect(Faults(summaryVersion = 99))
+        assertTrue("SUMMARY_NOT_EVALUATED" in unknown.codes(Severity.INFO), unknown.describe())
+    }
+
+    // ------------------------------------------------------------ 4.–7.
+
+    @Test
+    fun duplicateWithDifferentPayloadIsAConflict() {
+        val r = inspect(Faults(conflictingDuplicate = true))
+        val reuse = r.findings.single { it.code == "SEQ_REUSED" }
+        assertTrue("different payloads" in reuse.message, reuse.message)
+        assertTrue("RAW_DUPLICATE_FRAME" !in r.codes(Severity.WARNING), r.describe())
+    }
+
+    @Test
+    fun damagedEncryptedChunkStillGivesAPartialReport() {
+        val pass = "synthetic pass".toCharArray()
+        val file = SyntheticBackup.write(File(dir, "athlete-backup-test.zip.enc"), passphrase = pass)
+        val bytes = file.readBytes()
+        bytes[bytes.size / 2] = (bytes[bytes.size / 2].toInt() xor 0x55).toByte()
+        val damaged = File(dir, "damaged.zip.enc").apply { writeBytes(bytes) }
+        val r = Inspector.inspect(damaged, pass.copyOf(), null, File(dir, "work-dmg").apply { mkdirs() })
+        val codes = r.codes(Severity.ERROR)
+        assertTrue("ARCHIVE_VERIFY_FAILED" in codes && "ARCHIVE_DAMAGED" in codes, r.describe())
+        assertTrue(r.findings.single { it.code == "ARCHIVE_DAMAGED" }.message.contains("decrypted"), r.describe())
+        val wrong = assertFailsWith<BackupException> { Inspector.inspect(file, "nope".toCharArray(), null, File(dir, "work-wrong").apply { mkdirs() }) }
+        assertEquals(BackupException.Kind.WRONG_PASSPHRASE, wrong.kind)
+    }
+
+    /** The copies of the app's row mappings (SessionSummaries.toPoint/toFix, decodeRr) against fixed expectations. */
+    @Test
+    fun copiedRowMappingsMatchTheApp() {
+        // decodeRr: unsigned 16-bit little-endian; 0xFFFF stays 65535, an odd trailing byte is ignored.
+        assertContentEquals(intArrayOf(1, 512, 65535), decodeRr(byteArrayOf(1, 0, 0, 2, -1, -1, 9)))
+        assertContentEquals(IntArray(0), decodeRr(null))
+        // toPoint: valid when bpm > 0 and contact is not reported lost.
+        assertTrue(HrRow(1, 0, 0, 60, IntArray(0), null).point().valid)
+        assertFalse(HrRow(1, 0, 0, 60, IntArray(0), false).point().valid)
+        assertFalse(HrRow(1, 0, 0, 0, IntArray(0), true).point().valid)
+        // toFix: (utc, lat, lon, horizontal accuracy, speed, MSL altitude).
+        val fix = FixRow(1, 10, 0, 9, 52.0, 13.0, 4.5f, 3f, 40.0, "gps").fix()
+        assertEquals(Fix(10, 52.0, 13.0, 4.5f, 3f, 40.0), fix)
     }
 }

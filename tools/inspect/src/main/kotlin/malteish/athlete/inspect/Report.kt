@@ -29,11 +29,10 @@ const val LIMITS_NOTE =
         "candidates, not diagnoses."
 
 object ReportWriter {
-    fun writeAll(r: Report, out: File, csv: Boolean) {
-        out.mkdirs()
-        File(out, "report.md").writeText(markdown(r))
-        File(out, "report.json").writeText(Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), json(r)))
-        if (csv) Csv.write(r, File(out, "csv"))
+    fun writeAll(r: Report, out: SafeOutput, csv: Boolean) {
+        out.writeText("report.md", markdown(r))
+        out.writeText("report.json", Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), json(r)))
+        if (csv) Csv.write(r, out)
     }
 
     fun json(r: Report): JsonElement = toJson(
@@ -107,7 +106,7 @@ object ReportWriter {
         render(this, r.archive, 0)
         appendLine()
         for (s in r.sessions) {
-            appendLine("## Session `${s.data.id}`")
+            appendLine("## Session `${s.data.id.replace("`", "'")}`")
             appendLine()
             for ((group, value) in s.stats) {
                 appendLine("### $group")
@@ -117,7 +116,7 @@ object ReportWriter {
             }
         }
         for ((id, m) in r.mornings) {
-            appendLine("## Morning measurement `$id`")
+            appendLine("## Morning measurement `${id.replace("`", "'")}`")
             appendLine()
             render(this, m, 0)
             appendLine()
@@ -159,46 +158,48 @@ object ReportWriter {
     }
 }
 
-/** Opt-in CSV dumps (`--csv`): findings, one row per session, and per session the stored series. */
+/** Opt-in CSV dumps (`--csv`): findings, one row per session, and per session the stored series. Rows are streamed. */
 object Csv {
-    fun write(r: Report, dir: File) {
-        dir.mkdirs()
-        file(File(dir, "findings.csv"), listOf("severity", "area", "code", "subject", "utc", "message", "possible_causes"), r.findings.map {
+    private val CHANNEL = Regex("^[a-z0-9_]{1,32}$")
+
+    fun write(r: Report, out: SafeOutput) {
+        file(out, "csv/findings.csv", listOf("severity", "area", "code", "subject", "utc", "message", "possible_causes"), r.findings.asSequence().map {
             listOf(it.severity, it.area, it.code, it.subject, it.utcMs?.let(::iso), it.message, it.causes.joinToString("; "))
         })
-        file(File(dir, "sessions.csv"), listOf("id", "sport", "outdoor", "manual", "state", "start", "end", "events", "hr_samples", "fixes"), r.sessions.map { s ->
+        file(out, "csv/sessions.csv", listOf("id", "folder", "sport", "outdoor", "manual", "state", "start", "end", "events", "hr_samples", "fixes"), r.sessions.asSequence().map { s ->
             val d = s.data
-            listOf(d.id, d.sportName, d.outdoor, d.manual, d.stateName, iso(d.startUtcMs), iso(d.endUtcMsStored), d.events.size, d.hr.size, d.fixes.size)
+            listOf(d.id, SafeOutput.safeName(d.id), d.sportName, d.outdoor, d.manual, d.stateName, iso(d.startUtcMs), iso(d.endUtcMsStored), d.events.size, d.hr.size, d.fixes.size)
         })
         for (s in r.sessions) {
             val d = s.data
-            val sd = File(dir, d.id)
-            sd.mkdirs()
-            file(File(sd, "events.csv"), listOf("seq", "type", "utc_ms", "utc", "elapsed_ns", "synthetic", "detail"), d.events.map {
+            // The id comes from the archive: only a plain UUID is used as a folder name, anything else is hashed.
+            val sd = "csv/" + SafeOutput.safeName(d.id)
+            file(out, "$sd/events.csv", listOf("seq", "type", "utc_ms", "utc", "elapsed_ns", "synthetic", "detail"), d.events.asSequence().map {
                 listOf(it.seq, it.type, it.utcMs, iso(it.utcMs), it.elapsedNs, it.synthetic, it.detail)
             })
-            file(File(sd, "hr.csv"), listOf("seq", "utc_ms", "elapsed_ns", "bpm", "contact", "valid", "rr_ms"), d.hr.map {
+            file(out, "$sd/hr.csv", listOf("seq", "utc_ms", "elapsed_ns", "bpm", "contact", "valid", "rr_ms"), d.hr.asSequence().map {
                 listOf(it.seq, it.utcMs, it.elapsedNs, it.bpm, it.contact, it.valid, it.rr.joinToString(" ") { v -> "%.1f".format(java.util.Locale.ROOT, v * 1000.0 / 1024) })
             })
             if (d.fixes.isNotEmpty()) {
                 file(
-                    File(sd, "gps.csv"),
-                    listOf("seq", "utc_ms", "elapsed_ns", "fix_time_utc_ms", "latitude", "longitude", "accuracy_m", "speed_mps", "provider", "filter_v1"),
-                    s.fixDecisions.map { (f, decision) -> listOf(f.seq, f.utcMs, f.elapsedNs, f.fixTimeUtcMs, f.latitude, f.longitude, f.accuracyM, f.speedMps, f.provider, decision) },
+                    out, "$sd/gps.csv",
+                    listOf("seq", "utc_ms", "elapsed_ns", "fix_time_utc_ms", "latitude", "longitude", "accuracy_m", "speed_mps", "provider", "filter_v${s.filterVersion}"),
+                    s.fixDecisions.asSequence().map { (f, decision) -> listOf(f.seq, f.utcMs, f.elapsedNs, f.fixTimeUtcMs, f.latitude, f.longitude, f.accuracyM, f.speedMps, f.provider, decision) },
                 )
             }
             for (raw in d.rawFiles) {
+                if (!CHANNEL.matches(raw.channel)) continue
                 file(
-                    File(sd, "raw_${raw.channel}_frames.csv"),
-                    listOf("seq", "received_elapsed_ns", "received_utc_ms", "samples", "axes", "first_sensor_ts_ns", "last_sensor_ts_ns", "min_dt_ns", "max_dt_ns"),
-                    raw.frames.map { listOf(it.seq, it.receivedElapsedNs, it.receivedUtcMs, it.samples, it.axes, it.firstTsNs, it.lastTsNs, it.minDtNs, it.maxDtNs) },
+                    out, "$sd/raw_${raw.channel}_frames.csv",
+                    listOf("seq", "received_elapsed_ns", "received_utc_ms", "samples", "axes", "first_sensor_ts_ns", "last_sensor_ts_ns", "min_dt_ns", "max_dt_ns", "payload_sha256"),
+                    raw.frames.asSequence().map { listOf(it.seq, it.receivedElapsedNs, it.receivedUtcMs, it.samples, it.axes, it.firstTsNs, it.lastTsNs, it.minDtNs, it.maxDtNs, it.digest) },
                 )
             }
         }
     }
 
-    private fun file(f: File, header: List<String>, rows: List<List<Any?>>) {
-        f.bufferedWriter().use { w ->
+    private fun file(out: SafeOutput, path: String, header: List<String>, rows: Sequence<List<Any?>>) {
+        out.open(path).bufferedWriter().use { w ->
             w.write(header.joinToString(",") + "\n")
             for (row in rows) w.write(row.joinToString(",") { escape(it) } + "\n")
         }
@@ -206,6 +207,6 @@ object Csv {
 
     private fun escape(v: Any?): String {
         val s = v?.toString() ?: ""
-        return if (s.any { it == ',' || it == '"' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+        return if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
     }
 }

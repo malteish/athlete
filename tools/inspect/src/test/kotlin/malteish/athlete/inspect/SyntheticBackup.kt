@@ -24,6 +24,7 @@ import malteish.athlete.recording.RawStreamCodec
 import malteish.athlete.recording.Sport
 import malteish.athlete.recording.TimedEvent
 import malteish.athlete.recording.TrackBuilder
+import malteish.athlete.recording.TrackFilterParams
 import malteish.athlete.recording.activeIntervals
 import malteish.athlete.recording.hrStats
 import malteish.athlete.recording.totalMs
@@ -35,6 +36,17 @@ data class Faults(
     val clockJump: Boolean = false,
     val gpsGap: Boolean = false,
     val hrDropout: Boolean = false,
+    /** Pause from 100 s to 160 s; no heart rate from 98 s to 162 s (3 s on each side, inside active time). */
+    val pauseWithoutHr: Boolean = false,
+    /** No heart rate in the last 11 s before the stop. */
+    val trailingSilence: Boolean = false,
+    /** At 300 s a notification without RR intervals, then every notification carries twice the RR intervals. */
+    val rrEmptyThenDoubled: Boolean = false,
+    /** The ECG frame at 200 s is stored twice with the same number but different samples. */
+    val conflictingDuplicate: Boolean = false,
+    val summaryVersion: Int = 1,
+    /** An additional manual session with this id (to test hostile ids from the archive). */
+    val extraSessionId: String? = null,
 )
 
 /**
@@ -123,6 +135,7 @@ object SyntheticBackup {
         var sampleIndex = 0L
 
         event(EventType.START, E0)
+        val pauseEvents = if (faults.pauseWithoutHr) mapOf(100 to EventType.PAUSE, 160 to EventType.RESUME) else emptyMap()
         event(EventType.CLOCK_ANCHOR, E0, "utcMs=$anchorUtc;elapsedNs=$anchorEl")
         var el = E0
         var lat = 52.0
@@ -140,13 +153,20 @@ object SyntheticBackup {
                 event(EventType.CLOCK_ANCHOR, contEl, "utcMs=$anchorUtc;elapsedNs=$anchorEl")
             }
             if (faults.seqGap && k == 300) seq += 5
+            pauseEvents[k]?.let { event(it, el - 1_000_000L) }
             val dropped = faults.hrDropout && k in 400..429
+            val hrMissing = (faults.pauseWithoutHr && k in 98..162) || (faults.trailingSilence && k >= 590)
+            val rrValues = when {
+                faults.rrEmptyThenDoubled && k == 300 -> ByteArray(0)
+                faults.rrEmptyThenDoubled && k > 300 -> rr(495, 505, 495, 505)
+                else -> rr(495, 505)
+            }
             if (faults.hrDropout && k == 400) event(EventType.SENSOR_LOST, el - 100_000_000L, "link loss")
             if (faults.hrDropout && k == 430) event(EventType.SENSOR_STREAMING, el - 100_000_000L, "battery=80")
-            if (!dropped) {
+            if (!dropped && !hrMissing) {
                 tables.getValue("hr_sample") += mapOf(
                     "session_id" to SESSION, "seq" to ++seq, "utc_ms" to utc(el), "elapsed_ns" to el,
-                    "bpm" to 120 + k % 7, "rr_1024" to rr(495, 505), "contact" to true,
+                    "bpm" to 120 + k % 7, "rr_1024" to (if (rrValues.isEmpty()) null else rrValues), "contact" to true,
                 )
             }
             lat += dLat
@@ -170,6 +190,11 @@ object SyntheticBackup {
                 ecg += bytes
                 frameCount++
                 sampleCount += n
+                if (faults.conflictingDuplicate && k == 200 && half == 0) {
+                    ecg += RawStreamCodec.encodeFrame(RawFrame(frame.seq, frameEl, utc(frameEl), ts, listOf(IntArray(n) { 7 })))
+                    frameCount++
+                    sampleCount += n
+                }
                 if (faults.duplicateFrame && k == 200 && half == 0) {
                     ecg += bytes
                     frameCount++
@@ -195,11 +220,18 @@ object SyntheticBackup {
         val timed = events.map { TimedEvent(EventType.valueOf(it["type"] as String), it["utc_ms"] as Long) }
         val active = activeIntervals(timed)
         val hr = tables.getValue("hr_sample").map { HrPoint(it["utc_ms"] as Long, it["bpm"] as Int, contact = true) }
+        faults.extraSessionId?.let { id ->
+            tables.getValue("session") += mapOf(
+                "id" to id, "sport" to "WALKING", "outdoor" to false, "state" to "FINISHED", "start_utc_ms" to T0 - 86_400_000, "end_utc_ms" to T0 - 86_000_000,
+                "time_zone" to "UTC", "local_date" to "2025-12-05", "last_seq" to 0L, "last_persisted_utc_ms" to null,
+                "sensor_id" to null, "sensor_name" to null, "manual" to true, "program" to null,
+            )
+        }
         val st = hrStats(hr, active)
         val fixes = tables.getValue("location_fix").map { Fix(it["utc_ms"] as Long, it["latitude"] as Double, 13.0, 4.5f, 3f, 40.0) }
         tables.getValue("session_summary") += mapOf(
-            "session_id" to SESSION, "algorithm_version" to 1, "computed_utc_ms" to end + 1_000, "elapsed_ms" to end - T0,
-            "active_ms" to active.totalMs(), "distance_m" to TrackBuilder.fromStored(Sport.RUNNING, fixes, active).summary().distanceM,
+            "session_id" to SESSION, "algorithm_version" to faults.summaryVersion, "computed_utc_ms" to end + 1_000, "elapsed_ms" to end - T0,
+            "active_ms" to active.totalMs(), "distance_m" to TrackBuilder.fromStored(Sport.RUNNING, fixes, active, TrackFilterParams(version = 1)).summary().distanceM,
             "avg_hr" to st.averageBpm, "max_hr" to st.maxBpm, "hr_valid_ms" to st.validMs,
         )
         return ecg

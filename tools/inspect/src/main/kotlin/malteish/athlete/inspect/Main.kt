@@ -1,13 +1,13 @@
 package malteish.athlete.inspect
 
 import java.io.File
-import java.nio.file.Files
 import kotlin.system.exitProcess
 import malteish.athlete.backup.BackupException
 
 class Options(
     val backup: File,
-    val out: File,
+    /** Null: the default below the repository's private/ folder. */
+    val out: File?,
     val csv: Boolean,
     val sessionId: String?,
     val passphrase: CharArray?,
@@ -36,8 +36,9 @@ private const val USAGE = """Usage: athlete-inspect <backup.zip|backup.zip.enc> 
                        [--passphrase-file FILE | --ask-passphrase]
 
 Checks a full Athlete backup for faults in the recording chain and writes report.md and report.json
-(and with --csv a csv/ folder) to DIR. Default DIR: private/inspect/<backup name>/ below the current
-directory; the repository's private/ folder is git-ignored, keep real data there.
+(and with --csv a csv/ folder) to DIR. Default DIR: private/inspect/<backup name>/ in the Athlete
+repository (found from the current directory or the tool's location; without it, --out is required).
+The repository's private/ folder is git-ignored; keep real backups and reports there.
 
   --out DIR              output folder
   --csv                  also dump findings, events, heart rate, GPS fixes and raw frame timing as CSV
@@ -60,10 +61,22 @@ fun run(o: Options): Int {
         System.err.println("Not a file: ${o.backup}")
         return 2
     }
+    val outDir = o.out ?: defaultOutput(o.backup) ?: run {
+        System.err.println("The Athlete repository (with its git-ignored private/ folder) was not found from here; give --out DIR.")
+        return 2
+    }
+    if (!isUnderPrivate(o.backup)) {
+        System.err.println("Reminder: ${o.backup.path} is not inside a private/ folder; keep real backups out of tracked folders.")
+    }
+    val out = try {
+        SafeOutput(outDir)
+    } catch (e: java.io.IOException) {
+        System.err.println("Cannot use output folder $outDir: ${e.message}")
+        return 2
+    }
     // The unpacked copy holds the same personal data as the backup, so it lives next to the report (under private/
     // by default) rather than in the system's temporary folder, and is deleted when the run ends.
-    o.out.mkdirs()
-    val work = Files.createTempDirectory(o.out.toPath(), ".unpacked-").toFile()
+    val work = out.tempDir(".unpacked-")
     try {
         val report = try {
             Inspector.inspect(o.backup, o.passphrase, o.sessionId, work)
@@ -74,17 +87,57 @@ fun run(o: Options): Int {
             )
             return 2
         } catch (e: BackupException) {
-            System.err.println("Cannot read ${o.backup.name}: ${e.kind}: ${e.message}")
+            if (e.kind == BackupException.Kind.WRONG_PASSPHRASE) {
+                System.err.println("Wrong passphrase for ${o.backup.name}: the key check in the encryption header does not match. Nothing was read.")
+            } else {
+                System.err.println("Cannot read ${o.backup.name}: ${e.kind}: ${e.message}")
+            }
             return 2
         }
-        ReportWriter.writeAll(report, o.out, o.csv)
+        ReportWriter.writeAll(report, out, o.csv)
         println("${report.errors} errors, ${report.warnings} warnings in ${report.sessions.size} sessions, ${report.mornings.size} morning measurements.")
-        println("Report: ${File(o.out, "report.md").path}")
+        println("Report: ${out.root.resolve("report.md")}")
         return if (report.errors > 0) 1 else 0
     } finally {
         o.passphrase?.fill('\u0000')
         work.deleteRecursively()
     }
+}
+
+/** Whether any folder on the backup's absolute path is called `private`. */
+fun isUnderPrivate(file: File): Boolean = file.absoluteFile.toPath().normalize().any { it.toString() == "private" }
+
+/**
+ * The Athlete repository root: a folder with this project's settings file and a .gitignore that ignores /private/.
+ * Searched upwards from [starts] (by default the current directory and the tool's own location).
+ */
+fun findRepoRoot(starts: List<File> = defaultStarts()): File? {
+    for (start in starts) {
+        var dir: File? = start.absoluteFile
+        while (dir != null) {
+            val settings = File(dir, "settings.gradle.kts")
+            val ignore = File(dir, ".gitignore")
+            if (settings.isFile && ignore.isFile &&
+                runCatching { "rootProject.name = \"athlete\"" in settings.readText() && ignore.readLines().any { it.trim() == "/private/" } }.getOrDefault(false)
+            ) {
+                return dir
+            }
+            dir = dir.parentFile
+        }
+    }
+    return null
+}
+
+private fun defaultStarts(): List<File> = listOfNotNull(
+    File(System.getProperty("user.dir")),
+    runCatching { File(Options::class.java.protectionDomain.codeSource.location.toURI()) }.getOrNull(),
+)
+
+/** `<repo>/private/inspect/<backup name>`; the name is reduced to safe characters. */
+fun defaultOutput(backup: File, root: File? = findRepoRoot()): File? {
+    val r = root ?: return null
+    val name = backup.name.substringBefore(".zip").replace(Regex("[^A-Za-z0-9_-]"), "_").ifEmpty { "backup" }
+    return File(r, "private/inspect/$name")
 }
 
 fun parse(args: Array<String>): Options? {
@@ -99,17 +152,33 @@ fun parse(args: Array<String>): Options? {
             "--out" -> out = File(args.getOrNull(++i) ?: return null)
             "--csv" -> csv = true
             "--session" -> session = args.getOrNull(++i) ?: return null
-            "--passphrase-file" -> {
-                val f = File(args.getOrNull(++i) ?: return null)
-                passphrase = runCatching { f.readLines().firstOrNull() }.getOrNull()?.toCharArray() ?: return null
-            }
+            "--passphrase-file" -> passphrase = readPassphrase(File(args.getOrNull(++i) ?: return null)) ?: return null
             "--ask-passphrase" -> passphrase = System.console()?.readPassword("Passphrase: ") ?: return null
             "-h", "--help" -> return null
             else -> if (a.startsWith("--") || backup != null) return null else backup = File(a)
         }
         i++
     }
-    val b = backup ?: return null
-    val name = b.name.substringBefore(".zip").ifEmpty { "backup" }
-    return Options(b, out ?: File("private/inspect/$name"), csv, session, passphrase)
+    return Options(backup ?: return null, out, csv, session, passphrase)
+}
+
+/** First line of [file] as characters, without building a String; the read buffer is wiped. */
+fun readPassphrase(file: File): CharArray? {
+    val buf = CharArray(4096)
+    return try {
+        file.reader(Charsets.UTF_8).use { r ->
+            var n = 0
+            while (n < buf.size) {
+                val c = r.read()
+                if (c < 0 || c == '\n'.code) break
+                buf[n++] = c.toChar()
+            }
+            if (n > 0 && buf[n - 1] == '\r') n--
+            if (n == 0) null else buf.copyOf(n)
+        }
+    } catch (_: java.io.IOException) {
+        null
+    } finally {
+        buf.fill('\u0000')
+    }
 }

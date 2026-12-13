@@ -39,6 +39,8 @@ class FrameInfo(
     /** Smallest and largest spacing of the sensor timestamps inside the frame. */
     val minDtNs: Long?,
     val maxDtNs: Long?,
+    /** SHA-256 (first 16 hex digits) of the frame's encoded payload, to tell a true retry copy from a conflict. */
+    val digest: String,
 )
 
 class RawFile(
@@ -135,6 +137,7 @@ object Loader {
 
     /** Unpacks every entry with a valid name below [workDir]; stops, with a finding, where the archive is damaged. */
     private fun extract(input: InputStream, workDir: File, entries: MutableMap<String, Entry>, findings: Findings, onManifest: (String) -> Unit) {
+        val safe = SafeOutput(workDir)
         var current: String? = null
         var manifestSeen = false
         try {
@@ -157,11 +160,11 @@ object Loader {
                         onManifest(zip.readAllBytes().toString(Charsets.UTF_8))
                         continue
                     }
-                    val target = File(workDir, name)
-                    target.parentFile.mkdirs()
+                    // Names are already restricted to the format's patterns; the safe resolver also refuses links.
+                    val target = safe.resolve(name).toFile()
                     val digest = MessageDigest.getInstance("SHA-256")
                     var size = 0L
-                    target.outputStream().buffered(1 shl 16).use { out ->
+                    safe.open(name).buffered(1 shl 16).use { out ->
                         while (true) {
                             val n = zip.read(buf)
                             if (n < 0) break
@@ -174,10 +177,14 @@ object Loader {
                     current = null
                 }
             }
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // IOException from the ZIP layer, BackupException from a damaged or missing encrypted chunk: keep the
+            // entries completed before it, so a partial report is still possible.
+            if (e !is IOException && e !is BackupException) throw e
             val kind = when (e) {
                 is EOFException -> "ends early"
                 is ZipException -> "is damaged (${e.message})"
+                is BackupException -> "cannot be decrypted further (${e.kind}: ${e.message})"
                 else -> "cannot be read further (${e::class.simpleName}: ${e.message})"
             }
             current?.let { entries.remove(it) }
@@ -274,7 +281,9 @@ object Loader {
                         if (minDt == null || dt < minDt) minDt = dt
                         if (maxDt == null || dt > maxDt) maxDt = dt
                     }
-                    frames += FrameInfo(f.seq, f.receivedElapsedNs, f.receivedUtcMs, f.sampleCount, f.values.size, ts.firstOrNull(), ts.lastOrNull(), minDt, maxDt)
+                    // Encoding is deterministic, so re-encoding the decoded frame reproduces its stored payload.
+                    val digest = MessageDigest.getInstance("SHA-256").digest(RawStreamCodec.encodeFrame(f)).take(8).joinToString("") { "%02x".format(it) }
+                    frames += FrameInfo(f.seq, f.receivedElapsedNs, f.receivedUtcMs, f.sampleCount, f.values.size, ts.firstOrNull(), ts.lastOrNull(), minDt, maxDt, digest)
                 }
             }
         } catch (e: IllegalArgumentException) {
@@ -295,7 +304,8 @@ object Loader {
                 Severity.ERROR, Area.RAW, "RAW_DAMAGED_FRAME", sessionId, frames.lastOrNull()?.receivedUtcMs,
                 "${entry.path}: ${entry.bytes - valid} bytes after frame ${frames.size} are not a valid frame. Readers stop there.",
                 listOf(
-                    "backup creation keeps only the valid prefix of a file, so this damage arose after the backup was written (storage or transfer) or the prefix check has a bug",
+                    "the file on the phone already had its committed length, so backup creation copied it without scanning its frames: damage inside it (a write that stored wrong bytes, storage corruption) is carried into the backup",
+                    "backup creation scans only files whose length differs from the committed count; damage after the backup was written (storage, transfer) is also possible",
                     "frames after the damage are invisible to every reader",
                 ),
             )
