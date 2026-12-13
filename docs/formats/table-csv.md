@@ -53,8 +53,8 @@ week_start,run [min],walk [min],aerobic [min],endurance_sessions [count],strengt
 
 The `morning-notes` view (morning measurement, blind mode) has one row per measurement attempt, oldest first;
 figures that are not valid are empty. `note_written_blind` is the note as written while the values were hidden;
-`note_later` is the note as changed afterwards (for a measurement not taken blind: its note). It is written with
-every figure even while blind mode is on.
+`note_later` is the note as changed afterwards (for a measurement not taken blind: its note). It is offered for
+export only while blind mode is off.
 
 Running and walking minutes: with an interval program, its steps decide (rest counts as neither and not as
 aerobic); time beyond the program, and sessions without one, count by sport. Hiking counts as walking. Aerobic is

@@ -14,6 +14,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -76,20 +77,6 @@ class HrvBlindMode @Inject constructor(private val settings: SettingDao) {
             if (on && current is BlindMode.On) return
             if (!on && current == BlindMode.Off) return
             val next = if (on) BlindMode.On(newPeriod()) else BlindMode.Off
-            settings.put(SettingEntity(KEY, encode(next)))
-            _mode.value = next
-        }
-    }
-
-    /**
-     * While blind mode is on, ends the current blind period and starts a new one (the mode stays on): from now on the
-     * measurements of the old period count as seen. Used before values leave the app in a readable file.
-     */
-    internal suspend fun newPeriodIfOn(newPeriod: () -> String = ::newPeriodId) {
-        loaded.await()
-        lock.withLock {
-            if (_mode.value !is BlindMode.On) return
-            val next = BlindMode.On(newPeriod())
             settings.put(SettingEntity(KEY, encode(next)))
             _mode.value = next
         }
@@ -188,29 +175,43 @@ class BlindNoteWriter internal constructor(
         return done
     }
 
-    /** A note whose write failed: kept with the mode it was saved under, retried before values are shown. */
+    /** A note write: kept with the mode it was saved under, so a retry classifies it the same way. */
     private class Unsaved(val text: String?, val modeAtSave: BlindMode, val nowUtcMs: Long)
 
-    private val unsavedNotes = mutableMapOf<String, Unsaved>() // touched only inside the queue
-    private val _unsaved = MutableStateFlow<Map<String, String?>>(emptyMap())
+    private val unsavedNotes = mutableMapOf<String, Unsaved>() // failed writes; touched only inside the queue
+    private val _writes = MutableStateFlow<Map<String, NoteWrite>>(emptyMap())
 
-    /** Notes whose last write failed, by measurement id: the screen shows them as not saved when reopened. */
-    val unsaved: StateFlow<Map<String, String?>> = _unsaved.asStateFlow()
+    /**
+     * Note writes not stored yet, by measurement id: still running, or failed (kept until stored or discarded). An
+     * editor observes its measurement here, also when opened again while a write runs. Kept in memory only: a write
+     * still pending when the app process ends is lost; the editor's draft (saved state) keeps the text where
+     * Android restores it.
+     */
+    val writes: StateFlow<Map<String, NoteWrite>> = _writes.asStateFlow()
 
     /** Saves the note of measurement [id]; the result completes once it is stored (or the write failed). */
     fun save(id: String, text: String?): Deferred<Result<Unit>> {
         val pending = Unsaved(text, blindMode.mode.value, clock())
+        val running = NoteWrite(text, failed = false)
+        _writes.update { it + (id to running) }
         return enqueue {
             try {
                 write(id, pending)
                 unsavedNotes.remove(id)
+                _writes.update { if (it[id] === running) it - id else it }
             } catch (e: Throwable) {
                 unsavedNotes[id] = pending
+                // A newer save of the same note, queued behind this one, decides what is shown.
+                _writes.update { if (it[id] === running) it + (id to NoteWrite(text, failed = true)) else it }
                 throw e
-            } finally {
-                _unsaved.value = unsavedNotes.mapValues { it.value.text }
             }
         }
+    }
+
+    /** Drops the failed write of [id] (the stored note stays as it is), so it no longer blocks showing the values. */
+    fun discard(id: String): Deferred<Result<Unit>> = enqueue {
+        unsavedNotes.remove(id)
+        _writes.update { if (it[id]?.failed == true) it - id else it }
     }
 
     private suspend fun write(id: String, n: Unsaved) {
@@ -223,31 +224,27 @@ class BlindNoteWriter internal constructor(
     /** Retries every failed note write; true when none is left. */
     private suspend fun flushUnsaved(): Boolean {
         for ((id, n) in unsavedNotes.toList()) {
-            if (runCatching { write(id, n) }.isSuccess) unsavedNotes.remove(id)
+            if (runCatching { write(id, n) }.isSuccess) {
+                unsavedNotes.remove(id)
+                _writes.update { if (it[id]?.failed == true) it - id else it }
+            }
         }
-        _unsaved.value = unsavedNotes.mapValues { it.value.text }
         return unsavedNotes.isEmpty()
     }
 
     /**
      * Switches blind mode after every note saved before has been stored. Showing the values is refused (failure)
-     * while a note write still fails, so such a note can never be classified after the values were seen.
+     * while a note write still fails, so such a note can never be classified after the values were seen; the note
+     * can be saved again or its unsaved text discarded.
      */
     suspend fun setBlind(on: Boolean): Result<Unit> = enqueue {
         if (!on && !flushUnsaved()) throw UnsavedNotesException()
         blindMode.set(on)
     }.await()
-
-    /**
-     * Before values leave the app in a readable file while blind (spec 3.11): stores pending notes, then ends the blind
-     * period (the mode stays on), so notes written so far are kept as blind notes and later changes count as later.
-     * Fails, and the file must not be written, while a note write still fails.
-     */
-    suspend fun freezeBeforeExport(): Result<Unit> = enqueue {
-        if (!flushUnsaved()) throw UnsavedNotesException()
-        blindMode.newPeriodIfOn()
-    }.await()
 }
 
-/** A note could not be saved yet; values stay hidden and nothing is exported until it is. */
+/** A note write not stored yet: [text] as saved; [failed] once the write failed. */
+class NoteWrite(val text: String?, val failed: Boolean)
+
+/** A note could not be saved yet; values stay hidden until it is saved or its text discarded. */
 class UnsavedNotesException : Exception("a note could not be saved")

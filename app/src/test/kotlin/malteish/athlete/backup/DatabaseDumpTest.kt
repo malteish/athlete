@@ -575,6 +575,45 @@ class DatabaseDumpTest {
         }
     }
 
+    private class ProcessDeath : RuntimeException()
+
+    /**
+     * Process death during the switch, then the next start resumes it. The decision is written into the incoming
+     * database before the first move, so once that database is in place a resume keeps it; while the old database is
+     * already moved aside but the incoming one is not, the resume decides again and counts as blind.
+     */
+    @Test
+    fun aSwitchResumedAfterProcessDeathKeepsOrTightensTheDecision() {
+        for ((phoneAtSwitch, deathAfterIncoming, expected) in listOf(
+            Triple("off", true, "off"), // decided "off" from a readable phone database, then the incoming moved in
+            Triple("on:period-0", true, "on:first"),
+            Triple("off", false, "on:second"), // died with the old database moved aside: decided again, as blind
+        )) {
+            val base = File(tmp, "resume").apply { deleteRecursively() }
+            val files = File(base, "files")
+            val db = File(base, "databases/athlete.db").apply { parentFile.mkdirs() }
+            phone("live.db", phoneAtSwitch).copyTo(db)
+            val stagedDb = File(files, "restore/staged/athlete.db").apply { parentFile.mkdirs() }
+            phone("incoming.db", "off").copyTo(stagedDb)
+            File(files, "restore/staged/READY").writeText("1")
+            var prepared = 0
+            fun prepare(period: String): (File?, Boolean, File) -> Unit = { outgoing, interrupted, incoming ->
+                prepared++
+                BlindRestore.atSwitch(outgoing, interrupted, incoming, newPeriod = period)
+            }
+            assertFailsWith<ProcessDeath> {
+                RestoreSwitch.apply(files, db, File(base, "cache"), rename = { source, target ->
+                    val moved = source.renameTo(target)
+                    if (if (deathAfterIncoming) source == stagedDb else source == db) throw ProcessDeath()
+                    moved
+                }, prepare = prepare("first"))
+            }
+            assertEquals(true, RestoreSwitch.apply(files, db, File(base, "cache"), prepare = prepare("second")))
+            assertEquals(if (deathAfterIncoming) 1 else 2, prepared)
+            BundledSQLiteDriver().open(db.path).use { assertEquals(expected, blindSetting(it), "phone $phoneAtSwitch") }
+        }
+    }
+
     @Test
     fun aResumedSwitchCountsAsBlind() {
         val incoming = phone("resumed.db", "off")

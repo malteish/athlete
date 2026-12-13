@@ -1,16 +1,12 @@
 package malteish.athlete.ui.morning
 
 import android.content.Context
-import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
-import java.time.LocalDate
-import java.time.ZoneId
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -19,7 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import malteish.athlete.R
 import malteish.athlete.data.MorningDao
 import malteish.athlete.data.MorningListRow
@@ -35,10 +30,10 @@ import malteish.athlete.morning.MorningPrefs
 import malteish.athlete.morning.MorningRepository
 import malteish.athlete.morning.MorningService
 import malteish.athlete.morning.MorningSettings
+import malteish.athlete.morning.NoteWrite
 import malteish.athlete.morning.VersionedProtocol
 import malteish.athlete.morning.hidesValues
 import malteish.athlete.morning.withoutValues
-import malteish.athlete.plan.TableCsv
 import malteish.athlete.recording.RecordingEngine
 import malteish.athlete.sensor.HeartRateSensor
 
@@ -120,8 +115,13 @@ class MorningViewModel @Inject constructor(
      */
     fun saveNote(id: String, note: String): Deferred<Result<Unit>> = blindWriter.save(id, note)
 
-    /** Notes not stored yet (the last failed write per measurement), so an editor can offer them again. */
-    val unsavedNotes: StateFlow<Map<String, String?>> = blindWriter.unsaved
+    /** Note writes not stored yet (running or failed), by measurement id, so an editor shows their state. */
+    val noteWrites: StateFlow<Map<String, NoteWrite>> = blindWriter.writes
+
+    /** Drops a failed note write, so it no longer keeps the values hidden. */
+    fun discardNote(id: String) {
+        blindWriter.discard(id)
+    }
 
     /**
      * Switching off waits for notes still being saved, so they count as written blind; with a note that could not be
@@ -132,28 +132,6 @@ class MorningViewModel @Inject constructor(
             if (blindWriter.setBlind(on).isFailure) Toast.makeText(context, R.string.blind_reveal_blocked, Toast.LENGTH_LONG).show()
         }
     }
-
-    /**
-     * Writes [comparisonCsv] to [uri] (storage access framework) and says whether it worked. While values are hidden,
-     * the notes written so far are locked in as blind notes first (a new blind period starts), because the file shows
-     * the values; without that nothing is written.
-     */
-    fun exportComparison(uri: Uri) {
-        viewModelScope.launch {
-            val ok = runCatching {
-                if (blindMode.current().hidesValues) blindWriter.freezeBeforeExport().getOrThrow()
-                val text = comparisonCsv()
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) }
-                }
-            }.isSuccess
-            Toast.makeText(context, if (ok) R.string.plan_file_saved else R.string.plan_file_failed, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /** The comparison of measurements and notes with every figure, whatever is shown (an explicit export). */
-    suspend fun comparisonCsv(): String =
-        TableCsv.write(BlindComparison.table(repository.listAll(), LocalDate.now(ZoneId.systemDefault())))
 
     fun delete(id: String, onDone: () -> Unit) {
         viewModelScope.launch {

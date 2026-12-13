@@ -213,7 +213,8 @@ class BlindModeTest {
             val w = writer(notes, mode, scope)
             notes.fail = true
             assertTrue(withTimeout(5_000) { w.save("m", "slept badly").await() }.isFailure)
-            assertEquals(mapOf<String, String?>("m" to "slept badly"), w.unsaved.value, "kept, so the editor offers it again")
+            assertEquals("slept badly", w.writes.value["m"]?.text, "kept, so the editor offers it again")
+            assertEquals(true, w.writes.value["m"]?.failed)
             // Still failing: the values stay hidden.
             assertTrue(withTimeout(5_000) { w.setBlind(false) }.isFailure)
             assertEquals("on:p1", settings.values[HrvBlindMode.KEY])
@@ -222,53 +223,52 @@ class BlindModeTest {
             assertTrue(withTimeout(5_000) { w.setBlind(false) }.isSuccess)
             assertEquals("off", settings.values[HrvBlindMode.KEY])
             assertEquals("slept badly", notes.rows.getValue("m").first.blindNote)
-            assertEquals(emptyMap(), w.unsaved.value)
+            assertEquals(emptyMap(), w.writes.value)
         } finally {
             scope.cancel()
         }
     }
 
     @Test
-    fun anExportWhileBlindLocksInTheNotesWrittenSoFar() = runBlocking {
+    fun theWriterStateShowsARunningWriteAndAFailureThatArrivesLater() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val settings = FakeSettings("on:p1")
-            val mode = HrvBlindMode(settings)
+            val mode = HrvBlindMode(FakeSettings("on:p1"))
             val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
             val w = writer(notes, mode, scope)
             val gate = CompletableDeferred<Unit>()
             notes.hold = gate
+            notes.fail = true
             val saved = w.save("m", "tired")
-            val frozen = async { w.freezeBeforeExport() }
+            // An editor opened now sees the write running, with its text …
+            assertEquals("tired", w.writes.value["m"]?.text)
+            assertEquals(false, w.writes.value["m"]?.failed)
             gate.complete(Unit)
-            notes.hold = null
-            assertTrue(withTimeout(5_000) { saved.await() }.isSuccess)
-            assertTrue(withTimeout(5_000) { frozen.await() }.isSuccess)
-            // The note written before the export is a blind note; the mode stays on, in a new period.
-            assertEquals("tired", notes.rows.getValue("m").first.blindNote)
-            val now = mode.current()
-            assertTrue(now is BlindMode.On && now.period != "p1")
-            // A later change to that measurement's note counts as later.
-            assertTrue(withTimeout(5_000) { w.save("m", "tired, then fine").await() }.isSuccess)
-            assertEquals("tired", notes.rows.getValue("m").first.blindNote)
-            assertEquals("tired, then fine", notes.rows.getValue("m").first.note)
+            assertTrue(withTimeout(5_000) { saved.await() }.isFailure)
+            // … and the failure when it arrives.
+            assertEquals(true, w.writes.value["m"]?.failed)
+            assertEquals("tired", w.writes.value["m"]?.text)
         } finally {
             scope.cancel()
         }
     }
 
     @Test
-    fun anExportIsRefusedWhileANoteCannotBeStored() = runBlocking {
+    fun discardingAFailedWriteUnblocksTheReveal() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val settings = FakeSettings("on:p1")
             val mode = HrvBlindMode(settings)
             val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
             val w = writer(notes, mode, scope)
-            notes.fail = true
+            notes.fail = true // fails for good
             w.save("m", "x")
-            assertTrue(withTimeout(5_000) { w.freezeBeforeExport() }.isFailure)
-            assertEquals("on:p1", settings.values[HrvBlindMode.KEY], "the period goes on; nothing is exported")
+            assertTrue(withTimeout(5_000) { w.setBlind(false) }.isFailure)
+            assertTrue(withTimeout(5_000) { w.discard("m").await() }.isSuccess)
+            assertEquals(emptyMap(), w.writes.value)
+            assertTrue(withTimeout(5_000) { w.setBlind(false) }.isSuccess)
+            assertEquals("off", settings.values[HrvBlindMode.KEY])
+            assertNull(notes.rows.getValue("m").first.note, "the stored note stays as it was")
         } finally {
             scope.cancel()
         }

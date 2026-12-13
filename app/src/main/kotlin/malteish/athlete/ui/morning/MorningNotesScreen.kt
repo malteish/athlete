@@ -49,10 +49,7 @@ fun MorningNotesScreen(vm: MorningViewModel, plan: PlanViewModel) {
     ) {
         Muted(stringResource(R.string.blind_compare_intro))
         if (LocalHrvHidden.current) {
-            SectionCard(null) {
-                BlindPlaceholder()
-                BlindExportButton(vm)
-            }
+            SectionCard(null) { BlindPlaceholder() }
             return@Column
         }
         val rows = list
@@ -73,33 +70,6 @@ fun MorningNotesScreen(vm: MorningViewModel, plan: PlanViewModel) {
             )
         }
         Muted(stringResource(R.string.blind_compare_legend))
-    }
-}
-
-/**
- * Export of the comparison while values are hidden: the file holds every figure, so it asks first. Opening the file
- * shows the values; that is said before it is written.
- */
-@Composable
-fun BlindExportButton(vm: MorningViewModel) {
-    var warn by rememberSaveable { mutableStateOf(false) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) vm.exportComparison(uri)
-    }
-    OutlinedButton(onClick = { warn = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.blind_export)) }
-    if (warn) {
-        AlertDialog(
-            onDismissRequest = { warn = false },
-            title = { Text(stringResource(R.string.blind_export_title)) },
-            text = { Text(stringResource(R.string.blind_export_text)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    warn = false
-                    launcher.launch("morning-notes.csv")
-                }) { Text(stringResource(R.string.blind_export_confirm)) }
-            },
-            dismissButton = { TextButton(onClick = { warn = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
     }
 }
 

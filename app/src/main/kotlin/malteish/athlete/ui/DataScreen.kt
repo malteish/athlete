@@ -53,10 +53,7 @@ import malteish.athlete.backup.BackupException
 import malteish.athlete.backup.BackupFailure
 import malteish.athlete.backup.BackupManager
 import malteish.athlete.backup.RestorePreview
-import malteish.athlete.morning.BlindNoteWriter
-import malteish.athlete.morning.HrvBlindMode
 import malteish.athlete.morning.MorningEngine
-import malteish.athlete.morning.hidesValues
 import malteish.athlete.recording.MorningGate
 import malteish.athlete.recording.RecordingEngine
 
@@ -77,8 +74,6 @@ class DataViewModel @Inject constructor(
     private val engine: RecordingEngine,
     private val morningGate: MorningGate,
     morning: MorningEngine,
-    private val blindMode: HrvBlindMode,
-    private val blindWriter: BlindNoteWriter,
 ) : ViewModel() {
     val status = backups.status
 
@@ -107,25 +102,8 @@ class DataViewModel @Inject constructor(
     fun setDaily(on: Boolean) = backups.setDaily(on)
     fun setPassphrase(p: String?) = backups.setPassphrase(p?.toCharArray())
 
-    private val _blindBlocked = MutableStateFlow(false)
-
-    /** The last manual backup was not written because a note could not be stored first (blind mode). */
-    val blindBlocked: StateFlow<Boolean> = _blindBlocked.asStateFlow()
-
-    /**
-     * A manual backup the user can read (not encrypted) shows the morning values, so while they are hidden the notes
-     * written so far are locked in as blind notes first (a new blind period starts, spec 3.11). Encrypted and the
-     * daily automatic backups leave the blind period alone.
-     */
     fun backupNow() {
-        viewModelScope.launch {
-            _blindBlocked.value = false
-            if (!status.value.encrypted && blindMode.current().hidesValues && blindWriter.freezeBeforeExport().isFailure) {
-                _blindBlocked.value = true
-                return@launch
-            }
-            _lastRun.value = backups.backupNow()
-        }
+        viewModelScope.launch { _lastRun.value = backups.backupNow() }
     }
 
     fun pickedBackup(uri: Uri) {
@@ -212,7 +190,6 @@ fun DataScreen(app: AppViewModel) {
     val status by vm.status.collectAsStateWithLifecycle()
     val restore by vm.restore.collectAsStateWithLifecycle()
     val lastRun by vm.lastRun.collectAsStateWithLifecycle()
-    val blindBlocked by vm.blindBlocked.collectAsStateWithLifecycle()
     val live by app.live.collectAsStateWithLifecycle()
     val morningLive by vm.morningLive.collectAsStateWithLifecycle()
     val busy = live.sessionId != null || morningLive.measurementId != null
@@ -259,8 +236,6 @@ fun DataScreen(app: AppViewModel) {
             ) { Text(stringResource(if (status.running) R.string.backup_running else R.string.action_backup_now)) }
             if (busy) Muted(stringResource(R.string.backup_fail_recording))
             if (lastRun == BackupFailure.ALREADY_RUNNING) Muted(stringResource(R.string.backup_fail_already_running))
-            if (blindBlocked) Text(stringResource(R.string.blind_export_blocked), color = MaterialTheme.colorScheme.error)
-            if (LocalHrvHidden.current && !status.encrypted) Muted(stringResource(R.string.blind_backup_hint))
             if (lastRun == null && !status.running && ok != null && (vm.now() - ok) < 60_000) Muted(stringResource(R.string.backup_done_checked))
         }
 

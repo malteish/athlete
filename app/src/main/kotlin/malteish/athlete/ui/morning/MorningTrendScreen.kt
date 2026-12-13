@@ -80,12 +80,7 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
             rows.isEmpty() -> item { Muted(stringResource(R.string.morning_trend_empty)) }
             hidden -> {
                 // Blind mode (spec 3.11): no chart, baseline or figure; the measurements with validity and notes stay.
-                item {
-                    SectionCard(null) {
-                        BlindPlaceholder()
-                        BlindExportButton(vm)
-                    }
-                }
+                item { SectionCard(null) { BlindPlaceholder() } }
                 item { Text(stringResource(R.string.morning_table), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 items(rows, key = { it.id }) { row ->
                     TableRow(row, locale, hidden = true, Modifier.clickable { navigator.push(Route.MorningResult(row.id)) })

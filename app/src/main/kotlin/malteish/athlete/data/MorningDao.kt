@@ -80,10 +80,6 @@ interface MorningDao {
     @Query(LIST_SQL)
     fun observeList(): Flow<List<MorningListRow>>
 
-    /** The same rows once, for an export that does not depend on what the screen shows. */
-    @Query(LIST_SQL)
-    suspend fun list(): List<MorningListRow>
-
     /** Ended measurements whose figures are missing or were computed with another method version. */
     @Query(
         """

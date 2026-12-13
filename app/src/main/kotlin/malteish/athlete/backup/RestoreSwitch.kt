@@ -47,8 +47,10 @@ object RestoreSwitch {
     /**
      * Returns true when a restore was switched in. [prepare] runs just before the databases change places, with the
      * outgoing database (null when there is none) and the incoming one, and may still change the incoming database.
-     * When an interrupted switch resumes, outgoing is the copy already moved aside and `interrupted` is true. A failure
-     * there undoes the switch like any other.
+     * Whatever it writes is in the incoming database before the first move, so a switch resumed after the incoming
+     * database moved in keeps it and does not run [prepare] again. When a switch resumes with the outgoing database
+     * already moved aside, [prepare] runs again with that copy and `interrupted` true. A failure there undoes the
+     * switch like any other.
      */
     internal fun apply(
         filesDir: File,

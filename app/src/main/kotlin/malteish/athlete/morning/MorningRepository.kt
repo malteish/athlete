@@ -98,9 +98,6 @@ class MorningRepository @Inject constructor(private val dao: MorningDao) {
         BlindResultView(m, dao.protocol(m.protocolVersion)?.toVersioned(), BlindOutcome.of(r?.validity, r?.noContactCount))
     }
 
-    /** Every ended measurement with its figures and notes, whatever is shown on screen (for an explicit export). */
-    suspend fun listAll() = withContext(Dispatchers.IO) { dao.list() }
-
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.deleteMeasurement(id) }
 
     private fun analyse(m: MorningMeasurementEntity, notifications: List<RrNotification>): MorningResult =

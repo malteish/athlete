@@ -114,9 +114,11 @@ Today. Switching it off asks first, because it shows every value at once.
 - **Saving notes.** Note writes and blind-mode switches go through one ordered queue: writes finish in the order
   they were made, "saved" appears only after the note is stored (a failure says so and keeps the text), a note is
   classified by the mode at the moment it was saved, and switching blind mode off waits until every note saved
-  before it is stored. A note that could not be stored stays pending: the editor shows it as not saved when opened
-  again, and the values stay hidden (switching off is refused with a message) until it is stored. Leaving the
-  screen saves text not yet handed to the queue. The draft survives rotation and process death.
+  before it is stored. The editor shows the writer's state of its note, also when opened again: saving, saved, or
+  failed with the unsaved text, "save" to retry and "discard unsaved text". While a write has failed, the values stay
+  hidden (switching off is refused with a message) until it is saved or discarded. Leaving the screen saves text not
+  yet handed to the queue. The draft survives rotation and process death; a write still pending when the app process
+  ends is not kept (only the draft, where Android restores it).
 - **Restore.** Decided when the restore is switched in at the next app start, from the database being replaced
   (not when the backup was checked, so switching blind mode in between still counts): if blind mode is on there, or
   the setting cannot be read, it is on afterwards; otherwise the backup's own setting applies. Either way "on" after
@@ -128,13 +130,12 @@ Today. Switching it off asks first, because it shows every value at once.
   or not enough data yet), whether it was taken blind, the blind note with its time and any later note with its time.
   CSV export as view `morning-notes` ([table-csv.md](../formats/table-csv.md)); on screen headers and status words
   are in the app's language, the file keeps the documented English names. No judgement column.
-- **Exports and backups always contain all values.** The comparison can also be exported while blind mode is on,
-  after a warning that the file shows them.
-- **A readable export ends the blind period.** Before a file the user can read is written while blind mode is on –
-  the comparison export, or a manual backup without encryption – pending notes are stored and a new blind period
-  starts (blind mode stays on). Notes written so far are thereby locked in as blind notes; later changes to them are
-  stored as later notes. If a note cannot be stored, nothing is written. Encrypted backups and the daily automatic
-  backup do not end the period: nobody looks at them by doing so.
+- **Exports only while blind mode is off.** Readable exports of morning values (the comparison CSV, any morning
+  table CSV) are offered only while blind mode is off. Switching it off – with its confirmation – is the one way to
+  reveal values; switching it on again starts a new blind period.
+- **Backups never change the blind period.** A backup (manual or automatic, encrypted or not) contains all values;
+  it is an archive for safekeeping or technical analysis, not something read in the app. Only switching blind mode
+  off or on and a restore change the blind period.
 
 ## Storage
 

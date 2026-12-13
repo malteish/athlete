@@ -223,9 +223,8 @@ Ausbau).
 Not in a backup: the backup settings themselves (folder permission, daily schedule, stored passphrase), which are
 tied to the phone, and caches such as exported GPX files. Everything in the database is included, also settings
 like the last interval setup and the remembered strap. HRV blind mode never changes what is written: a backup always
-holds every value, and the setting itself (`hrv_blind_mode`) travels with it. A manual backup without encryption
-while blind mode is on first starts a new blind period (it shows the values, see the method sheet); encrypted and
-daily automatic backups do not. On restore one exception applies: if blind mode is on (or unreadable) in the
+holds every value, and the setting itself (`hrv_blind_mode`) travels with it. A backup never changes the blind
+period, manual or automatic, encrypted or not. On restore one exception applies: if blind mode is on (or unreadable) in the
 database being replaced when the restore is switched in at app start, it stays on, and blind mode on after a restore
 always starts a new blind period (`BlindRestore.atSwitch`). Schema version 10 added the blind-mode columns of `morning_measurement`; a backup of
 an older version is migrated as usual, `formatVersion` stays 1.
