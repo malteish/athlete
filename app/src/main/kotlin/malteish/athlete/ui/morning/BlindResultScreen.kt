@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import malteish.athlete.R
+import malteish.athlete.morning.BlindMode
+import malteish.athlete.morning.BlindNotes
 import malteish.athlete.morning.BlindReason
 import malteish.athlete.morning.BlindResultView
 import malteish.athlete.morning.MeasurementState
@@ -58,6 +60,7 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
     val m = v.measurement
     val zone = runCatching { ZoneId.of(m.timeZone) }.getOrDefault(ZoneId.systemDefault())
     val navigator = LocalNavigator.current
+    val mode by vm.blind.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -78,7 +81,13 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
             }
         }
         SectionCard(stringResource(R.string.blind_note_title)) {
-            Muted(stringResource(R.string.blind_note_hint))
+            // "Kept as given" only for a measurement of the blind period still running; one from an earlier period
+            // (or restored, which always starts a new one) gets ordinary, later ratings and notes.
+            when {
+                mode == BlindMode.Loading -> Unit
+                BlindNotes.stillBlind(m.blindPeriod, mode) -> Muted(stringResource(R.string.blind_note_hint))
+                else -> Muted(stringResource(R.string.blind_note_hint_not_blind))
+            }
             FeelingPicker(id, m.feeling, vm)
             NoteEditor(id, m.note, vm, saveOnLeave = true, minLines = 3)
         }

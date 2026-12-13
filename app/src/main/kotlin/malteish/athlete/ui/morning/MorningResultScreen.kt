@@ -13,9 +13,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -36,6 +37,7 @@ import malteish.athlete.hrv.RawStatus
 import malteish.athlete.hrv.RrCorrectionParams
 import malteish.athlete.morning.MeasurementState
 import malteish.athlete.morning.MorningDetails
+import malteish.athlete.morning.NoteWrite
 import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.LocalHrvHidden
@@ -60,7 +62,15 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
         BlindResultScreen(id, vm, onDeleted)
         return
     }
-    val details by produceState<MorningDetails?>(null, id) { value = vm.details(id) }
+    // Loaded again after a note or rating write of this measurement reached storage (or a failed one was discarded),
+    // so the history lines say what is stored; the figures stay on screen meanwhile.
+    var details by remember(id) { mutableStateOf<MorningDetails?>(null) }
+    val noteWrites by vm.noteWrites.collectAsStateWithLifecycle()
+    val feelingWrites by vm.feelingWrites.collectAsStateWithLifecycle()
+    val settled = setOf(NoteWrite.Status.STORED, NoteWrite.Status.DISCARDED)
+    val noteDone = noteWrites[id]?.takeIf { it.status in settled }
+    val feelingDone = feelingWrites[id]?.takeIf { it.status in settled }
+    LaunchedEffect(id, noteDone, feelingDone) { details = vm.details(id) }
     val d = details
     if (d == null) {
         Muted("…", Modifier.padding(16.dp))

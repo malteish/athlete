@@ -245,6 +245,11 @@ class BackupFormatTest {
         assertEquals(values, RowCodec.decode(cols, RowCodec.encode(cols, values)))
         assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(cols.take(2), """{"a":1}""") })
         assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(listOf(ColumnInfo("a", "INTEGER")), """{"a":"x"}""") })
+        // Numbers must be JSON numbers: a number written as text is refused, as is a fraction in an INTEGER column.
+        assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(listOf(ColumnInfo("a", "INTEGER")), """{"a":"3"}""") })
+        assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(listOf(ColumnInfo("a", "INTEGER")), """{"a":2.5}""") })
+        assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(listOf(ColumnInfo("a", "REAL")), """{"a":"2.5"}""") })
+        assertEquals(listOf<SqlValue>(SqlValue.Real(2.0)), RowCodec.decode(listOf(ColumnInfo("a", "REAL")), """{"a":2}"""))
     }
 
     @Test

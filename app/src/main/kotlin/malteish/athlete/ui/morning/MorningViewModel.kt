@@ -133,6 +133,9 @@ class MorningViewModel @Inject constructor(
     /** The latest rating submission per measurement with its outcome. */
     val feelingWrites: StateFlow<Map<String, FeelingWrite>> = blindWriter.feelingWrites
 
+    /** The rating each measurement has in storage after the last rating write of this process that reached it. */
+    val storedFeelings: StateFlow<Map<String, Int?>> = blindWriter.storedFeelings
+
     /** Drops a failed rating write, so it no longer keeps the values hidden. */
     fun discardFeeling(id: String) {
         blindWriter.discardFeeling(id)

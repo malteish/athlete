@@ -122,13 +122,17 @@ Today. Switching it off asks first, because it shows every value at once.
   (ratings are written separately from notes, by the same rules): writes finish in the order
   they were made, "saved" appears only after the note is stored (a failure says so and keeps the text), a note is
   classified by the mode at the moment it was saved, and switching blind mode off waits until every note saved
-  before it is stored. The editor shows the writer's state of its note, also when opened again: saving, saved, or
+  before it is stored – also one saved while the values were still hidden after "show values" was confirmed: the
+  switch checks again behind it, so anything given while the values were hidden is stored as blind (or has failed
+  and keeps them hidden) before any value becomes visible. Saving the same text or rating again after a failure
+  is a retry and keeps the classification and time of the failed attempt. The editor shows the writer's state of its note, also when opened again: saving, saved, or
   failed with the unsaved text, "save" to retry and "discard unsaved text". While a write has failed, the values stay
   hidden (switching off is refused with a message) until it is saved or discarded. Leaving the screen saves text not
   yet handed to the queue. The draft survives rotation and process death; a write still pending when the app process
   ends is not kept (only the draft, where Android restores it). A rating that could not be saved says so under
   the scale, with "save rating again" and "discard unsaved rating"; until then it keeps the values hidden like a
-  note.
+  note. The scale keeps no unsaved pick across a restart of the app: it then shows the rating as stored. After
+  "discard" it shows what is stored, also when an earlier tap was stored and only a later one failed.
 - **Restore.** Decided when the restore is switched in at the next app start, from the database being replaced
   (not when the backup was checked, so switching blind mode in between still counts): if blind mode is on there, or
   the setting cannot be read, it is on afterwards; otherwise the backup's own setting applies. Either way "on" after

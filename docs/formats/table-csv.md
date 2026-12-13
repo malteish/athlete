@@ -55,8 +55,11 @@ The `morning-notes` view (morning measurement, blind mode) has one row per measu
 figures that are not valid are empty. `note_written_blind` is the note as written while the values were hidden;
 `note_later` is the note as changed afterwards (for a measurement not taken blind: its note). The `feeling_*`
 columns do the same for the 5-point feeling rating (1 very bad, 2 bad, 3 okay, 4 good, 5 very good); an empty
-cell means no rating, never the middle point, and an empty `feeling_later` with a `feeling_later_at` means the
-rating was cleared then. The view is offered for export only while blind mode is off.
+cell means no rating, never the middle point. Whether the rating was changed later is decided by its time: with a
+`feeling_later_at`, `feeling_later` is the rating from then on – also when it was changed back to the blind rating –
+and empty only when the rating was cleared then; without one, nothing changed after the values could be seen. For a
+measurement not taken blind, `feeling_later` is its rating and `feeling_later_at` when it was last given or changed.
+The view is offered for export only while blind mode is off.
 
 Running and walking minutes: with an interval program, its steps decide (rest counts as neither and not as
 aerobic); time beyond the program, and sessions without one, count by sport. Hiking counts as walking. Aerobic is

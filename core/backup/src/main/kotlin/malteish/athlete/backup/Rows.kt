@@ -58,8 +58,9 @@ object RowCodec {
             if (e is JsonNull) return@map SqlValue.Null
             val p = e as? JsonPrimitive ?: throw BackupException(BackupException.Kind.CORRUPT, "nested value in ${c.name}")
             when (affinity(c.type)) {
-                "INTEGER" -> SqlValue.Integer(p.longOrNull ?: bad(c))
-                "REAL" -> SqlValue.Real(p.doubleOrNull ?: bad(c))
+                // A number must be a JSON number: the parser would also read the string "3" as one.
+                "INTEGER" -> SqlValue.Integer(p.takeUnless { it.isString }?.longOrNull ?: bad(c))
+                "REAL" -> SqlValue.Real(p.takeUnless { it.isString }?.doubleOrNull ?: bad(c))
                 "BLOB" -> SqlValue.Blob(
                     if (p.isString) runCatching { Base64.getDecoder().decode(p.content) }.getOrElse { bad(c) } else bad(c),
                 )

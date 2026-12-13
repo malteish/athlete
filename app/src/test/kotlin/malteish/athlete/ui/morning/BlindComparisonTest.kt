@@ -110,6 +110,18 @@ class BlindComparisonTest {
     }
 
     @Test
+    fun changedBackToTheBlindRatingIsExportedAsAChangeNotAsAClearing() {
+        // 2 given blind, changed to 4 after the values could be seen, then back to 2.
+        val rows = listOf(row("back", 0, 7, blind = true, feeling = 2, blindFeeling = 2, blindFeelingUtcMs = ms(0, 7, 2), feelingEditedUtcMs = ms(3, 9)))
+        val table = BlindComparison.table(rows, today = day0.plusDays(5), zone = zone)
+        fun col(name: String) = table.columns.indexOfFirst { it.name == name }
+        assertEquals(
+            listOf("2", "2027-03-01 07:02", "2", "2027-03-04 09:00"),
+            listOf("feeling_given_blind", "feeling_given_blind_at", "feeling_later", "feeling_later_at").map { table.rows[0][col(it)] },
+        )
+    }
+
+    @Test
     fun baselinePositionOnceEnoughReferenceDaysExist() {
         // 28 days of the same protocol: reference 21 days, recent 7.
         val rows = (0L until 28L).map { d -> row("d$d", d, 7, ln = if (d < 21) 4.0 + (d % 3) * 0.01 else 3.0) }

@@ -45,12 +45,15 @@ class BlindModeTest {
         val writes = mutableListOf<String?>()
         var hold: CompletableDeferred<Unit>? = null
         var fail = false
+        var failNotes = false
+        var failFeelings = false
+        var failFeelingValue: Int? = null
 
         override suspend fun read(id: String) = rows[id]
 
         override suspend fun write(id: String, fields: NoteFields) {
             hold?.await()
-            if (fail) error("disk full")
+            if (fail || failNotes) error("disk full")
             writes += fields.note
             rows[id] = fields to rows.getValue(id).second
         }
@@ -59,7 +62,7 @@ class BlindModeTest {
 
         override suspend fun writeFeeling(id: String, fields: FeelingFields) {
             hold?.await()
-            if (fail) error("disk full")
+            if (fail || failFeelings || (failFeelingValue != null && fields.feeling == failFeelingValue)) error("disk full")
             writes += "feeling=${fields.feeling}"
             feelings[id] = fields
         }
@@ -414,6 +417,180 @@ class BlindModeTest {
             val w = writer(notes, mode, scope)
             withTimeout(5_000) { w.saveFeeling("m", 3).await() }
             assertEquals(FeelingFields(3, null, null, 100), notes.feelings.getValue("m"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aRatingGivenWhileARevealWaitsIsStoredBlindBeforeValuesShowOrKeepsThemHidden() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val settings = FakeSettings("on:p1")
+            val mode = HrvBlindMode(settings)
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.hold = CompletableDeferred()
+            val busy = w.save("m", "slept badly") // the writer is busy
+            val reveal = async(Dispatchers.Default) { w.setBlind(false) } // "show values" confirmed
+            Thread.sleep(50)
+            // Values are still hidden: a rating given now counts as blind, and its write will fail.
+            assertEquals(BlindMode.On("p1"), mode.mode.value)
+            notes.failFeelings = true
+            val rated = w.saveFeeling("m", 2)
+            notes.hold!!.complete(Unit)
+            withTimeout(5_000) { assertTrue(busy.await().isSuccess) }
+            withTimeout(5_000) { assertTrue(rated.await().isFailure) }
+            assertTrue(withTimeout(5_000) { reveal.await() }.isFailure, "refused: the blind rating is not stored")
+            assertEquals(BlindMode.On("p1"), mode.mode.value)
+            assertEquals("on:p1", settings.values[HrvBlindMode.KEY])
+            // Saved again once storage works: still the blind rating, with the time it was given; then values show.
+            notes.failFeelings = false
+            assertTrue(withTimeout(5_000) { w.saveFeeling("m", 2).await() }.isSuccess)
+            assertEquals(FeelingFields(2, 2, 101, null), notes.feelings.getValue("m"))
+            assertTrue(withTimeout(5_000) { w.setBlind(false) }.isSuccess)
+            assertEquals(BlindMode.Off, mode.mode.value)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aNoteGivenWhileARevealWaitsIsStoredBlindBeforeValuesShowOrKeepsThemHidden() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val settings = FakeSettings("on:p1")
+            val mode = HrvBlindMode(settings)
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.hold = CompletableDeferred()
+            val busy = w.saveFeeling("m", 3)
+            val reveal = async(Dispatchers.Default) { w.setBlind(false) }
+            Thread.sleep(50)
+            notes.failNotes = true
+            val noted = w.save("m", "legs heavy")
+            notes.hold!!.complete(Unit)
+            withTimeout(5_000) { assertTrue(busy.await().isSuccess) }
+            withTimeout(5_000) { assertTrue(noted.await().isFailure) }
+            assertTrue(withTimeout(5_000) { reveal.await() }.isFailure)
+            assertEquals(BlindMode.On("p1"), mode.mode.value)
+            // Without a failure the reveal waits for it and the note is the blind note.
+            notes.failNotes = false
+            notes.hold = CompletableDeferred()
+            val again = async(Dispatchers.Default) { w.setBlind(false) }
+            Thread.sleep(50)
+            val later = w.save("m", "legs heavy, slept badly")
+            assertEquals(BlindMode.On("p1"), mode.mode.value)
+            notes.hold!!.complete(Unit)
+            withTimeout(5_000) { assertTrue(later.await().isSuccess) }
+            assertTrue(withTimeout(5_000) { again.await() }.isSuccess)
+            assertEquals(BlindMode.Off, mode.mode.value)
+            assertEquals("legs heavy, slept badly", notes.rows.getValue("m").first.blindNote)
+            assertNull(notes.rows.getValue("m").first.noteEditedUtcMs)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aRetryKeepsTheBlindClassificationOfTheFailedSubmission() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val mode = HrvBlindMode(FakeSettings("on:p1"))
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.fail = true
+            assertTrue(withTimeout(5_000) { w.saveFeeling("m", 4).await() }.isFailure)
+            assertTrue(withTimeout(5_000) { w.save("m", "tired").await() }.isFailure)
+            // Whatever made the values visible meanwhile (the writer itself refuses to), a retry stays blind.
+            mode.set(false)
+            notes.fail = false
+            assertTrue(withTimeout(5_000) { w.saveFeeling("m", 4).await() }.isSuccess)
+            assertTrue(withTimeout(5_000) { w.save("m", "tired").await() }.isSuccess)
+            assertEquals(FeelingFields(4, 4, 100, null), notes.feelings.getValue("m"))
+            assertEquals(NoteFields("tired", "tired", 101, null), notes.rows.getValue("m").first)
+            // A different value is a new submission, classified now.
+            assertTrue(withTimeout(5_000) { w.saveFeeling("m", 5).await() }.isSuccess)
+            assertEquals(FeelingFields(5, 4, 100, 104), notes.feelings.getValue("m"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun afterQuickTapsAndADiscardThePickerShowsTheStoredRating() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val mode = HrvBlindMode(FakeSettings("on:p1"))
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.hold = CompletableDeferred()
+            notes.failFeelingValue = 4
+            val first = w.submitFeeling("m", 2)
+            val second = w.submitFeeling("m", 4) // tapped before the first write finished
+            notes.hold!!.complete(Unit)
+            withTimeout(5_000) { assertTrue(first.done.await().isSuccess) }
+            withTimeout(5_000) { assertTrue(second.done.await().isFailure) }
+            val loaded: Int? = null // as loaded when the screen opened
+            assertEquals(FeelingPickerState(4, FeelingPickerState.Status.FAILED), feelingPickerState("m", loaded, w.storedFeelings.value, second.seq, w.feelingWrites.value["m"]))
+            withTimeout(5_000) { w.discardFeeling("m").await() }
+            assertEquals(2, notes.feelings.getValue("m").feeling)
+            assertEquals(FeelingPickerState(2, FeelingPickerState.Status.NONE), feelingPickerState("m", loaded, w.storedFeelings.value, second.seq, w.feelingWrites.value["m"]))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun afterARestartThePickerShowsExactlyWhatIsStored() {
+        // A failed pick of 4 is gone with the process: nothing of it is kept, the picker shows the stored rating.
+        assertEquals(FeelingPickerState(null, FeelingPickerState.Status.NONE), feelingPickerState("m", null, emptyMap(), null, null))
+        assertEquals(FeelingPickerState(3, FeelingPickerState.Status.NONE), feelingPickerState("m", 3, emptyMap(), null, null))
+        // A submission that is not the picker's own does not change what it shows.
+        assertEquals(FeelingPickerState(3, FeelingPickerState.Status.NONE), feelingPickerState("m", 3, emptyMap(), null, FeelingWrite(7, 4, NoteWrite.Status.FAILED)))
+        // What the writer stored in this process wins over a stale load, also "none".
+        assertEquals(FeelingPickerState(null, FeelingPickerState.Status.NONE), feelingPickerState("m", 3, mapOf("m" to null), null, null))
+        assertEquals(FeelingPickerState(5, FeelingPickerState.Status.SAVING), feelingPickerState("m", 3, emptyMap(), 8, FeelingWrite(8, 5, NoteWrite.Status.SAVING)))
+    }
+
+    @Test
+    fun changedBackToTheBlindRatingIsStillALaterChange() {
+        val blind = BlindNotes.updateFeeling(noFeeling, 2, stillBlind = true, nowUtcMs = 10)
+        val changed = BlindNotes.updateFeeling(blind, 4, stillBlind = false, nowUtcMs = 20)
+        val back = BlindNotes.updateFeeling(changed, 2, stillBlind = false, nowUtcMs = 30)
+        assertEquals(FeelingFields(2, 2, 10, 30), back)
+        assertEquals(2, BlindNotes.laterFeeling(back, blind = true), "not empty: that would read as cleared")
+        assertEquals(FeelingHistory.BlindThenChanged(2, 10, 2, 30), FeelingHistory.of(back, blindMeasurement = true))
+    }
+
+    @Test
+    fun feelingHistoryStatesEveryCase() {
+        assertEquals(FeelingHistory.None, FeelingHistory.of(noFeeling, blindMeasurement = true))
+        assertEquals(FeelingHistory.None, FeelingHistory.of(noFeeling, blindMeasurement = false))
+        assertEquals(FeelingHistory.Plain(3), FeelingHistory.of(FeelingFields(3, null, null, 5), blindMeasurement = false))
+        assertEquals(FeelingHistory.BlindOnly(2, 10), FeelingHistory.of(FeelingFields(2, 2, 10, null), blindMeasurement = true))
+        assertEquals(FeelingHistory.BlindThenChanged(2, 10, 4, 20), FeelingHistory.of(FeelingFields(4, 2, 10, 20), blindMeasurement = true))
+        // Cleared later: not the same as never cleared.
+        assertEquals(FeelingHistory.BlindThenCleared(2, 10, 30), FeelingHistory.of(FeelingFields(null, 2, 10, 30), blindMeasurement = true))
+        assertNull(BlindNotes.laterFeeling(FeelingFields(null, 2, 10, 30), blind = true))
+        // Taken blind, rated only after the blind period: with the time it was given.
+        assertEquals(FeelingHistory.AfterReveal(5, 40), FeelingHistory.of(FeelingFields(5, null, null, 40), blindMeasurement = true))
+        // Blind rating cleared within the blind period, then given later.
+        assertEquals(FeelingHistory.AfterReveal(4, 50), FeelingHistory.of(FeelingFields(4, null, 10, 50), blindMeasurement = true))
+        assertEquals(FeelingHistory.None, FeelingHistory.of(FeelingFields(null, null, 10, null), blindMeasurement = true))
+    }
+
+    @Test
+    fun aRevealWithNothingPendingSwitchesAndAnUnreadableSettingStillSwitches() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val settings = FakeSettings("garbage")
+            val mode = HrvBlindMode(settings)
+            val w = writer(FakeNotes(), mode, scope)
+            assertEquals(BlindMode.Loading, mode.current())
+            assertTrue(withTimeout(5_000) { w.setBlind(false) }.isSuccess)
+            assertEquals("off", settings.values[HrvBlindMode.KEY])
+            assertEquals(BlindMode.Off, mode.mode.value)
         } finally {
             scope.cancel()
         }

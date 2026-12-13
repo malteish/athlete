@@ -536,6 +536,50 @@ class DatabaseDumpTest {
         target.close()
     }
 
+    @Test
+    fun aBackupWithAFeelingRatingOutsideTheScaleIsRefused() = runTest {
+        val source = open("feeling-src.db")
+        createFromSchema(source, AppDatabase.VERSION)
+        fill(source, withV4 = true)
+        val bytes = backup(source, null)
+        source.close()
+        // Each case edits one value in the extracted rows file, as a hand-edited or broken backup would have it.
+        val cases = listOf(
+            "\"feeling\":4" to "\"feeling\":6",
+            "\"feeling\":4" to "\"feeling\":0",
+            "\"feeling\":4" to "\"feeling\":\"3\"",
+            "\"feeling\":4" to "\"feeling\":2.5",
+            "\"blind_feeling\":2" to "\"blind_feeling\":6",
+            "\"blind_feeling\":2" to "\"blind_feeling\":0",
+            "\"blind_feeling\":2" to "\"blind_feeling\":\"3\"",
+            "\"blind_feeling\":2" to "\"blind_feeling\":2.5",
+        )
+        for ((i, case) in cases.withIndex()) {
+            val (from, to) = case
+            val extracted = File(tmp, "xf$i")
+            val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+            val file = File(extracted, summary.manifest.database.tables.first { it.name == "morning_measurement" }.file)
+            val text = file.readText()
+            check(from in text) { "fixture lacks $from" }
+            file.writeText(text.replace(from, to))
+            val target = open("feeling-target-$i.db")
+            // Refused while loading (not a JSON number) or by the check that follows it, as the restore runs both.
+            val refused = runCatching {
+                DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+                DatabaseDump.referenceProblem(target)?.let { throw BackupException(BackupException.Kind.CORRUPT, it) }
+            }.exceptionOrNull()
+            assertEquals(BackupException.Kind.CORRUPT, (refused as? BackupException)?.kind, "$to must be refused")
+            target.close()
+        }
+        // Unchanged, the same backup restores.
+        val extracted = File(tmp, "xf-ok")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        val target = open("feeling-target-ok.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        assertNull(DatabaseDump.referenceProblem(target))
+        target.close()
+    }
+
     private fun blindSetting(c: SQLiteConnection): String? =
         c.prepare("SELECT value FROM setting WHERE `key` = 'hrv_blind_mode'").use { if (it.step()) it.getText(0) else null }
 
