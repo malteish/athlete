@@ -1,27 +1,38 @@
 package malteish.athlete.ui.morning
 
 import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import malteish.athlete.R
 import malteish.athlete.data.MorningDao
 import malteish.athlete.data.MorningListRow
 import malteish.athlete.hrv.MorningProtocol
+import malteish.athlete.morning.BlindMode
+import malteish.athlete.morning.BlindNoteWriter
+import malteish.athlete.morning.BlindResultView
+import malteish.athlete.morning.HrvBlindMode
 import malteish.athlete.morning.MorningDetails
+import malteish.athlete.morning.MorningLive
 import malteish.athlete.morning.MorningEngine
 import malteish.athlete.morning.MorningPrefs
 import malteish.athlete.morning.MorningRepository
 import malteish.athlete.morning.MorningService
 import malteish.athlete.morning.MorningSettings
+import malteish.athlete.morning.NoteWrite
 import malteish.athlete.morning.VersionedProtocol
+import malteish.athlete.morning.hidesValues
+import malteish.athlete.morning.withoutValues
 import malteish.athlete.recording.RecordingEngine
 import malteish.athlete.sensor.HeartRateSensor
 
@@ -31,11 +42,18 @@ class MorningViewModel @Inject constructor(
     private val engine: MorningEngine,
     private val repository: MorningRepository,
     private val prefs: MorningPrefs,
+    private val blindMode: HrvBlindMode,
+    private val blindWriter: BlindNoteWriter,
     dao: MorningDao,
     sensor: HeartRateSensor,
     recording: RecordingEngine,
 ) : ViewModel() {
-    val live = engine.live
+    /** HRV blind mode (spec 3.11); [BlindMode.Loading] hides values too. */
+    val blind: StateFlow<BlindMode> = blindMode.mode
+
+    /** The running measurement; without heart rate, intervals and quality figures while values are hidden. */
+    val live: StateFlow<MorningLive> = combine(engine.live, blindMode.mode) { l, m -> if (m.hidesValues) l.withoutValues() else l }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, engine.live.value.let { if (blindMode.mode.value.hidesValues) it.withoutValues() else it })
     val sensorStatus = sensor.status
 
     /** A running training session; a morning measurement is not started alongside it. */
@@ -47,7 +65,10 @@ class MorningViewModel @Inject constructor(
     val protocols: StateFlow<List<VersionedProtocol>> = repository.observeProtocols()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val list: StateFlow<List<MorningListRow>?> = dao.observeList()
+    /** Ended measurements, newest first; without figures while values are hidden. */
+    val list: StateFlow<List<MorningListRow>?> = combine(dao.observeList(), blindMode.mode) { rows, m ->
+        if (m.hidesValues) rows.map { it.withoutValues() } else rows
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _settings = MutableStateFlow(MorningSettings())
@@ -81,10 +102,35 @@ class MorningViewModel @Inject constructor(
         viewModelScope.launch { onSaved(repository.saveProtocol(protocol)) }
     }
 
-    suspend fun details(id: String): MorningDetails? = repository.details(id)
+    /** Figures of one measurement; null while values are hidden (the blind view uses [blindView]). */
+    suspend fun details(id: String): MorningDetails? =
+        if (blindMode.current().hidesValues) null else repository.details(id)
 
-    fun setNote(id: String, note: String) {
-        viewModelScope.launch { repository.setNote(id, note) }
+    suspend fun blindView(id: String): BlindResultView? = repository.blindView(id)
+
+    /**
+     * Saves the note in order with every other note write and blind-mode switch; classified by the mode now. Returns
+     * the submission's number, under which its outcome appears in [noteWrites]; the write finishes even when the
+     * screen is left.
+     */
+    fun saveNote(id: String, note: String): Long = blindWriter.submit(id, note).seq
+
+    /** The latest note submission per measurement with its outcome, so an editor shows the state of its own. */
+    val noteWrites: StateFlow<Map<String, NoteWrite>> = blindWriter.writes
+
+    /** Drops a failed note write, so it no longer keeps the values hidden. */
+    fun discardNote(id: String) {
+        blindWriter.discard(id)
+    }
+
+    /**
+     * Switching off waits for notes still being saved, so they count as written blind; with a note that could not be
+     * stored, the values stay hidden and a message says why.
+     */
+    fun setBlind(on: Boolean) {
+        viewModelScope.launch {
+            if (blindWriter.setBlind(on).isFailure) Toast.makeText(context, R.string.blind_reveal_blocked, Toast.LENGTH_LONG).show()
+        }
     }
 
     fun delete(id: String, onDone: () -> Unit) {

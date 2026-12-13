@@ -16,11 +16,29 @@ data class DailyValue(val date: LocalDate, val protocolVersion: Int, val value: 
 
 /** The first valid measurement of each local date represents it; later ones that day are shown, not used. */
 fun firstValidPerDay(measurements: List<DayMeasurement>): List<DailyValue> =
+    representatives(measurements).map { DailyValue(it.date, it.protocolVersion, it.value!!) }
+
+/** The measurement that represents each day (see [firstValidPerDay]), by date. */
+private fun representatives(measurements: List<DayMeasurement>): List<DayMeasurement> =
     measurements.filter { it.value != null }
         .sortedBy { it.startUtcMs }
         .groupBy { it.date }
-        .map { (date, list) -> DailyValue(date, list.first().protocolVersion, list.first().value!!) }
+        .map { (_, list) -> list.first() }
         .sortedBy { it.date }
+
+/**
+ * The measurements whose value the baseline of their own day uses: the day's representative ([firstValidPerDay]),
+ * if its protocol is the one in effect that day in [days] (the output of [baseline]). On a day where a later
+ * measurement changed the protocol, the representative belongs to the old protocol and is not used – the same rule
+ * [baseline] applies ([usedFor]).
+ */
+fun countedForBaseline(measurements: List<DayMeasurement>, days: List<BaselineDay>): Set<DayMeasurement> {
+    val byDate = days.associateBy { it.date }
+    return representatives(measurements).filter { m -> byDate[m.date]?.let { usedFor(m.protocolVersion, it.protocolVersion) } == true }.toSet()
+}
+
+/** Whether a day value of [valueProtocol] enters the baseline of a day whose protocol in effect is [dayProtocol]. */
+internal fun usedFor(valueProtocol: Int, dayProtocol: Int): Boolean = valueProtocol == dayProtocol
 
 /** Measurements whose protocol differs from the one before them (in time order): where the protocol changed. */
 fun protocolChanges(measurements: List<DayMeasurement>): List<DayMeasurement> {
@@ -110,7 +128,7 @@ fun baseline(
         val recentStart = d.minusDays(params.recentDays - 1L)
         val referenceEnd = recentStart.minusDays(1)
         val referenceStart = recentStart.minusDays(params.referenceDays.toLong())
-        val same = sorted.filter { it.protocolVersion == protocol }
+        val same = sorted.filter { usedFor(it.protocolVersion, protocol) }
         val recent = same.filter { !it.date.isBefore(recentStart) && !it.date.isAfter(d) }.map { it.value }
         val reference = same.filter { !it.date.isBefore(referenceStart) && !it.date.isAfter(referenceEnd) }.map { it.value }
         val recentMean = if (recent.size >= params.minRecentValues) recent.average() else null

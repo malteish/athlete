@@ -426,6 +426,7 @@ class BackupManager @Inject constructor(
                 }
                 File(archive, "db").deleteRecursively()
                 migrate(dbFile)
+                // Blind mode is decided at the switch, from the database then replaced (BlindRestore.atSwitch).
                 File(staged, READY).writeText(preview.manifest.createdUtcMs.toString())
             } catch (e: Throwable) {
                 staged.deleteRecursively()

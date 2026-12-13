@@ -91,8 +91,11 @@ class MorningRepository @Inject constructor(private val dao: MorningDao) {
         dao.outdated(RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION).forEach { computeAndStore(it) }
     }
 
-    suspend fun setNote(id: String, note: String?) = withContext(Dispatchers.IO) {
-        dao.setNote(id, note?.trim()?.takeIf { it.isNotEmpty() })
+    /** The validity of a measurement without any figure, for blind mode; null if it does not exist. */
+    suspend fun blindView(id: String): BlindResultView? = withContext(Dispatchers.IO) {
+        val m = dao.measurement(id) ?: return@withContext null
+        val r = dao.result(id)
+        BlindResultView(m, dao.protocol(m.protocolVersion)?.toVersioned(), BlindOutcome.of(r?.validity, r?.noContactCount))
     }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.deleteMeasurement(id) }

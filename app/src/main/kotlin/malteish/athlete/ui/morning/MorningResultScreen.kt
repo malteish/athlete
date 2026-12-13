@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +38,7 @@ import malteish.athlete.morning.MeasurementState
 import malteish.athlete.morning.MorningDetails
 import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
+import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.LocalNavigator
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
@@ -52,11 +52,14 @@ import malteish.athlete.ui.chart.SeriesEmphasis
 import malteish.athlete.ui.chart.SeriesStyle
 import malteish.athlete.ui.chart.TimeSeriesChart
 import malteish.athlete.ui.chart.rememberChartViewport
-import malteish.athlete.ui.rememberKeepAboveKeyboard
 
 /** The result of one morning measurement: figures with their origin, validity, corrections and the RR chart. */
 @Composable
 fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
+    if (LocalHrvHidden.current) {
+        BlindResultScreen(id, vm, onDeleted)
+        return
+    }
     val details by produceState<MorningDetails?>(null, id) { value = vm.details(id) }
     val d = details
     if (d == null) {
@@ -150,16 +153,8 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
             }
         }
         SectionCard(stringResource(R.string.morning_note)) {
-            var note by rememberSaveable(id) { mutableStateOf(d.measurement.note.orEmpty()) }
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard(below = 56.dp)),
-                placeholder = { Text(stringResource(R.string.morning_note_hint)) },
-            )
-            if (note != d.measurement.note.orEmpty()) {
-                TextButton(onClick = { vm.setNote(id, note) }) { Text(stringResource(R.string.morning_note_save)) }
-            }
+            BlindNoteLines(d.measurement, zone)
+            NoteEditor(id, d.measurement.note, vm, saveOnLeave = false)
         }
         Muted(stringResource(R.string.morning_versions, RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION, BaselineParams.VERSION))
         OutlinedButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.morning_delete)) }
@@ -177,6 +172,20 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
+    }
+}
+
+/** For a measurement taken blind: the note as written blind and, if it changed since, when (spec 3.11). */
+@Composable
+private fun BlindNoteLines(m: malteish.athlete.data.MorningMeasurementEntity, zone: ZoneId) {
+    if (m.blindPeriod == null) return
+    Muted(stringResource(R.string.blind_taken))
+    val at = m.blindNoteUtcMs ?: return
+    if (m.note != m.blindNote) {
+        Text(stringResource(R.string.blind_note_original, Format.dateTime(at, zone), m.blindNote ?: "–"), style = MaterialTheme.typography.bodyMedium)
+        m.noteEditedUtcMs?.let { Muted(stringResource(R.string.blind_note_edited, Format.dateTime(it, zone))) }
+    } else {
+        Muted(stringResource(R.string.blind_note_unchanged, Format.dateTime(at, zone)))
     }
 }
 

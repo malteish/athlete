@@ -36,6 +36,7 @@ import malteish.athlete.training.ZoneResult
 import malteish.athlete.training.ZoneSet
 import malteish.athlete.training.Zones
 import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.HrvValues
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -281,9 +282,12 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
         Text(stringResource(R.string.zone_rest_max), style = MaterialTheme.typography.titleSmall)
         Muted(stringResource(R.string.zone_rest_max_hint, ZoneParams.REST_RANGE.first, ZoneParams.REST_RANGE.last, ZoneParams.MAX_RANGE.first, ZoneParams.MAX_RANGE.last, ZoneParams.MIN_RESERVE_BPM))
         PlanTextField(stringResource(R.string.zone_rest), rest, { rest = it.take(3) }, number = true)
-        restingOffer?.let { o ->
-            Muted(stringResource(R.string.zone_rest_offer, o.bpm, o.measurements, dateText(o.from), dateText(o.to)))
-            OutlinedButton(onClick = { rest = o.bpm.toString() }) { Text(stringResource(R.string.zone_rest_offer_apply, o.bpm)) }
+        // The offer comes from the morning measurement: hidden in blind mode (spec 3.11), including its button.
+        HrvValues {
+            restingOffer?.let { o ->
+                Muted(stringResource(R.string.zone_rest_offer, o.bpm, o.measurements, dateText(o.from), dateText(o.to)))
+                OutlinedButton(onClick = { rest = o.bpm.toString() }) { Text(stringResource(R.string.zone_rest_offer_apply, o.bpm)) }
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ChoiceChip(!tanaka, onClick = { tanaka = false }, label = { Text(stringResource(R.string.zone_max_entered)) })

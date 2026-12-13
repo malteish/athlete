@@ -2,6 +2,7 @@ package malteish.athlete.ui
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import malteish.athlete.R
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import malteish.athlete.backup.BackupManager
@@ -37,6 +39,8 @@ import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
 import malteish.athlete.recording.Announcer
 import malteish.athlete.recording.GpsLocationSource
+import malteish.athlete.morning.BlindNoteWriter
+import malteish.athlete.morning.HrvBlindMode
 import malteish.athlete.morning.MorningEngine
 import malteish.athlete.recording.GpxWriter
 import malteish.athlete.recording.RawStreamStore
@@ -63,8 +67,20 @@ class AppViewModel @Inject constructor(
     private val announcer: Announcer,
     private val backups: BackupManager,
     morning: MorningEngine,
+    blindMode: HrvBlindMode,
+    private val blindWriter: BlindNoteWriter,
 ) : ViewModel() {
     val live = engine.live
+
+    /** HRV blind mode (spec 3.11), for the whole app. */
+    val hrvBlind = blindMode.mode
+
+    /** Switching off waits for notes still being saved, so they count as written blind (spec 3.11). */
+    fun setHrvBlind(on: Boolean) {
+        viewModelScope.launch {
+            if (blindWriter.setBlind(on).isFailure) Toast.makeText(context, R.string.blind_reveal_blocked, Toast.LENGTH_LONG).show()
+        }
+    }
 
     /** A running morning measurement; a session does not start alongside it. */
     val morningLive = morning.live

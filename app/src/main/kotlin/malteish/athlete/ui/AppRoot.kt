@@ -42,7 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
+import malteish.athlete.morning.hidesValues
 import malteish.athlete.ui.morning.MorningMeasureScreen
+import malteish.athlete.ui.morning.MorningNotesScreen
 import malteish.athlete.ui.plan.AbilitiesScreen
 import malteish.athlete.ui.plan.CalendarScreen
 import malteish.athlete.ui.plan.EvaluationExportScreen
@@ -91,6 +93,7 @@ sealed interface Route {
     data class MorningResult(val id: String) : Route
     data object MorningTrend : Route
     data object MorningProtocol : Route
+    data object MorningNotes : Route
     data class Workout(val id: String) : Route
     data class ExerciseDetail(val ref: String) : Route
     data object Catalogue : Route
@@ -141,6 +144,7 @@ sealed interface Route {
         is MorningResult -> "morning-result:$id"
         MorningTrend -> "morning-trend"
         MorningProtocol -> "morning-protocol"
+        MorningNotes -> "morning-notes"
         is Workout -> "workout:$id"
         is ExerciseDetail -> "exercise:$ref"
         Catalogue -> "catalogue"
@@ -188,6 +192,7 @@ sealed interface Route {
             s.startsWith("morning-result:") -> MorningResult(s.removePrefix("morning-result:"))
             s == "morning-trend" -> MorningTrend
             s == "morning-protocol" -> MorningProtocol
+            s == "morning-notes" -> MorningNotes
             s.startsWith("workout:") -> Workout(s.removePrefix("workout:"))
             s.startsWith("exercise:") -> ExerciseDetail(s.removePrefix("exercise:"))
             s == "catalogue" -> Catalogue
@@ -263,6 +268,16 @@ fun rememberNavigator(): Navigator {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int, openMorningRequests: Int = 0) {
+    // HRV blind mode (spec 3.11): one value for the whole app; hidden while the setting loads.
+    val blind by app.hrvBlind.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalHrvHidden provides blind.hidesValues) {
+        AppContent(app, navigator, openLiveRequests, openMorningRequests)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppContent(app: AppViewModel, navigator: Navigator, openLiveRequests: Int, openMorningRequests: Int) {
     LaunchedEffect(openLiveRequests) {
         if (openLiveRequests > 0) navigator.push(Route.Live)
     }
@@ -371,6 +386,7 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                 is Route.MorningResult -> MorningResultScreen(route.id, viewModel(), onDeleted = { navigator.back() })
                 Route.MorningTrend -> MorningTrendScreen(viewModel(), navigator)
                 Route.MorningProtocol -> MorningProtocolScreen(viewModel(), onDone = { navigator.back() })
+                Route.MorningNotes -> MorningNotesScreen(viewModel(), viewModel())
                 is Route.Workout -> WorkoutScreen(route.id, viewModel(), navigator)
                 is Route.ExerciseDetail -> ExerciseDetailScreen(route.ref, viewModel(), navigator)
                 Route.Catalogue -> CatalogueScreen(viewModel(), navigator)
@@ -420,6 +436,7 @@ private fun titleOf(route: Route): Int = when (route) {
     is Route.MorningResult -> R.string.morning_result_title
     Route.MorningTrend -> R.string.morning_trend_title
     Route.MorningProtocol -> R.string.morning_protocol
+    Route.MorningNotes -> R.string.blind_compare_title
     is Route.Workout -> R.string.strength_workout_title
     is Route.ExerciseDetail -> R.string.strength_exercise_title
     Route.Catalogue -> R.string.strength_catalogue

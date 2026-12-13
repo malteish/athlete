@@ -60,7 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun dayDao(): DayDao
 
     companion object {
-        const val VERSION = 9
+        const val VERSION = 10
         const val FILE_NAME = "athlete.db"
 
         /** Version 1 had no launch counter. */
@@ -122,7 +122,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+        /**
+         * Version 10 adds HRV blind mode to the morning measurement: the blind period it was taken in, and the note as
+         * written blind beside later edits. Existing measurements count as not blind; their notes stay as they are.
+         */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                MIGRATION_9_10_SQL.forEach(connection::execSQL)
+            }
+        }
+
+        val MIGRATIONS = arrayOf<Migration>(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+        )
     }
 }
 
@@ -204,4 +216,12 @@ internal val MIGRATION_8_9_SQL = listOf(
     "CREATE TABLE `benchmark_version` (`benchmark_id` TEXT NOT NULL, `version` INTEGER NOT NULL, `setup` TEXT NOT NULL, `side` TEXT, `equipment` TEXT, `stop_condition` TEXT NOT NULL, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`benchmark_id`, `version`))",
     "CREATE TABLE `benchmark_result` (`id` TEXT NOT NULL, `benchmark_id` TEXT NOT NULL, `version` INTEGER NOT NULL, `local_date` TEXT NOT NULL, `value` REAL NOT NULL, `note` TEXT, `created_utc_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))",
     "CREATE INDEX `index_benchmark_result_benchmark_id` ON `benchmark_result` (`benchmark_id`)",
+)
+
+/** Blind mode of the morning measurement; must match `schemas/…/10.json` (MigrationTest checks that). */
+internal val MIGRATION_9_10_SQL = listOf(
+    "ALTER TABLE `morning_measurement` ADD COLUMN `blind_period` TEXT",
+    "ALTER TABLE `morning_measurement` ADD COLUMN `blind_note` TEXT",
+    "ALTER TABLE `morning_measurement` ADD COLUMN `blind_note_utc_ms` INTEGER",
+    "ALTER TABLE `morning_measurement` ADD COLUMN `note_edited_utc_ms` INTEGER",
 )

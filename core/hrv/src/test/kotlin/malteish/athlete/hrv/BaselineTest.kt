@@ -130,4 +130,21 @@ class BaselineTest {
         assertEquals(2.0, median(listOf(3.0, 1.0, 2.0)), 0.0)
         assertEquals(2.5, median(listOf(4.0, 1.0, 2.0, 3.0)), 0.0)
     }
+
+    @Test
+    fun countedMeasurementFollowsTheProtocolInEffect() {
+        fun m(n: Long, hour: Int, value: Double?, protocol: Int) = DayMeasurement(day(n), day(n).toEpochDay() * 86_400_000L + hour * 3_600_000L, protocol, value)
+        val firstDay = m(0, 7, 4.0, 1)
+        val oldProtocol = m(1, 6, 4.1, 1) // first valid of day 1 ...
+        val newProtocol = m(1, 8, 4.2, 2) // ... but a later measurement that day changes the protocol
+        val secondOfDay = m(2, 9, 4.3, 2)
+        val firstOfDay = m(2, 7, 4.4, 2)
+        val all = listOf(firstDay, oldProtocol, newProtocol, secondOfDay, firstOfDay)
+        val days = baseline(firstValidPerDay(all), measurements = all)
+        val counted = countedForBaseline(all, days)
+        // Day 1: protocol 2 is in effect, so the day's first valid value (protocol 1) is not used, and the
+        // protocol-2 measurement is not the day's representative: nothing counts that day.
+        assertEquals(setOf(firstDay, firstOfDay), counted)
+        assertEquals(2, days.single { it.date == day(1) }.protocolVersion)
+    }
 }

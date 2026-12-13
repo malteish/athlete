@@ -58,6 +58,9 @@ fun ProfileScreen(app: AppViewModel, navigator: Navigator) {
         SectionCard(stringResource(R.string.zones_title), Modifier.clickable(role = Role.Button) { navigator.push(Route.Zones) }) {
             Text(stringResource(R.string.zones_profile_hint), style = MaterialTheme.typography.bodyMedium)
         }
+        SectionCard(stringResource(R.string.blind_mode_title)) {
+            BlindModeSwitch(LocalHrvHidden.current, app::setHrvBlind)
+        }
         PermissionsCard()
         SectionCard(stringResource(R.string.profile_storage)) {
             val s = storage

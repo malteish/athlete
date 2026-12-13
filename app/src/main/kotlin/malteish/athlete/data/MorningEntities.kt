@@ -49,7 +49,21 @@ data class MorningMeasurementEntity(
     @ColumnInfo(name = "last_persisted_utc_ms") val lastPersistedUtcMs: Long?,
     @ColumnInfo(name = "sensor_id") val sensorId: String?,
     @ColumnInfo(name = "sensor_name") val sensorName: String?,
+    /** The current note: the one written blind ([blindNote]) or a later edit of it. */
     val note: String?,
+    /**
+     * The blind period ([malteish.athlete.morning.BlindMode.On.period]) the measurement was taken in; null when blind
+     * mode was off (version 10). Its values are unseen while the same period is still on.
+     */
+    @ColumnInfo(name = "blind_period") val blindPeriod: String? = null,
+    /**
+     * The note as written while the values of this blind measurement had not been shown yet, frozen once they could
+     * be seen; [blindNoteUtcMs] is when it was last written so.
+     */
+    @ColumnInfo(name = "blind_note") val blindNote: String? = null,
+    @ColumnInfo(name = "blind_note_utc_ms") val blindNoteUtcMs: Long? = null,
+    /** When [note] was last changed after its values could be seen; null if never (or before version 10). */
+    @ColumnInfo(name = "note_edited_utc_ms") val noteEditedUtcMs: Long? = null,
 )
 
 /** One heart-rate notification of a morning measurement, stored exactly like [HrSampleEntity]. */

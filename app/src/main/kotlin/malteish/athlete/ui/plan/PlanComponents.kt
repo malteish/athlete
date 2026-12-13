@@ -191,10 +191,18 @@ fun decimal(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNul
 
 /**
  * The table view of a stage-3 view (spec 3.8): every row as text, readable without a chart, with selectable rows and
- * CSV export of the selection (all rows when nothing is selected).
+ * CSV export of the selection (all rows when nothing is selected). [headers] and [cell] change only what the screen
+ * shows (e.g. translated headers and status words); the CSV keeps the table's own headers and values.
  */
 @Composable
-fun TableCard(title: String, table: DataTable, fileName: String, vm: PlanViewModel) {
+fun TableCard(
+    title: String,
+    table: DataTable,
+    fileName: String,
+    vm: PlanViewModel,
+    headers: List<String> = table.columns.map { it.header },
+    cell: (row: Int, column: Int, value: String?) -> String = { _, _, v -> v ?: "–" },
+) {
     var selected by rememberSaveable(table.view) { mutableStateOf(listOf<Int>()) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
@@ -208,7 +216,7 @@ fun TableCard(title: String, table: DataTable, fileName: String, vm: PlanViewMod
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("", Modifier.width(48.dp))
-                    table.columns.forEach { Text(it.header, Modifier.width(110.dp).padding(end = 8.dp), style = MaterialTheme.typography.labelMedium) }
+                    headers.forEach { Text(it, Modifier.width(110.dp).padding(end = 8.dp), style = MaterialTheme.typography.labelMedium) }
                 }
                 table.rows.forEachIndexed { i, row ->
                     Row(
@@ -216,7 +224,7 @@ fun TableCard(title: String, table: DataTable, fileName: String, vm: PlanViewMod
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(checked = i in selected, onCheckedChange = { selected = if (it) selected + i else selected - i }, modifier = Modifier.width(48.dp))
-                        row.forEach { Text(it ?: "–", Modifier.width(110.dp).padding(end = 8.dp), style = MaterialTheme.typography.bodySmall) }
+                        row.forEachIndexed { c, v -> Text(cell(i, c, v), Modifier.width(110.dp).padding(end = 8.dp), style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }
