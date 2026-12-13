@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -47,6 +46,7 @@ import malteish.athlete.training.TestKind
 import malteish.athlete.training.TestProblem
 import malteish.athlete.training.Trial
 import malteish.athlete.training.ZoneOffer
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -364,7 +364,7 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
                 if (sessions.isEmpty()) Muted(stringResource(R.string.tests_no_sessions))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     sessions.forEach { a ->
-                        FilterChip(sessionId == a.id, onClick = { sessionId = a.id; date = a.localDate.toString() }, label = {
+                        ChoiceChip(sessionId == a.id, onClick = { sessionId = a.id; date = a.localDate.toString() }, label = {
                             Text(dateText(a.localDate) + " · " + stringResource(Format.sportLabel(a.sport ?: Sport.OTHER)) + " · " + Format.duration(a.activeMs ?: 0))
                         })
                     }
@@ -373,7 +373,7 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
             }
             TestKind.TALK -> {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Sport.entries.forEach { s -> FilterChip(sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) }) }
+                    Sport.entries.forEach { s -> ChoiceChip(sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) }) }
                 }
                 Text(stringResource(R.string.test_talk_text), style = MaterialTheme.typography.bodyLarge)
                 decodeStages(stages).forEachIndexed { i, s ->
@@ -381,7 +381,7 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
                 }
                 PlanTextField(stringResource(R.string.test_talk_bpm), stageBpm, { stageBpm = it.take(3) }, number = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TalkAnswer.entries.forEach { a -> FilterChip(stageAnswer == a, onClick = { stageAnswer = a }, label = { Text(talkAnswerText(a)) }) }
+                    TalkAnswer.entries.forEach { a -> ChoiceChip(stageAnswer == a, onClick = { stageAnswer = a }, label = { Text(talkAnswerText(a)) }) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val bpm = stageBpm.trim().toIntOrNull()?.takeIf { it in 30..250 }
@@ -399,8 +399,8 @@ fun TestEntryScreen(kindName: String, vm: TrainingViewModel, navigator: Navigato
                 PlanTextField(stringResource(R.string.test_weight), weight, { weight = it.take(6) }, number = true)
                 Muted(stringResource(R.string.test_sex_hint))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(sex == RockportSex.MALE, onClick = { sex = RockportSex.MALE }, label = { Text(stringResource(R.string.test_sex_male)) })
-                    FilterChip(sex == RockportSex.FEMALE, onClick = { sex = RockportSex.FEMALE }, label = { Text(stringResource(R.string.test_sex_female)) })
+                    ChoiceChip(sex == RockportSex.MALE, onClick = { sex = RockportSex.MALE }, label = { Text(stringResource(R.string.test_sex_male)) })
+                    ChoiceChip(sex == RockportSex.FEMALE, onClick = { sex = RockportSex.FEMALE }, label = { Text(stringResource(R.string.test_sex_female)) })
                 }
             }
             TestKind.COOPER -> PlanTextField(stringResource(R.string.test_distance), distance, { distance = it.take(6) }, number = true)

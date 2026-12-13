@@ -8,23 +8,63 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 
-/** Dark by default (spec 6). Colours are placeholders until the visual design is settled. */
+private fun c(argb: Long) = Color(argb)
+
+/**
+ * Dark only (spec 6), no dynamic colour. Every Material 3 role is set explicitly so no default (purple-tinted) value
+ * shows up in any component; the values and their contrast ratios are documented in [AthletePalette].
+ */
 private val AthleteDarkColors = darkColorScheme(
-    background = Color(0xFF0B0C0E),
-    surface = Color(0xFF15171A),
-    surfaceVariant = Color(0xFF22252A),
-    surfaceContainer = Color(0xFF15171A),
-    surfaceContainerHigh = Color(0xFF1C1F23),
-    onBackground = Color(0xFFF2F3F5),
-    onSurface = Color(0xFFF2F3F5),
-    onSurfaceVariant = Color(0xFFA6ABB3),
-    primary = Color(0xFFF2F3F5),
-    onPrimary = Color(0xFF0B0C0E),
-    secondaryContainer = Color(0xFF2E3238),
-    onSecondaryContainer = Color(0xFFF2F3F5),
-    error = Color(0xFFFFB4A9),
-    errorContainer = Color(0xFF5C1A12),
-    onErrorContainer = Color(0xFFFFDAD4),
+    primary = c(AthletePalette.TEXT),
+    onPrimary = c(AthletePalette.BACKGROUND),
+    primaryContainer = c(AthletePalette.SELECTED),
+    onPrimaryContainer = c(AthletePalette.TEXT),
+    inversePrimary = c(AthletePalette.SELECTED),
+    secondary = c(AthletePalette.SECONDARY),
+    onSecondary = c(AthletePalette.BACKGROUND),
+    secondaryContainer = c(AthletePalette.SELECTED),
+    onSecondaryContainer = c(AthletePalette.TEXT),
+    tertiary = c(AthletePalette.SECONDARY),
+    onTertiary = c(AthletePalette.BACKGROUND),
+    tertiaryContainer = c(AthletePalette.SELECTED),
+    onTertiaryContainer = c(AthletePalette.TEXT),
+    background = c(AthletePalette.BACKGROUND),
+    onBackground = c(AthletePalette.TEXT),
+    // The plain surface is the page itself (top bar, full-screen dialogs); tiles use surfaceContainer.
+    surface = c(AthletePalette.BACKGROUND),
+    onSurface = c(AthletePalette.TEXT),
+    surfaceVariant = c(AthletePalette.CONTAINER_HIGHEST),
+    onSurfaceVariant = c(AthletePalette.TEXT_MUTED),
+    surfaceTint = c(AthletePalette.TEXT),
+    inverseSurface = c(AthletePalette.INVERSE_SURFACE),
+    inverseOnSurface = c(AthletePalette.CARD),
+    error = c(AthletePalette.ERROR),
+    onError = c(AthletePalette.ON_ERROR),
+    errorContainer = c(AthletePalette.ERROR_CONTAINER),
+    onErrorContainer = c(AthletePalette.ON_ERROR_CONTAINER),
+    outline = c(AthletePalette.OUTLINE),
+    outlineVariant = c(AthletePalette.BORDER),
+    scrim = Color.Black,
+    surfaceBright = c(AthletePalette.SURFACE_BRIGHT),
+    surfaceDim = c(AthletePalette.BACKGROUND),
+    surfaceContainerLowest = c(AthletePalette.CONTAINER_LOWEST),
+    surfaceContainerLow = c(AthletePalette.CONTAINER_LOW),
+    surfaceContainer = c(AthletePalette.CARD),
+    surfaceContainerHigh = c(AthletePalette.CONTAINER_HIGH),
+    surfaceContainerHighest = c(AthletePalette.CONTAINER_HIGHEST),
+    // Fixed roles keep the same tone in light and dark schemes; here light neutral fills with dark text.
+    primaryFixed = c(AthletePalette.INVERSE_SURFACE),
+    primaryFixedDim = c(AthletePalette.SECONDARY),
+    onPrimaryFixed = c(AthletePalette.BACKGROUND),
+    onPrimaryFixedVariant = c(AthletePalette.CARD),
+    secondaryFixed = c(AthletePalette.INVERSE_SURFACE),
+    secondaryFixedDim = c(AthletePalette.SECONDARY),
+    onSecondaryFixed = c(AthletePalette.BACKGROUND),
+    onSecondaryFixedVariant = c(AthletePalette.CARD),
+    tertiaryFixed = c(AthletePalette.INVERSE_SURFACE),
+    tertiaryFixedDim = c(AthletePalette.SECONDARY),
+    onTertiaryFixed = c(AthletePalette.BACKGROUND),
+    onTertiaryFixedVariant = c(AthletePalette.CARD),
 )
 
 @Composable

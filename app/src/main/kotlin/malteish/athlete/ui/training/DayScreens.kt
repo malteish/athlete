@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -39,6 +38,7 @@ import malteish.athlete.plan.PauseKind
 import malteish.athlete.plan.StayReason
 import malteish.athlete.training.DayEntry
 import malteish.athlete.training.DayRepository
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.plan.DateField
@@ -115,8 +115,8 @@ fun DaysScreen(vm: DaysViewModel, plan: PlanViewModel) {
 @Composable
 private fun PauseChips(selected: PauseKind?, onSelect: (PauseKind?) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected == null, onClick = { onSelect(null) }, label = { Text(stringResource(R.string.pause_none)) })
-        PauseKind.entries.forEach { k -> FilterChip(selected == k, onClick = { onSelect(k) }, label = { Text(pauseText(k)) }) }
+        ChoiceChip(selected == null, onClick = { onSelect(null) }, label = { Text(stringResource(R.string.pause_none)) })
+        PauseKind.entries.forEach { k -> ChoiceChip(selected == k, onClick = { onSelect(k) }, label = { Text(pauseText(k)) }) }
     }
 }
 
