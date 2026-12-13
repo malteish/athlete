@@ -280,8 +280,7 @@ fun noteStatus(field: String, stored: String, latestSeq: Long?, write: NoteWrite
         NoteWrite.Status.SAVING -> NoteStatus.SAVING
         NoteWrite.Status.FAILED -> NoteStatus.FAILED
         NoteWrite.Status.STORED -> if (field == own.text.orEmpty()) NoteStatus.SAVED else NoteStatus.UNSAVED
-        NoteWrite.Status.DISCARDED -> NoteStatus.UNSAVED
-        null -> if (field != stored) NoteStatus.UNSAVED else NoteStatus.NONE
+        NoteWrite.Status.DISCARDED, null -> if (field != stored) NoteStatus.UNSAVED else NoteStatus.NONE
     }
 }
 

@@ -311,6 +311,17 @@ class BlindModeTest {
     }
 
     @Test
+    fun discardingWithTheStoredTextInTheFieldLeavesNothingUnsaved() {
+        val e = EditorRun("stored")
+        e.field = "draft"
+        e.submit(1)
+        e.field = "stored" // back to the stored note while the save runs
+        e.outcome(1, "draft", NoteWrite.Status.FAILED)
+        e.outcome(1, "draft", NoteWrite.Status.DISCARDED)
+        assertEquals(NoteStatus.NONE, e.status())
+    }
+
+    @Test
     fun aFailureWhileTheUserClearedTheFieldDoesNotOverwriteIt() {
         val e = EditorRun("stored")
         e.field = "new"

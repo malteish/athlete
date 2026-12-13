@@ -33,6 +33,7 @@ import malteish.athlete.morning.BlindReason
 import malteish.athlete.morning.BlindResultView
 import malteish.athlete.morning.MeasurementState
 import malteish.athlete.morning.NoteStatus
+import malteish.athlete.morning.NoteWrite
 import malteish.athlete.morning.noteStatus
 import malteish.athlete.ui.BlindPlaceholder
 import malteish.athlete.ui.Format
@@ -119,10 +120,13 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
 fun NoteEditor(id: String, stored: String?, vm: MorningViewModel, saveOnLeave: Boolean, minLines: Int = 1) {
     val writes by vm.noteWrites.collectAsStateWithLifecycle()
     val write = writes[id]
-    var note by rememberSaveable(id) { mutableStateOf(if (write != null) write.text.orEmpty() else stored.orEmpty()) }
+    // Only a submission that is not stored yet (still saving, or failed) is taken up again; a stored one is in [stored],
+    // in the form storage keeps it (trimmed, empty as none).
+    val open = write?.takeIf { it.status == NoteWrite.Status.SAVING || it.status == NoteWrite.Status.FAILED }
+    var note by rememberSaveable(id) { mutableStateOf(if (open != null) open.text.orEmpty() else stored.orEmpty()) }
     // The last text handed to the writer: leaving the screen compares with this, so nothing is handed over twice.
     var submitted by rememberSaveable(id) { mutableStateOf(note) }
-    var latest by remember(id) { mutableStateOf(write?.seq) }
+    var latest by remember(id) { mutableStateOf(open?.seq) }
     val typed by rememberUpdatedState(note)
     val last by rememberUpdatedState(submitted)
     if (saveOnLeave) DisposableEffect(id) { onDispose { if (typed != last) vm.saveNote(id, typed) } }
@@ -142,7 +146,11 @@ fun NoteEditor(id: String, stored: String?, vm: MorningViewModel, saveOnLeave: B
             Text(stringResource(R.string.blind_note_failed), color = MaterialTheme.colorScheme.error)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { save() }) { Text(stringResource(R.string.morning_note_save)) }
-                TextButton(onClick = { vm.discardNote(id) }) { Text(stringResource(R.string.blind_note_discard)) }
+                TextButton(onClick = {
+                    vm.discardNote(id)
+                    // What is stored is again the reference: leaving with the stored text in the field saves nothing.
+                    submitted = stored.orEmpty()
+                }) { Text(stringResource(R.string.blind_note_discard)) }
             }
         }
         NoteStatus.SAVING -> Muted(stringResource(R.string.blind_note_saving))
