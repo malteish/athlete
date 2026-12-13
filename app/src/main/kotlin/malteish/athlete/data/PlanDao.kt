@@ -39,23 +39,40 @@ data class EnduranceRow(
     val lastSeq: Long,
 )
 
+const val ENDURANCE_SQL = """
+    SELECT s.id AS id, s.sport AS sport, s.outdoor AS outdoor, s.state AS state, s.start_utc_ms AS startUtcMs,
+           s.end_utc_ms AS endUtcMs, s.time_zone AS timeZone, s.local_date AS localDate, s.manual AS manual,
+           s.program AS program, m.active_ms AS activeMs, m.elapsed_ms AS elapsedMs, $SUMMARY_DISTANCE_SQL AS distanceM,
+           m.avg_hr AS avgHr, m.max_hr AS maxHr, s.last_seq AS lastSeq
+    FROM session s LEFT JOIN session_summary m ON m.session_id = s.id
+    ORDER BY s.start_utc_ms
+"""
+
+const val SESSION_CORRECTIONS_SQL = "SELECT *, rowid AS seq FROM session_correction ORDER BY rowid"
+
+class EnduranceSnapshot(val endurance: List<EnduranceRow>, val corrections: List<StoredCorrection>)
+
 @Dao
 interface PlanDao {
-    @Query(
-        """
-        SELECT s.id AS id, s.sport AS sport, s.outdoor AS outdoor, s.state AS state, s.start_utc_ms AS startUtcMs,
-               s.end_utc_ms AS endUtcMs, s.time_zone AS timeZone, s.local_date AS localDate, s.manual AS manual,
-               s.program AS program, m.active_ms AS activeMs, m.elapsed_ms AS elapsedMs, m.distance_m AS distanceM,
-               m.avg_hr AS avgHr, m.max_hr AS maxHr, s.last_seq AS lastSeq
-        FROM session s LEFT JOIN session_summary m ON m.session_id = s.id
-        ORDER BY s.start_utc_ms
-        """,
-    )
+    @Query(ENDURANCE_SQL)
     fun observeEndurance(): Flow<List<EnduranceRow>>
 
     /** All session corrections in storage order. */
-    @Query("SELECT *, rowid AS seq FROM session_correction ORDER BY rowid")
+    @Query(SESSION_CORRECTIONS_SQL)
     fun observeSessionCorrections(): Flow<List<StoredCorrection>>
+
+    @Query(ENDURANCE_SQL)
+    suspend fun endurance(): List<EnduranceRow>
+
+    @Query(SESSION_CORRECTIONS_SQL)
+    suspend fun sessionCorrections(): List<StoredCorrection>
+
+    /**
+     * Sessions with their summaries and all corrections, read once in one transaction: a consistent, current state
+     * for an export, never a value cached by a flow.
+     */
+    @Transaction
+    suspend fun enduranceSnapshot(): EnduranceSnapshot = EnduranceSnapshot(endurance(), sessionCorrections())
 
     /** First location fix of a session, for the evaluation export's optional start point. */
     @Query("SELECT * FROM location_fix WHERE session_id = :id ORDER BY seq LIMIT 1")
