@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -44,6 +43,7 @@ import malteish.athlete.training.Benchmarks
 import malteish.athlete.training.DayRepository
 import malteish.athlete.training.Direction
 import malteish.athlete.training.Protocol
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
@@ -133,7 +133,7 @@ fun BenchmarkDetailScreen(id: String, vm: BenchmarkViewModel, navigator: Navigat
             OutlinedButton(onClick = { navigator.push(Route.BenchmarkEdit(b.id)) }) { Text(stringResource(R.string.benchmark_edit)) }
         }
         if (b.versions.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            b.versions.forEach { v -> FilterChip(v.number == version.number, onClick = { shown = v.number }, label = { Text(stringResource(R.string.benchmark_version, v.number)) }) }
+            b.versions.forEach { v -> ChoiceChip(v.number == version.number, onClick = { shown = v.number }, label = { Text(stringResource(R.string.benchmark_version, v.number)) }) }
         }
         SectionCard(stringResource(R.string.benchmark_protocol, version.number)) {
             val p = version.protocol
@@ -242,7 +242,7 @@ fun BenchmarkEditScreen(id: String, vm: BenchmarkViewModel, plan: PlanViewModel,
             PlanTextField(stringResource(R.string.benchmark_unit), unit, { unit = it.take(20) })
             Text(stringResource(R.string.benchmark_direction), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Direction.entries.forEach { d -> FilterChip(direction == d, onClick = { direction = d }, label = { Text(directionText(d)) }) }
+                Direction.entries.forEach { d -> ChoiceChip(direction == d, onClick = { direction = d }, label = { Text(directionText(d)) }) }
             }
         } else {
             Muted(stringResource(R.string.benchmark_unit_direction_fixed, b.unit, directionText(b.direction)))
@@ -252,7 +252,7 @@ fun BenchmarkEditScreen(id: String, vm: BenchmarkViewModel, plan: PlanViewModel,
             Text(stringResource(R.string.benchmark_abilities_title), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 catalogAbilities.forEach { a ->
-                    FilterChip(a.ref in abilities, onClick = { abilities = if (a.ref in abilities) abilities - a.ref else abilities + a.ref }, label = { Text(a.name) })
+                    ChoiceChip(a.ref in abilities, onClick = { abilities = if (a.ref in abilities) abilities - a.ref else abilities + a.ref }, label = { Text(a.name) })
                 }
             }
         }
@@ -263,8 +263,8 @@ fun BenchmarkEditScreen(id: String, vm: BenchmarkViewModel, plan: PlanViewModel,
         PlanTextField(stringResource(R.string.benchmark_stop), stop, { stop = it.take(500) }, singleLine = false)
         if (newVersion) Muted(stringResource(R.string.benchmark_new_version, b!!.versions.maxOf { it.number } + 1))
         if (b != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!archived, onClick = { archived = false }, label = { Text(stringResource(R.string.benchmarks_active)) })
-            FilterChip(archived, onClick = { archived = true }, label = { Text(stringResource(R.string.benchmarks_archived)) })
+            ChoiceChip(!archived, onClick = { archived = false }, label = { Text(stringResource(R.string.benchmarks_active)) })
+            ChoiceChip(archived, onClick = { archived = true }, label = { Text(stringResource(R.string.benchmarks_archived)) })
         }
         val valid = name.isNotBlank() && unit.isNotBlank() && protocol.complete
         Button(enabled = valid, onClick = {

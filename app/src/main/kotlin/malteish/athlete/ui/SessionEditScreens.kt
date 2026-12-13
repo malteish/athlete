@@ -14,7 +14,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -190,12 +189,12 @@ fun ManualEntryScreen(onSaved: (String) -> Unit) {
         SectionCard(stringResource(R.string.manual_what)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sport.entries.forEach { s ->
-                    FilterChip(selected = sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) })
+                    ChoiceChip(selected = sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) })
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor)) })
-                FilterChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor)) })
+                ChoiceChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor)) })
+                ChoiceChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor)) })
             }
         }
         SectionCard(stringResource(R.string.manual_when)) {

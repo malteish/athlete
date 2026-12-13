@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -114,7 +113,7 @@ private fun StepFields(label: String, movement: Movement, seconds: String, onMov
         Text(label, style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Movement.RUN, Movement.WALK, Movement.HIKE, Movement.BIKE, Movement.REST, Movement.OTHER).forEach { m ->
-                FilterChip(selected = movement == m, onClick = { onMovement(m) }, label = { Text(stringResource(Announcer.movementLabel(m))) })
+                ChoiceChip(selected = movement == m, onClick = { onMovement(m) }, label = { Text(stringResource(Announcer.movementLabel(m))) })
             }
         }
         NumberField(stringResource(R.string.interval_seconds), seconds, Modifier.fillMaxWidth(), onChange = onSeconds)

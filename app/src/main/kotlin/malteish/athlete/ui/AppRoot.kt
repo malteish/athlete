@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -293,28 +295,33 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(titleOf(route))) },
-                navigationIcon = {
-                    if (route !is Route.Main) {
-                        IconButton(onClick = { navigator.back() }) {
-                            Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.action_back))
+            Column {
+                TopAppBar(
+                    title = { Text(stringResource(titleOf(route))) },
+                    navigationIcon = {
+                        if (route !is Route.Main) {
+                            IconButton(onClick = { navigator.back() }) {
+                                Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.action_back))
+                            }
                         }
-                    }
-                },
-                actions = {
-                    if (route is Route.Main) {
-                        IconButton(onClick = { navigator.push(Route.Profile) }) {
-                            Icon(painterResource(R.drawable.ic_profile), contentDescription = stringResource(R.string.title_profile))
+                    },
+                    actions = {
+                        if (route is Route.Main) {
+                            IconButton(onClick = { navigator.push(Route.Profile) }) {
+                                Icon(painterResource(R.drawable.ic_profile), contentDescription = stringResource(R.string.title_profile))
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                )
+                // The top bar has the page colour; the divider marks where scrolling content starts.
+                HorizontalDivider()
+            }
         },
         bottomBar = {
             Column {
                 if (live.sessionId != null) RunningBanner(app) { navigator.push(Route.Live) }
                 if (route is Route.Main) {
+                    HorizontalDivider()
                     NavigationBar {
                         Tab.entries.forEach { tab ->
                             NavigationBarItem(
@@ -322,6 +329,14 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                                 onClick = { navigator.selectTab(tab) },
                                 icon = { Icon(painterResource(tab.icon), contentDescription = null) },
                                 label = { Text(stringResource(tab.title)) },
+                                // The active tab is a light pill with a dark icon, not a shade near the bar's grey.
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    indicatorColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                             )
                         }
                     }

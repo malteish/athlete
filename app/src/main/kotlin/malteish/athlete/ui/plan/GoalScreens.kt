@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -41,6 +40,7 @@ import malteish.athlete.plan.Milestone
 import malteish.athlete.plan.TableColumn
 import malteish.athlete.plan.TableCsv
 import malteish.athlete.plan.WeekState
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -246,14 +246,14 @@ fun GoalEditScreen(key: String, vm: PlanViewModel, navigator: Navigator) {
         SectionCard(stringResource(if (existing == null) R.string.goal_add else R.string.goal_edit)) {
             PlanTextField(stringResource(R.string.goal_title), title, { title = it.take(200) }, isError = title.isBlank())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GoalType.entries.forEach { t -> FilterChip(selected = type == t, onClick = { type = t }, label = { Text(goalTypeText(t)) }) }
+                GoalType.entries.forEach { t -> ChoiceChip(selected = type == t, onClick = { type = t }, label = { Text(goalTypeText(t)) }) }
             }
             Muted(stringResource(R.string.goal_type_hint))
             PlanTextField(stringResource(R.string.goal_metric), metric, { metric = it.take(200) })
             PlanTextField(stringResource(R.string.goal_unit), unit, { unit = it.take(40) })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = direction == Direction.AT_LEAST, onClick = { direction = Direction.AT_LEAST }, label = { Text(stringResource(R.string.goal_at_least)) })
-                FilterChip(selected = direction == Direction.AT_MOST, onClick = { direction = Direction.AT_MOST }, label = { Text(stringResource(R.string.goal_at_most)) })
+                ChoiceChip(selected = direction == Direction.AT_LEAST, onClick = { direction = Direction.AT_LEAST }, label = { Text(stringResource(R.string.goal_at_least)) })
+                ChoiceChip(selected = direction == Direction.AT_MOST, onClick = { direction = Direction.AT_MOST }, label = { Text(stringResource(R.string.goal_at_most)) })
             }
             PlanTextField(stringResource(R.string.goal_target), target, { target = it }, number = true)
             DateField(stringResource(R.string.goal_window_start), start, { start = it }, optional = true)

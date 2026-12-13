@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import malteish.athlete.plan.toSession
 import malteish.athlete.plan.SetSpec
 import malteish.athlete.plan.Week
 import malteish.athlete.plan.WeekType
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.SectionCard
@@ -133,11 +133,11 @@ fun PlanSessionEditScreen(planId: String, key: String, weekStart: String, vm: Pl
         SectionCard(stringResource(if (existing == null) R.string.plan_add_session else R.string.plan_edit)) {
             PlanTextField(stringResource(R.string.plan_session_title), title, { title = it.take(200) }, isError = title.isBlank())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SessionKind.entries.forEach { k -> FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(kindText(k)) }) }
+                SessionKind.entries.forEach { k -> ChoiceChip(selected = kind == k, onClick = { kind = k }, label = { Text(kindText(k)) }) }
             }
             if (kind != SessionKind.STRENGTH) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("run", "walk", "hike", "bike", "cardio", "other").forEach { s ->
-                    FilterChip(selected = sport == s, onClick = { sport = s }, label = { Text(sportText(s)) })
+                    ChoiceChip(selected = sport == s, onClick = { sport = s }, label = { Text(sportText(s)) })
                 }
             }
             DateField(stringResource(R.string.plan_session_date), date, { date = it })
@@ -151,8 +151,8 @@ fun PlanSessionEditScreen(planId: String, key: String, weekStart: String, vm: Pl
                 DateField(stringResource(R.string.plan_window_latest), latest, { latest = it }, optional = true)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = priority.isEmpty(), onClick = { priority = "" }, label = { Text(stringResource(R.string.priority_none)) })
-                Priority.entries.forEach { p -> FilterChip(selected = priority == p.name, onClick = { priority = p.name }, label = { Text(priorityText(p)!!) }) }
+                ChoiceChip(selected = priority.isEmpty(), onClick = { priority = "" }, label = { Text(stringResource(R.string.priority_none)) })
+                Priority.entries.forEach { p -> ChoiceChip(selected = priority == p.name, onClick = { priority = p.name }, label = { Text(priorityText(p)!!) }) }
             }
         }
         if (kind == SessionKind.STRENGTH) {
@@ -168,7 +168,7 @@ fun PlanSessionEditScreen(planId: String, key: String, weekStart: String, vm: Pl
                     if (rule == null || rule.loadUnits.isNotEmpty()) {
                         PlanTextField(stringResource(R.string.plan_set_load, if (rule != null && x.unit !in rule.loadUnits) rule.loadUnits.first() else x.unit), x.load, { v -> updateDraft(i) { it.copy(load = v) } }, number = true)
                         if (rule != null && rule.loadUnits.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rule.loadUnits.forEach { u -> FilterChip(selected = x.unit == u, onClick = { updateDraft(i) { it.copy(unit = u) } }, label = { Text(u) }) }
+                            rule.loadUnits.forEach { u -> ChoiceChip(selected = x.unit == u, onClick = { updateDraft(i) { it.copy(unit = u) } }, label = { Text(u) }) }
                         }
                     }
                     TextButton(onClick = { setText = encodeDrafts(drafts.filterIndexed { j, _ -> j != i }) }) { Text(stringResource(R.string.plan_set_remove)) }
@@ -186,14 +186,14 @@ fun PlanSessionEditScreen(planId: String, key: String, weekStart: String, vm: Pl
             Muted(stringResource(R.string.plan_abilities_hint))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 d.catalog.abilities.forEach { a ->
-                    FilterChip(selected = a.ref in abilities, onClick = { abilities = if (a.ref in abilities) abilities - a.ref else abilities + a.ref }, label = { Text(a.name) })
+                    ChoiceChip(selected = a.ref in abilities, onClick = { abilities = if (a.ref in abilities) abilities - a.ref else abilities + a.ref }, label = { Text(a.name) })
                 }
             }
             if (d.catalog.goals.isNotEmpty()) {
                 Muted(stringResource(R.string.plan_goals_hint))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     d.catalog.goals.forEach { g ->
-                        FilterChip(selected = g.ref in goals, onClick = { goals = if (g.ref in goals) goals - g.ref else goals + g.ref }, label = { Text(g.title) })
+                        ChoiceChip(selected = g.ref in goals, onClick = { goals = if (g.ref in goals) goals - g.ref else goals + g.ref }, label = { Text(g.title) })
                     }
                 }
             }
@@ -286,7 +286,7 @@ fun PlanStructureScreen(planId: String, vm: PlanViewModel) {
                 Muted(stringResource(R.string.plan_goals_hint))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     d.catalog.goals.forEach { g ->
-                        FilterChip(selected = g.ref in goals, onClick = { goals = if (g.ref in goals) goals - g.ref else goals + g.ref }, label = { Text(g.title) })
+                        ChoiceChip(selected = g.ref in goals, onClick = { goals = if (g.ref in goals) goals - g.ref else goals + g.ref }, label = { Text(g.title) })
                     }
                 }
             }
@@ -406,11 +406,11 @@ private fun WeekDialog(week: Week?, phases: List<Phase>, onDismiss: () -> Unit, 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 DateField(stringResource(R.string.plan_week_start), start, { start = it })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WeekType.entries.forEach { t -> FilterChip(selected = type == t, onClick = { type = t }, label = { Text(weekTypeText(t.name)) }) }
+                    WeekType.entries.forEach { t -> ChoiceChip(selected = type == t, onClick = { type = t }, label = { Text(weekTypeText(t.name)) }) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = phase.isEmpty(), onClick = { phase = "" }, label = { Text(stringResource(R.string.plan_no_phase)) })
-                    phases.forEach { p -> FilterChip(selected = phase == p.key, onClick = { phase = p.key }, label = { Text(p.name) }) }
+                    ChoiceChip(selected = phase.isEmpty(), onClick = { phase = "" }, label = { Text(stringResource(R.string.plan_no_phase)) })
+                    phases.forEach { p -> ChoiceChip(selected = phase == p.key, onClick = { phase = p.key }, label = { Text(p.name) }) }
                 }
                 PlanTextField(stringResource(R.string.plan_week_targets), targets, { targets = it }, singleLine = false, isError = parsedTargets.any { it == null })
                 Muted(stringResource(R.string.plan_week_targets_hint))
