@@ -61,6 +61,8 @@ class SessionData(val id: String, val row: Row, val backup: LoadedBackup) {
     val hr: List<HrRow> = b.rowsOf("hr_sample", "session_id", id)
         .map { HrRow(it.long("seq") ?: -1, it.long("utc_ms") ?: 0, it.long("elapsed_ns") ?: -1, (it.long("bpm") ?: 0).toInt(), decodeRr(it.blob("rr_1024")), it.bool("contact")) }
         .sortedBy { it.seq }
+    /** Stored fix rows, including any whose coordinates cannot be decoded; the app counts rows, not decoded fixes. */
+    val fixRowCount: Int = b.rowsOf("location_fix", "session_id", id).size
     val fixes: List<FixRow> = b.rowsOf("location_fix", "session_id", id)
         .mapNotNull {
             val lat = it.double("latitude") ?: return@mapNotNull null

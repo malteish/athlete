@@ -55,7 +55,8 @@ class SessionInspector(
         group("rawFiles", recorded) { rawCounters() }
         group("time", recorded) { time() }
         group("gps", recorded && (s.outdoor || s.fixes.isNotEmpty())) { gps() }
-        group("heartRate", recorded && (s.hr.isNotEmpty() || s.row.str("sensor_id") != null)) { heartRate() }
+        // Raw strap frames (ECG, accelerometer) show a strap was in use even when the session row names no sensor.
+        group("heartRate", recorded && (s.hr.isNotEmpty() || s.row.str("sensor_id") != null || s.rawFiles.isNotEmpty())) { heartRate() }
         group("rawContinuity", recorded && s.rawFiles.isNotEmpty()) { s.rawFiles.map { rawContinuity(it) } }
         group("summary") { summary() }
         return SessionResult(s, stats, fixDecisions, filter.version)
@@ -990,7 +991,7 @@ class SessionInspector(
         }
         // The app's SummaryWriter.keepsDistance: a recorded outdoor session without any stored fix keeps its whole
         // summary row (at its old version) while it holds a distance and no distance correction is in force.
-        val keptRow = s.outdoor && !s.manual && s.fixes.isEmpty() && version != null && version >= 1 &&
+        val keptRow = s.outdoor && !s.manual && s.fixRowCount == 0 && version != null && version >= 1 &&
             (row.double("distance_m") ?: 0.0) > 0.0 && corrections.active(CorrectionField.DISTANCE_M) == null
         if (keptRow) {
             return notCompared(
@@ -1033,7 +1034,7 @@ class SessionInspector(
             val laterData = computedAt != null && (s.events.any { it.utcMs > computedAt } || s.hr.any { it.utcMs > computedAt })
             add(
                 Severity.WARNING, Area.SESSION, "SUMMARY_MISMATCH", computedAt,
-                "Stored summary (algorithm v$version, distance filter v${filter.version}) differs from a recomputation: " +
+                "Stored summary (algorithm v$version${if (older) ", distance not compared" else ", distance filter v${filter.version}"}) differs from a recomputation: " +
                     diffs.joinToString { "$it stored ${stored[it]} vs ${recomputed[it]}" } + ".",
                 buildList {
                     if (laterCorrection) add("a correction was made or revoked after the summary was computed (${iso(computedAt)})")
