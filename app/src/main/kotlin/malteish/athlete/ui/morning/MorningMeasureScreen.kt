@@ -52,7 +52,10 @@ import malteish.athlete.morning.MorningLive
 import malteish.athlete.morning.MorningPhase
 import malteish.athlete.morning.VersionedProtocol
 import malteish.athlete.sensor.SensorConnection
+import malteish.athlete.ui.BlindModeSwitch
 import malteish.athlete.ui.Format
+import malteish.athlete.ui.HrvValues
+import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
@@ -113,6 +116,7 @@ private fun Setup(vm: MorningViewModel, navigator: Navigator, live: MorningLive)
             SwitchRow(stringResource(R.string.morning_vibrate), vibrate, vm::setVibrate)
             SwitchRow(stringResource(R.string.morning_sound), sound, vm::setSound)
             SwitchRow(stringResource(R.string.morning_keep_screen_on), keepOn, vm::setKeepScreenOn)
+            BlindModeSwitch(LocalHrvHidden.current, vm::setBlind)
         }
         val streaming = sensor.connection == SensorConnection.STREAMING
         val sessionRunning = session.sessionId != null
@@ -220,6 +224,10 @@ private fun Running(vm: MorningViewModel, live: MorningLive) {
             }
         }
         SectionCard(null) {
+            if (LocalHrvHidden.current) {
+                BlindSignal(live, now)
+                return@SectionCard
+            }
             val fresh = live.heartRate != null && live.heartRateUtcMs != null && now - live.heartRateUtcMs < 5_000 && live.contact != false
             Text(
                 stringResource(R.string.morning_live_hr, if (fresh) live.heartRate.toString() else "––"),
@@ -240,7 +248,7 @@ private fun Running(vm: MorningViewModel, live: MorningLive) {
             }
             if (live.persistLate) Text(stringResource(R.string.notification_persist_late), color = MaterialTheme.colorScheme.error)
         }
-        LiveTachogram(live)
+        HrvValues { LiveTachogram(live) }
         OutlinedButton(onClick = { confirmAbort = true }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.morning_abort))
         }
@@ -259,6 +267,23 @@ private fun Running(vm: MorningViewModel, live: MorningLive) {
             dismissButton = { TextButton(onClick = { confirmAbort = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+}
+
+/**
+ * Blind mode during the measurement: whether beats arrive and the strap has contact, in words, without heart rate or
+ * quality figures ([live] is already stripped of them).
+ */
+@Composable
+private fun BlindSignal(live: MorningLive, now: Long) {
+    val receiving = live.heartRateUtcMs != null && now - live.heartRateUtcMs < 5_000 && live.contact != false
+    Text(
+        stringResource(if (receiving) R.string.blind_signal_ok else R.string.blind_signal_waiting),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    if (live.contact == false) Text(stringResource(R.string.morning_no_contact), color = MaterialTheme.colorScheme.error)
+    if (live.checkStrap) Text(stringResource(R.string.morning_check_strap), color = MaterialTheme.colorScheme.error)
+    if (live.persistLate) Text(stringResource(R.string.notification_persist_late), color = MaterialTheme.colorScheme.error)
 }
 
 /** RR intervals as received so far; the window starts where the shading ends. */

@@ -64,6 +64,7 @@ class DatabaseDumpTest {
         withPlans: Boolean = withStrength,
         withTraining: Boolean = withPlans,
         withDays: Boolean = withTraining,
+        withBlind: Boolean = withDays,
         withInstallRecord: Boolean = true,
     ) {
         if (withInstallRecord) c.execSQL("INSERT INTO install_record (id, first_launch_utc_ms, launch_count) VALUES (1, 1765000000000, 17)")
@@ -89,7 +90,9 @@ class DatabaseDumpTest {
             c.execSQL("INSERT INTO morning_protocol VALUES (1, 1765000000000, 'LYING', 'AFTER_WAKING', 'SPONTANEOUS', NULL, 60, 120)")
             c.execSQL(
                 "INSERT INTO morning_measurement VALUES ('$mid', 1, 'COMPLETE', 1765090000000, 1765090060000, 1765090180000, 1765090180000, " +
-                    "'Europe/Berlin', '2026-12-07', 1, 1765090180000, NULL, 'Polar H10', 'woken by alarm')",
+                    "'Europe/Berlin', '2026-12-07', 1, 1765090180000, NULL, 'Polar H10', 'woken by alarm'" +
+                    // Version 10: taken blind, the note as written blind and when, the later edit.
+                    (if (withBlind) ", 1, 'slept badly', 1765090300000, 1765190000000" else "") + ")",
             )
             c.execSQL("INSERT INTO morning_hr_sample VALUES ('$mid', 1, 1765090061000, 5, 58, x'0004', 1)")
             c.execSQL(
@@ -450,6 +453,52 @@ class DatabaseDumpTest {
         assertNull(DatabaseDump.referenceProblem(target))
         target.execSQL("INSERT INTO benchmark_result VALUES ('r', 'nope', 1, '2027-01-01', 1.0, NULL, 1)")
         assertNotNull(DatabaseDump.referenceProblem(target), "a result must name an existing benchmark version")
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun version9BackupIsMigratedToBlindMode() = runTest {
+        val source = open("v9.db")
+        createFromSchema(source, 9)
+        fill(source, withV4 = true, withBlind = false)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "x9")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        assertEquals(9, summary.manifest.database.schemaVersion)
+
+        val target = open("staged9.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        AppDatabase.MIGRATIONS.filter { it.startVersion >= 9 }.forEach { it.migrate(target) }
+        target.prepare("SELECT note, blind, blind_note FROM morning_measurement").use {
+            check(it.step())
+            assertEquals("woken by alarm", it.getText(0))
+            assertEquals(0, it.getLong(1))
+            check(it.isNull(2))
+        }
+        assertNull(DatabaseDump.referenceProblem(target))
+        source.close()
+        target.close()
+    }
+
+    @Test
+    fun blindNotesSurviveTheRoundTripUnchanged() = runTest {
+        val source = open("blind.db")
+        createFromSchema(source, AppDatabase.VERSION)
+        fill(source, withV4 = true)
+        val bytes = backup(source, null)
+        val extracted = File(tmp, "xb")
+        val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+        val target = open("blind-target.db")
+        DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+        target.prepare("SELECT note, blind, blind_note, blind_note_utc_ms, note_edited_utc_ms FROM morning_measurement").use {
+            check(it.step())
+            assertEquals("woken by alarm", it.getText(0))
+            assertEquals(1, it.getLong(1))
+            assertEquals("slept badly", it.getText(2))
+            assertEquals(1765090300000, it.getLong(3))
+            assertEquals(1765190000000, it.getLong(4))
+        }
         source.close()
         target.close()
     }

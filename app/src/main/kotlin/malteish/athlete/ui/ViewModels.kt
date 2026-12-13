@@ -37,6 +37,7 @@ import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
 import malteish.athlete.recording.Announcer
 import malteish.athlete.recording.GpsLocationSource
+import malteish.athlete.morning.HrvBlindMode
 import malteish.athlete.morning.MorningEngine
 import malteish.athlete.recording.GpxWriter
 import malteish.athlete.recording.RawStreamStore
@@ -63,8 +64,16 @@ class AppViewModel @Inject constructor(
     private val announcer: Announcer,
     private val backups: BackupManager,
     morning: MorningEngine,
+    private val blindMode: HrvBlindMode,
 ) : ViewModel() {
     val live = engine.live
+
+    /** HRV blind mode (spec 3.11), for the whole app. */
+    val hrvBlind = blindMode.mode
+
+    fun setHrvBlind(on: Boolean) {
+        viewModelScope.launch { runCatching { blindMode.set(on) } }
+    }
 
     /** A running morning measurement; a session does not start alongside it. */
     val morningLive = morning.live

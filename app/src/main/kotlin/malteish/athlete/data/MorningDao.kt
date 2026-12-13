@@ -23,7 +23,27 @@ data class MorningListRow(
     val rmssdMs: Double?,
     val lnRmssd: Double?,
     val artifactPercent: Double?,
+    /** Note projection (version 10), for the comparison of blind measurements with their notes. */
+    val note: String? = null,
+    val blind: Boolean = false,
+    val blindNote: String? = null,
+    val blindNoteUtcMs: Long? = null,
+    val noteEditedUtcMs: Long? = null,
 )
+
+/** Ended measurements with protocol, figures and notes, newest first. */
+private const val LIST_SQL = """
+        SELECT m.id AS id, m.protocol_version AS protocolVersion, p.posture AS posture, m.state AS state,
+               m.start_utc_ms AS startUtcMs, m.time_zone AS timeZone, m.local_date AS localDate,
+               r.validity AS validity, r.resting_hr_valid AS restingHrValid, r.resting_hr_bpm AS restingHrBpm, r.rmssd_ms AS rmssdMs, r.ln_rmssd AS lnRmssd,
+               r.artifact_percent AS artifactPercent, m.note AS note, m.blind AS blind, m.blind_note AS blindNote,
+               m.blind_note_utc_ms AS blindNoteUtcMs, m.note_edited_utc_ms AS noteEditedUtcMs
+        FROM morning_measurement m
+        LEFT JOIN morning_protocol p ON p.version = m.protocol_version
+        LEFT JOIN morning_result r ON r.measurement_id = m.id
+        WHERE m.state != 'RECORDING'
+        ORDER BY m.start_utc_ms DESC
+        """
 
 @Dao
 interface MorningDao {
@@ -54,20 +74,12 @@ interface MorningDao {
     @Query("SELECT * FROM morning_measurement WHERE state = :state")
     suspend fun measurementsInState(state: String): List<MorningMeasurementEntity>
 
-    @Query(
-        """
-        SELECT m.id AS id, m.protocol_version AS protocolVersion, p.posture AS posture, m.state AS state,
-               m.start_utc_ms AS startUtcMs, m.time_zone AS timeZone, m.local_date AS localDate,
-               r.validity AS validity, r.resting_hr_valid AS restingHrValid, r.resting_hr_bpm AS restingHrBpm, r.rmssd_ms AS rmssdMs, r.ln_rmssd AS lnRmssd,
-               r.artifact_percent AS artifactPercent
-        FROM morning_measurement m
-        LEFT JOIN morning_protocol p ON p.version = m.protocol_version
-        LEFT JOIN morning_result r ON r.measurement_id = m.id
-        WHERE m.state != 'RECORDING'
-        ORDER BY m.start_utc_ms DESC
-        """,
-    )
+    @Query(LIST_SQL)
     fun observeList(): Flow<List<MorningListRow>>
+
+    /** The same rows once, for an export that does not depend on what the screen shows. */
+    @Query(LIST_SQL)
+    suspend fun list(): List<MorningListRow>
 
     /** Ended measurements whose figures are missing or were computed with another method version. */
     @Query(
@@ -82,8 +94,11 @@ interface MorningDao {
     @Query("UPDATE morning_measurement SET state = :state, end_utc_ms = :endUtcMs WHERE id = :id")
     suspend fun setState(id: String, state: String, endUtcMs: Long?)
 
-    @Query("UPDATE morning_measurement SET note = :note WHERE id = :id")
-    suspend fun setNote(id: String, note: String?)
+    @Query(
+        "UPDATE morning_measurement SET note = :note, blind_note = :blindNote, blind_note_utc_ms = :blindNoteUtcMs, " +
+            "note_edited_utc_ms = :noteEditedUtcMs WHERE id = :id",
+    )
+    suspend fun setNote(id: String, note: String?, blindNote: String?, blindNoteUtcMs: Long?, noteEditedUtcMs: Long?)
 
     @Query("SELECT * FROM morning_hr_sample WHERE measurement_id = :id ORDER BY seq")
     suspend fun samples(id: String): List<MorningHrSampleEntity>

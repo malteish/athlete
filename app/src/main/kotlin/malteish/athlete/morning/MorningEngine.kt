@@ -68,6 +68,8 @@ data class MorningLive(
     /** Quality of the current phase so far. */
     val quality: LiveQuality? = null,
     val persistLate: Boolean = false,
+    /** Set only in the blind view ([malteish.athlete.morning.withoutValues]): the strap should be checked; replaces the quality figure. */
+    val checkStrap: Boolean = false,
     /** Set when a measurement has ended normally; the screen opens its result and clears it. */
     val finishedId: String? = null,
     val startError: String? = null,
@@ -88,6 +90,7 @@ class MorningEngine @Inject constructor(
     private val prefs: MorningPrefs,
     private val recording: RecordingEngine,
     private val gate: MorningGate,
+    private val blindMode: HrvBlindMode,
 ) {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> Log.e(TAG, "morning", e) })
@@ -177,6 +180,7 @@ class MorningEngine @Inject constructor(
         val windowStart = now + protocol.protocol.stabilisationS * 1000L
         val windowEnd = windowStart + protocol.protocol.measurementS * 1000L
         val device = sensor.status.value.device
+        val blind = blindMode.current().hidesValues
         withContext(Dispatchers.IO) {
             dao.insertMeasurement(
                 MorningMeasurementEntity(
@@ -194,6 +198,7 @@ class MorningEngine @Inject constructor(
                     sensorId = device?.id,
                     sensorName = device?.name,
                     note = null,
+                    blind = blind,
                 ),
             )
         }

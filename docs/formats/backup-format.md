@@ -222,4 +222,6 @@ Ausbau).
 
 Not in a backup: the backup settings themselves (folder permission, daily schedule, stored passphrase), which are
 tied to the phone, and caches such as exported GPX files. Everything in the database is included, also settings
-like the last interval setup and the remembered strap.
+like the last interval setup and the remembered strap. HRV blind mode never changes what is written: a backup always
+holds every value, and the setting itself (`hrv_blind_mode`) travels with it. Schema version 10 added the blind-mode
+columns of `morning_measurement`; a backup of an older version is migrated as usual, `formatVersion` stays 1.

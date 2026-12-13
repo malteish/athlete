@@ -38,7 +38,11 @@ import malteish.athlete.hrv.BaselineParams
 import malteish.athlete.hrv.BaselinePosition
 import malteish.athlete.hrv.MorningValidity
 import malteish.athlete.hrv.Posture
+import malteish.athlete.morning.BlindNotes
+import malteish.athlete.morning.NoteFields
+import malteish.athlete.ui.BlindPlaceholder
 import malteish.athlete.ui.Format
+import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -63,7 +67,8 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
     var metric by rememberSaveable { mutableStateOf(TrendMetric.LN_RMSSD) }
     val zone = remember { ZoneId.systemDefault() }
     val locale = LocalConfiguration.current.locales[0]
-    val trend = remember(rows, metric) { rows?.let { buildTrend(it, metric, zone, LocalDate.now(zone)) } }
+    val hidden = LocalHrvHidden.current
+    val trend = remember(rows, metric, hidden) { if (hidden) null else rows?.let { buildTrend(it, metric, zone, LocalDate.now(zone)) } }
 
     LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Muted(stringResource(R.string.morning_trend_intro)) }
@@ -73,7 +78,24 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
         when {
             rows == null -> item { Muted("…") }
             rows.isEmpty() -> item { Muted(stringResource(R.string.morning_trend_empty)) }
+            hidden -> {
+                // Blind mode (spec 3.11): no chart, baseline or figure; the measurements with validity and notes stay.
+                item {
+                    SectionCard(null) {
+                        BlindPlaceholder()
+                        BlindExportButton(vm)
+                    }
+                }
+                item { Text(stringResource(R.string.morning_table), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                items(rows, key = { it.id }) { row ->
+                    TableRow(row, locale, hidden = true, Modifier.clickable { navigator.push(Route.MorningResult(row.id)) })
+                    HorizontalDivider()
+                }
+            }
             trend != null -> {
+                item {
+                    OutlinedButton(onClick = { navigator.push(Route.MorningNotes) }) { Text(stringResource(R.string.blind_compare_open)) }
+                }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TrendMetric.entries.forEach { m ->
@@ -86,7 +108,7 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
                 item { MetricInfo(metric) }
                 item { Text(stringResource(R.string.morning_table), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 items(rows, key = { it.id }) { row ->
-                    TableRow(row, locale, Modifier.clickable { navigator.push(Route.MorningResult(row.id)) })
+                    TableRow(row, locale, hidden = false, Modifier.clickable { navigator.push(Route.MorningResult(row.id)) })
                     HorizontalDivider()
                 }
             }
@@ -248,7 +270,7 @@ private fun MetricInfo(metric: TrendMetric) {
 }
 
 @Composable
-private fun TableRow(row: MorningListRow, locale: Locale, modifier: Modifier) {
+private fun TableRow(row: MorningListRow, locale: Locale, hidden: Boolean, modifier: Modifier) {
     val res = LocalResources.current
     val zone = runCatching { ZoneId.of(row.timeZone) }.getOrDefault(ZoneId.systemDefault())
     Column(modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -261,7 +283,9 @@ private fun TableRow(row: MorningListRow, locale: Locale, modifier: Modifier) {
             ).joinToString(" · "),
             style = MaterialTheme.typography.titleSmall,
         )
-        if (row.isValid()) {
+        if (hidden) {
+            Text(blindSummary(res, row), style = MaterialTheme.typography.bodyMedium)
+        } else if (row.isValid()) {
             Text(
                 listOfNotNull(
                     row.restingHrBpm?.let { "${fmt(locale, it, 0)} bpm" },
@@ -278,5 +302,10 @@ private fun TableRow(row: MorningListRow, locale: Locale, modifier: Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // Note projection (spec 3.11): the note as written blind, and a later edit marked as such.
+        val blindNote = row.blindNote.takeIf { row.blind }
+        if (blindNote != null) Muted(stringResource(R.string.blind_table_note, blindNote))
+        val later = BlindNotes.laterNote(NoteFields(row.note, row.blindNote, row.blindNoteUtcMs, row.noteEditedUtcMs), row.blind)
+        if (later != null) Muted(if (blindNote != null) stringResource(R.string.blind_table_later, later) else later)
     }
 }

@@ -39,6 +39,7 @@ import malteish.athlete.hrv.RrCorrectionParams
 import malteish.athlete.morning.MeasurementState
 import malteish.athlete.morning.MorningDetails
 import malteish.athlete.ui.Format
+import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.LocalNavigator
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
@@ -57,6 +58,10 @@ import malteish.athlete.ui.rememberKeepAboveKeyboard
 /** The result of one morning measurement: figures with their origin, validity, corrections and the RR chart. */
 @Composable
 fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
+    if (LocalHrvHidden.current) {
+        BlindResultScreen(id, vm, onDeleted)
+        return
+    }
     val details by produceState<MorningDetails?>(null, id) { value = vm.details(id) }
     val d = details
     if (d == null) {
@@ -150,6 +155,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
             }
         }
         SectionCard(stringResource(R.string.morning_note)) {
+            BlindNoteLines(d.measurement, zone)
             var note by rememberSaveable(id) { mutableStateOf(d.measurement.note.orEmpty()) }
             OutlinedTextField(
                 value = note,
@@ -177,6 +183,20 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
+    }
+}
+
+/** For a measurement taken blind: the note as written blind and, if it changed since, when (spec 3.11). */
+@Composable
+private fun BlindNoteLines(m: malteish.athlete.data.MorningMeasurementEntity, zone: ZoneId) {
+    if (!m.blind) return
+    Muted(stringResource(R.string.blind_taken))
+    val at = m.blindNoteUtcMs ?: return
+    if (m.note != m.blindNote) {
+        Text(stringResource(R.string.blind_note_original, Format.dateTime(at, zone), m.blindNote ?: "–"), style = MaterialTheme.typography.bodyMedium)
+        m.noteEditedUtcMs?.let { Muted(stringResource(R.string.blind_note_edited, Format.dateTime(it, zone))) }
+    } else {
+        Muted(stringResource(R.string.blind_note_unchanged, Format.dateTime(at, zone)))
     }
 }
 

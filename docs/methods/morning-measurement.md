@@ -78,18 +78,53 @@ it is never valid, and it can be deleted. Exception: if a batch was saved at or 
 notification received in the window is stored (the process died while finishing), and the measurement counts as
 complete.
 
+## Blind mode
+
+For people who want to measure without the figures shaping how they feel (spec 3.11 "Blindmodus"). One setting,
+"Hide HRV values (blind mode)", off by default, on the profile screen, the measuring screen and the morning card on
+Today. Switching it off asks first, because it shows every value at once.
+
+- **What is hidden, everywhere in the app:** every figure derived from the morning measurement (result, Today card,
+  trend chart with its description and tooltips, baseline, table), the live heart rate, the quality figure and the
+  RR chart while measuring, the resting heart rate the zone editor offers (text and button), and the HRV section of
+  a training session (RMSSD, ln RMSSD, SDNN, RR and RMSSD charts). Hidden places say "Hidden – blind mode is on".
+  Heart rate during training and the post-exercise heart-rate recovery stay visible; they do not come from HRV.
+- **What stays:** the measurement runs and is stored as always; while measuring, the countdown, the phase, whether
+  beats arrive, lost skin contact and the "check the strap" hint (no figure). The notification shows phase and
+  countdown only, in either mode.
+- **Result:** at once whether the measurement is usable, with a plain reason (lost contact, too many irregular
+  beats, too little undisturbed recording, interrupted, no beat-to-beat data) and "Measure again". Below it the note
+  "How do you feel?"; typed text is saved when the screen is left, too.
+- **Until the setting has been read** (cold start, also when opened from the notification), values are hidden.
+  Each view model hands the screens stripped data while values are hidden (`withoutValues`), and every screen goes
+  through one gate (`HrvValues`), so a forgotten gate has no figure to show.
+- **Notes written blind are kept.** A measurement records whether it was taken blind. While its values have not been
+  shown – blind mode has been on without a break since before it started – a saved note is also its *blind note*,
+  with the time. After that, editing the note changes only the current note and records when; the blind note stays
+  as written. Switching blind mode off and on again starts a new blind period: earlier measurements are no longer
+  "unseen".
+- **Comparison** ("Compare with notes" on the trend screen, when blind mode is off): one row per attempt with local
+  date, start time, protocol, validity, whether it counted for that day's baseline (the first valid measurement of
+  the day), resting HR, RMSSD, ln RMSSD, the baseline position of that day (below, within or above the normal range,
+  or not enough data yet), whether it was taken blind, the blind note with its time and any later note with its time.
+  CSV export as view `morning-notes` ([table-csv.md](../formats/table-csv.md)). No judgement column.
+- **Exports and backups always contain all values.** The comparison can also be exported while blind mode is on,
+  after a warning that the file shows them.
+
 ## Storage
 
 All data are in the Room database (schema version 5, migration 4 → 5 adds only these tables), so the full backup
 covers them: it dumps every table of the database. Restoring a backup made before version 5 creates the tables
 empty through the migration. The restore check also requires every sample and result to belong to a stored
 measurement, and every measurement to a stored protocol. The screen options (vibration, tone, keep the screen on)
-are stored in the `setting` table and travel with the backup as well.
+are stored in the `setting` table and travel with the backup as well, like blind mode (`hrv_blind_mode`: `off` or
+`on:<UTC ms when switched on>`). Schema version 10 (migration 9 → 10) adds the blind-mode columns to
+`morning_measurement`; measurements from before count as not taken blind and keep their notes.
 
 | Table | Content |
 |---|---|
 | `morning_protocol` | one row per protocol version, never changed |
-| `morning_measurement` | protocol version, state (recording, complete, interrupted), start, window, end, time zone, local date, strap, note |
+| `morning_measurement` | protocol version, state (recording, complete, interrupted), start, window, end, time zone, local date, strap, note; since schema 10: taken blind, note as written blind and when, time of the last later edit |
 | `morning_hr_sample` | every heart-rate notification as received: receipt time, bpm, RR in 1/1024 s, contact |
 | `morning_result` | derived figures with the three method versions they were computed with, the HRV validity and whether the resting heart rate is valid |
 

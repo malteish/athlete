@@ -225,6 +225,32 @@ class MigrationTest {
     }
 
     @Test
+    fun migration9To10KeepsMorningNotesAndMarksMeasurementsNotBlind() = withConnection { connection ->
+        createFromSchema(connection, version = 9)
+        connection.execSQL("INSERT INTO morning_protocol VALUES (1, 1765000000000, 'LYING', 'AFTER_WAKING', 'SPONTANEOUS', NULL, 60, 120)")
+        connection.execSQL(
+            "INSERT INTO morning_measurement VALUES ('m', 1, 'COMPLETE', 1765090000000, 1765090060000, 1765090180000, 1765090180000, " +
+                "'Europe/Berlin', '2026-12-07', 1, 1765090180000, NULL, 'H10', 'woken by alarm')",
+        )
+
+        AppDatabase.MIGRATION_9_10.migrate(connection)
+
+        assertSchema(connection, version = 10)
+        connection.prepare("SELECT note, blind, blind_note, blind_note_utc_ms, note_edited_utc_ms FROM morning_measurement WHERE id = 'm'").use { row ->
+            check(row.step())
+            assertEquals("woken by alarm", row.getText(0))
+            assertEquals(0, row.getLong(1), "measurements before blind mode were not taken blind")
+            check(row.isNull(2) && row.isNull(3) && row.isNull(4))
+        }
+        // A blind measurement with its note written blind and a later edit.
+        connection.execSQL(
+            "INSERT INTO morning_measurement (id, protocol_version, state, start_utc_ms, window_start_utc_ms, window_end_utc_ms, end_utc_ms, " +
+                "time_zone, local_date, last_seq, last_persisted_utc_ms, sensor_id, sensor_name, note, blind, blind_note, blind_note_utc_ms, note_edited_utc_ms) " +
+                "VALUES ('b', 1, 'COMPLETE', 1, 2, 3, 3, 'Europe/Berlin', '2026-12-08', 0, NULL, NULL, NULL, 'later', 1, 'tired', 4, 5)",
+        )
+    }
+
+    @Test
     fun fullChainFromVersion1() = withConnection { connection ->
         createFromSchema(connection, version = 1)
         AppDatabase.MIGRATIONS.forEach { it.migrate(connection) }
