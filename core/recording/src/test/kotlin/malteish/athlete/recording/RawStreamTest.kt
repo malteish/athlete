@@ -83,4 +83,19 @@ class RawStreamTest {
         assertEquals(listOf(1L, 2L), contents.frames.map { it.seq })
         assertFalse(contents.tornTail)
     }
+
+    @Test
+    fun visitStreamsEveryFrameIncludingDuplicatesAndStopsAtDamage() {
+        val r = Random(3)
+        val f1 = ecgFrame(1, 0, r)
+        val f2 = ecgFrame(2, 600_000_000L, r)
+        val complete = file(f1, f2, f2)
+        val bytes = complete + RawStreamCodec.encodeFrame(ecgFrame(3, 1_200_000_000L, r)).copyOf(20)
+        var header = emptyMap<String, String>()
+        val seen = mutableListOf<Long>()
+        val valid = RawStreamCodec.visit(bytes.inputStream(), bytes.size.toLong(), onHeader = { header = it }) { seen += it.seq }
+        assertEquals(this.header, header)
+        assertEquals(listOf(1L, 2L, 2L), seen)
+        assertEquals(complete.size.toLong(), valid)
+    }
 }

@@ -123,6 +123,19 @@ object RawStreamCodec {
         0L
     }
 
+    /**
+     * Streams the first [byteCount] bytes of [input] frame by frame, for files too large to hold decoded: [onHeader]
+     * gets the header fields, [onFrame] every valid frame in file order, duplicates included (unlike [read]).
+     * Stops at the first torn or damaged frame. Returns the length of the valid prefix; less than [byteCount] means
+     * a damaged tail. Throws [IllegalArgumentException] or [EOFException] for a missing or incomplete header.
+     */
+    fun visit(input: InputStream, byteCount: Long, onHeader: (Map<String, String>) -> Unit = {}, onFrame: (RawFrame) -> Unit): Long =
+        scan(input, byteCount, onHeader = { onHeader(parseHeader(it)) }, onFrame = onFrame)
+
+    private fun parseHeader(bytes: ByteArray): Map<String, String> =
+        bytes.toString(Charsets.UTF_8).lineSequence().filter { line -> line.isNotEmpty() }
+            .associate { line -> line.substringBefore('=') to line.substringAfter('=') }
+
     private fun scan(
         input: InputStream,
         byteCount: Long,
