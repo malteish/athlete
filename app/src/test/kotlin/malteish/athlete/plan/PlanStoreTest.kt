@@ -447,8 +447,12 @@ class PlanStoreTest {
         )
         clock = ms("2027-02-09T09:00:00Z")
         assertTrue(stored().none { it.start == "2027-02-01" })
-        // The same path StrengthRepository.saveTemplate takes.
-        store.afterClosingWeeks { db.strengthDao().saveTemplate(StrengthTemplateEntity("upper", "Renamed", null, 1), emptyList()) }
+        // The same path StrengthRepository.saveTemplate takes. (The row is written fresh here: @Upsert's update path reads
+        // SQLite's error message, which the bundled test driver words differently.)
+        store.afterClosingWeeks {
+            db.strengthDao().deleteTemplate("upper")
+            db.strengthDao().saveTemplate(StrengthTemplateEntity("upper", "Renamed", null, 1), emptyList())
+        }
         assertEquals("Upper A", storedWeek().quotas.single().templateName)
         val pd = data()
         assertEquals("Upper A", pd.tracker.weeklyBalance(planId, week, emptySet(), pd.quotas).quotas.single().templateName)
