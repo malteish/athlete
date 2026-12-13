@@ -27,6 +27,8 @@ fun Phase.toExchangeJson(): JsonObject = exchangeJson.encodeToJsonElement(this) 
 
 fun Week.toExchangeJson(): JsonObject = exchangeJson.encodeToJsonElement(this) as JsonObject
 
+fun Quota.toExchangeJson(): JsonObject = exchangeJson.encodeToJsonElement(this) as JsonObject
+
 /** Operations of one local edit; [toString] gives the `operations` list [PlanExchange.editLocally] takes. */
 class EditOperations(val operations: List<JsonObject>) {
     override fun toString(): String = JsonArray(operations).toString()
@@ -176,6 +178,34 @@ object PlanEdits {
     fun removeWeek(state: PlanState, weekKey: String): EditResult {
         if (EntityId(EntityKind.WEEK, weekKey) !in state) return EditResult.Refused(REFUSED_UNKNOWN)
         return EditResult.Ok(EditOperations(listOf(remove(EntityKind.WEEK, weekKey))))
+    }
+
+    /**
+     * Adds or replaces a weekly quota, keeping its key and position; a new one goes to the end. Replacing goes through
+     * the same checks as an import, so a template that no longer exists has to be cleared or replaced in the same edit.
+     */
+    fun putQuota(state: PlanState, quota: Quota): EditOperations {
+        val id = EntityId(EntityKind.QUOTA, quota.key)
+        val order = state.int(id, FIELD_ORDER) ?: state.entities.keys.count { it.kind == EntityKind.QUOTA }
+        val value = JsonObject(quota.toExchangeJson() + (FIELD_ORDER to JsonPrimitive(order)))
+        return EditOperations(buildList {
+            if (id in state) add(remove(EntityKind.QUOTA, quota.key))
+            add(add(EntityKind.QUOTA, value))
+        })
+    }
+
+    fun removeQuota(state: PlanState, quotaKey: String): EditResult {
+        if (EntityId(EntityKind.QUOTA, quotaKey) !in state) return EditResult.Refused(REFUSED_UNKNOWN)
+        return EditResult.Ok(EditOperations(listOf(remove(EntityKind.QUOTA, quotaKey))))
+    }
+
+    /** Copies a quota under a new key and [title]; the copy goes to the end. */
+    fun copyQuota(state: PlanState, quotaKey: String, title: String): EditResult {
+        val id = EntityId(EntityKind.QUOTA, quotaKey)
+        if (id !in state) return EditResult.Refused(REFUSED_UNKNOWN)
+        val source = state.toQuota(id)
+        val key = uniqueKey(title, state.entities.keys.filter { it.kind == EntityKind.QUOTA }.map { it.key }.toSet())
+        return EditResult.Ok(putQuota(state, source.copy(key = key, title = title)))
     }
 
     /** A key derived from [base] that is not in [taken]: `base`, then `base-2`, `base-3`, … */

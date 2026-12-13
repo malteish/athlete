@@ -348,5 +348,6 @@ fun Catalog.toJson(): JsonObject = JsonObject(
         }),
         "abilities" to JsonArray(abilities.map { JsonObject(mapOf("ref" to JsonPrimitive(it.ref), "name" to JsonPrimitive(it.name))) }),
         "goals" to JsonArray(goals.map { JsonObject(mapOf("ref" to JsonPrimitive(it.ref), "title" to JsonPrimitive(it.title))) }),
+        "strengthTemplates" to JsonArray(strengthTemplates.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "name" to JsonPrimitive(it.name))) }),
     ),
 )

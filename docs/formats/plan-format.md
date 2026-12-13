@@ -11,7 +11,8 @@ The examples in this document are the files the app's tests run against
 ## How the exchange works
 
 1. The app **exports** the current plan as a snapshot document. The export contains the plan, a
-   `baseRevision` string and a `catalog` section listing every exercise, ability and goal that exists.
+   `baseRevision` string and a `catalog` section listing every exercise, ability, goal and strength
+   template that exists.
 2. The author changes the plan and returns either a complete **snapshot** or a **patch** with single
    operations. The `baseRevision` of the export is copied unchanged into the answer.
 3. The app shows a **preview** grouped by training day. Nothing is stored before the user confirms.
@@ -37,7 +38,7 @@ A conflict is not an error. It is a valid change that needs a decision.
 - **Send JSON only.** One object, no comments, no trailing commas.
 - **Copy `baseRevision` from the export** you worked from, character by character. Use `null` only
   for the first import of a plan that does not exist in the app yet.
-- **Keys are identity.** Every phase, week, session, step and set has a `key`. Keep the keys of the
+- **Keys are identity.** Every phase, week, session, step, set and quota has a `key`. Keep the keys of the
   export. A new key is always a new object: renaming `run-b` to `lauf-b` archives `run-b` and creates
   a new session, even if everything else is the same. The app never guesses that two keys mean the
   same object.
@@ -46,7 +47,8 @@ A conflict is not an error. It is a valid change that needs a decision.
 - A key is 1 to 64 characters: lower-case letters, digits, `.`, `_`, `-`; it starts with a letter or digit.
 - **Reference only what the catalog lists.** Exercises, abilities and goals are written as
   `namespace:id`, exactly as in the `catalog` section of the export. Do not invent references. If an
-  exercise is missing, tell the user to create it in the app first. A `catalog` section in a document
+  exercise is missing, tell the user to create it in the app first. Strength templates are referenced by
+  their `id` as listed under `strengthTemplates` (no namespace). A `catalog` section in a document
   you send is ignored.
 - **Dates are local dates** written `YYYY-MM-DD`, meant in the `timeZone` of the plan.
 - **Leave out what you do not set.** Optional fields are omitted, not written as empty strings.
@@ -77,7 +79,18 @@ A conflict is not an error. It is a valid change that needs a decision.
 | `timeZone` | yes | IANA zone, e.g. `Europe/Berlin` | Zone of all local dates. |
 | `goals` | no | list of goal references | Goals the plan serves. |
 | `notes` | no | text, at most 4000 characters | Free text. |
-| `phases`, `weeks`, `sessions` | no | lists | The objects below. |
+| `phases`, `weeks`, `sessions`, `quotas` | no | lists | The objects below. |
+
+### Plan, template, session, quota
+
+A **plan** is the whole programme over several weeks. A **template** (strength template, "Vorlage" in
+the app) is the content of one strength session: its exercises and set counts. The app fills each set
+row with the values of last time, so weights and repetitions follow progress, not the plan. A plan
+says when or how often things are done, in two ways that can be mixed:
+
+- **sessions** on a date (below), for what has a day: a race, a test, a planned long run;
+- **quotas** ("Wochenvorgaben"): "per week 2 times strength A, 2 times an easy run", without a date or
+  time. A plan may consist of quotas only.
 
 ### `phase`
 
@@ -121,6 +134,35 @@ A session is one planned workout or event on one day.
 | `sets` | no | list of set specifications | For strength sessions. |
 
 A session has `steps` or `sets`, never both. It may have neither (an event, a free session).
+
+### `quota`
+
+A weekly quota: do this a number of times per week, on any days. The app counts the workouts of each
+week against it: a workout started from the quota, one the user assigns to it afterwards, and one that
+clearly matches (a strength workout started from the quota's template, an endurance workout of the
+quota's sport). Extra workouts are shown as extra, never as an error.
+
+| Field | Required | Type | Meaning |
+|---|---|---|---|
+| `key` | yes | key | |
+| `title` | yes | string | Shown on Today and in the plan week, e.g. "Strength A". |
+| `kind` | yes | `strength`, `endurance`, `other` | `other` is anything else, e.g. functional training. |
+| `timesPerWeek` | yes | integer 1 to 14 | How many times per week. |
+| `strengthTemplateId` | no | template `id` from `catalog.strengthTemplates` | Strength quotas only: the template that is done. |
+| `sport` | no | `run`, `walk`, `hike`, `bike`, `cardio`, `other` | Endurance quotas only. Workouts of this sport count automatically. |
+| `notes` | no | text | |
+| `validFrom` | no | date | First day the quota applies. Without it the quota applies from the week it was added to the plan. |
+| `validUntil` | no | date | Last day the quota applies. Without it: open end. Not before `validFrom`. |
+
+The quota applies in every week that has at least one day between `validFrom` and `validUntil`; a
+week that is only partly inside still asks for the full number. List position is the display order.
+Do not describe loads, weekdays or rotations in a quota; weights and repetitions come from the
+template and from the user's last workout. Changing a quota changes the current and later weeks only:
+weeks that are over keep what the quota asked for then.
+
+If a referenced template is later deleted in the app, the quota stays and shows that its template is
+missing; a new import that still names it gets an `unknown_reference` error listing the templates
+that exist.
 
 ### `step`
 
@@ -346,6 +388,55 @@ interval sessions, a custom exercise (`local:weighted-pull-up`) and one event wi
     ],
     "goals": [
       {"ref": "local:trail-event-2027", "title": "Finish the long trail event in autumn 2027"}
+    ],
+    "strengthTemplates": [
+      {"id": "upper-a", "name": "Upper body A"},
+      {"id": "lower-a", "name": "Lower body A"}
+    ]
+  }
+}
+```
+
+### A plan of quotas only
+
+A first import of a plan without dates: two strength sessions of template `upper-a`, two easy runs
+and two functional sessions per week, the last only from February to April.
+
+<!-- file: weekly-a.snapshot.json -->
+```json
+{
+  "schemaVersion": 1,
+  "mode": "snapshot",
+  "planId": "weekly-a",
+  "baseRevision": null,
+  "plan": {
+    "name": "Weekly routine",
+    "timeZone": "Europe/Berlin",
+    "notes": "No dates: each week two strength sessions, two easy runs and two functional sessions.",
+    "quotas": [
+      {
+        "key": "strength-a",
+        "title": "Strength A",
+        "kind": "strength",
+        "timesPerWeek": 2,
+        "strengthTemplateId": "upper-a",
+        "notes": "Same exercises every time; weights follow the day's form."
+      },
+      {
+        "key": "easy-run",
+        "title": "Easy run",
+        "kind": "endurance",
+        "timesPerWeek": 2,
+        "sport": "run"
+      },
+      {
+        "key": "functional",
+        "title": "Functional training",
+        "kind": "other",
+        "timesPerWeek": 2,
+        "validFrom": "2027-02-01",
+        "validUntil": "2027-04-25"
+      }
     ]
   }
 }
@@ -361,14 +452,15 @@ A patch lists operations. What it does not mention stays as it is; removing is e
 | `add` | `entity`, `value` | Adds one new object, written as in a snapshot, with everything nested in it. |
 | `remove` | `entity`, `id` | Removes one object with everything nested in it. |
 
-`entity` is one of `plan` (only for `set`), `phase`, `week`, `session`, `step`, `set`.
+`entity` is one of `plan` (only for `set`), `phase`, `week`, `session`, `step`, `set`, `quota`.
 
 In a snapshot, nesting says where a step or set belongs and list position says in which order. A
 patch says both explicitly, with two extra fields:
 
 - `parent`: `session:<key>` for a step or set of a session, `step:<key>` for a step inside a repeat group.
 - `order`: position among its siblings, starting at 0. An added object is inserted at that position
-  and the following ones move back. A phase has `order` too.
+  and the following ones move back. A phase has `order` too; a quota may have it (without it an
+  added quota goes last).
 
 An `add` of a `phase`, `step` or `set` needs them in its `value`. Objects nested inside the added
 value take their place from the nesting, as in a snapshot. Both fields can be changed with `set` to
@@ -479,12 +571,12 @@ How to react to each code:
 | `unknown_field` | The object has no such field. `allowed` lists its fields. | Remove it or use the right name. Do not move the content into a free-text field unless it is a note. |
 | `wrong_type` | The value has the wrong JSON type. | Write the type named in `expected`, e.g. seconds as an integer, not `"5 min"`. |
 | `invalid_value` | Right type, value out of range or not in the list. | Choose from `allowed` or stay within `expected`. |
-| `unknown_reference` | The reference does not exist: a catalog entry, a phase key or a `parent`. | Use an entry from `allowed`. If nothing fits, ask the user to create the exercise, ability or goal in the app; do not invent an ID. |
+| `unknown_reference` | The reference does not exist: a catalog entry, a strength template, a phase key or a `parent`. | Use an entry from `allowed`. If nothing fits, ask the user to create the exercise, ability, goal or template in the app; do not invent an ID. |
 | `unknown_entity` | A patch operation names a key the plan does not have. | Use a key from `allowed`, or `add` the object if it is meant to be new. Check that `baseRevision` is the export you worked from. |
 | `duplicate_id` | The key is used twice for the same object type, or an `add` uses an existing key. | Give the new object its own key, or use `set` to change the existing one. |
 | `wrong_unit` | The unit does not exist or does not fit the exercise. | Use a unit from `allowed`. Convert the value if you change the unit. |
-| `invalid_combination` | Fields that exclude each other: `steps` with `sets`, `count` on an `interval`, `reps` on a timed exercise. | Keep the fields that fit the `type` or the measurement profile; `expected` says which. |
-| `impossible_window` | `earliest` is after `latest`, `localDate` is outside the `window`, or a session has `fixedDate` and a `window`. | Move the date into the window, widen the window in the same document, or drop one of the two. |
+| `invalid_combination` | Fields that exclude each other: `steps` with `sets`, `count` on an `interval`, `reps` on a timed exercise, `strengthTemplateId` on a quota that is not `strength`, `sport` on a quota that is not `endurance`. | Keep the fields that fit the `type` or the measurement profile; `expected` says which. |
+| `impossible_window` | `earliest` is after `latest`, `localDate` is outside the `window`, a session has `fixedDate` and a `window`, or a quota's `validUntil` is before its `validFrom`. | Move the date into the window, widen the window in the same document, or drop one of the two. |
 | `cycle` | A step is nested inside itself through its `parent`. | Give the step a `parent` that leads up to a session. |
 | `nesting_too_deep` | More than two levels of repeat groups. | Flatten the structure. |
 
@@ -494,4 +586,11 @@ was rejected, so do not reuse them after changing the document.
 ## Versions
 
 `schemaVersion` is the major version. The app rejects versions it does not know instead of guessing.
-Within version 1 no field will change its meaning.
+Within version 1 no field will change its meaning. Version 1 may gain optional objects and fields;
+documents without them stay valid and mean the same.
+
+Additions within version 1:
+
+- 2026-12-13: `quotas` (weekly quotas) and the catalog section `strengthTemplates`. An app version
+  from before this addition rejects a document that contains `quotas` with `unknown_field`; leave
+  the list out entirely (also an empty one) for such a version.

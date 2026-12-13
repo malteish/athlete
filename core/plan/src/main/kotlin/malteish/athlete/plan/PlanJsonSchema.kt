@@ -52,6 +52,15 @@ val FIELD_DOCS: Map<String, String> = mapOf(
     "set.note" to "Free text. Never interpreted.",
     "set.parent" to "Session the set specification belongs to: session:<key>. Patch operations only.",
     "set.order" to "Position among the set specifications of the session, starting at 0. Patch operations only.",
+    "quota.title" to "Short title shown on Today and in the plan week, e.g. Strength A.",
+    "quota.kind" to "strength, endurance or other (anything else, e.g. functional training).",
+    "quota.timesPerWeek" to "How many times per week. No day or time is planned.",
+    "quota.strengthTemplateId" to "Strength quotas only: id of a strength template listed under strengthTemplates in the catalog.",
+    "quota.sport" to "Endurance quotas only: the sport; workouts of this sport count automatically.",
+    "quota.notes" to "Free text. Never interpreted.",
+    "quota.validFrom" to "First local date the quota applies. Without it: from the week the quota was added.",
+    "quota.validUntil" to "Last local date the quota applies. Without it: open end.",
+    "quota.order" to "Position among the quotas, starting at 0. Implied by list position in a snapshot; optional in a patch.",
 )
 
 private fun strings(values: List<String>) = JsonArray(values.map(::JsonPrimitive))
@@ -66,7 +75,7 @@ private fun fieldSchema(kind: EntityKind, name: String, spec: FieldSpec): JsonOb
         FieldType.DATE -> ref("date")
         FieldType.ZONE -> buildJsonObject { put("type", "string"); put("pattern", "^[A-Za-z_]+(/[A-Za-z0-9_+-]+)+$") }
         FieldType.ENUM -> buildJsonObject { put("enum", strings(spec.values)) }
-        FieldType.REF -> if (spec.target == RefTarget.PHASE) ref("key") else ref("ref")
+        FieldType.REF -> if (spec.target == RefTarget.PHASE || spec.target == RefTarget.TEMPLATE) ref("key") else ref("ref")
         FieldType.REF_LIST -> buildJsonObject { put("type", "array"); put("items", ref("ref")); put("uniqueItems", true) }
         FieldType.LOAD -> ref("load")
         FieldType.TARGETS -> buildJsonObject {
@@ -116,7 +125,7 @@ private fun operationSchema(op: String): JsonObject {
         }
         "add" -> {
             properties["value"] = buildJsonObject {
-                put("description", "The complete new object as in a snapshot, including nested steps or sets. A phase also needs order; a step or set also needs parent and order.")
+                put("description", "The complete new object as in a snapshot, including nested steps or sets. A phase also needs order; a step or set also needs parent and order; a quota may give order.")
                 put("type", "object")
                 put("required", strings(listOf("key")))
             }

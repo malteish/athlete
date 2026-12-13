@@ -22,6 +22,9 @@ enum class EntityKind(val id: String, val collection: String?) {
     SESSION("session", "sessions"),
     STEP("step", "steps"),
     SET("set", "sets"),
+
+    /** A weekly quota ("Wochenvorgabe"): N times per week, without a date. Top level, like phases. */
+    QUOTA("quota", "quotas"),
     ;
 
     companion object {
@@ -29,7 +32,8 @@ enum class EntityKind(val id: String, val collection: String?) {
     }
 }
 
-enum class RefTarget { EXERCISE, ABILITY, GOAL, PHASE }
+/** What a reference points at. PHASE points into the plan; TEMPLATE at a strength template's ID (a key, not namespace:id). */
+enum class RefTarget { EXERCISE, ABILITY, GOAL, PHASE, TEMPLATE }
 
 enum class FieldType { STRING, TEXT, INT, BOOL, DATE, ZONE, ENUM, REF, REF_LIST, LOAD, TARGETS, CRITERIA, WINDOW, PARENT }
 
@@ -53,6 +57,10 @@ val SPORTS = listOf("run", "walk", "hike", "bike", "cardio", "other")
 val PRIORITIES = listOf("key", "normal", "optional")
 val STEP_TYPES = listOf("interval", "repeat")
 val MOVEMENTS = listOf("walk", "run", "hike", "bike", "row", "rest", "other")
+val QUOTA_KINDS = listOf("strength", "endurance", "other")
+
+/** Most times per week a quota may ask for. */
+const val MAX_TIMES_PER_WEEK = 14
 
 /** Fields that are implied by nesting in a snapshot and explicit in patch operations. */
 const val FIELD_PARENT = "parent"
@@ -120,11 +128,23 @@ val FIELDS: Map<EntityKind, Map<String, FieldSpec>> = mapOf(
         FIELD_PARENT to FieldSpec(FieldType.PARENT, required = true),
         FIELD_ORDER to int(0, 10_000, required = true),
     ),
+    EntityKind.QUOTA to linkedMapOf(
+        "title" to str(required = true),
+        "kind" to enum(QUOTA_KINDS, required = true),
+        "timesPerWeek" to int(1, MAX_TIMES_PER_WEEK, required = true),
+        "strengthTemplateId" to FieldSpec(FieldType.REF, target = RefTarget.TEMPLATE),
+        "sport" to enum(SPORTS),
+        "notes" to text(),
+        "validFrom" to FieldSpec(FieldType.DATE),
+        "validUntil" to FieldSpec(FieldType.DATE),
+        // Optional: a patch `add` without it puts the quota last.
+        FIELD_ORDER to int(0, 10_000),
+    ),
 )
 
 /** Child collections an object of a given type may contain in a snapshot. */
 val CHILD_KINDS: Map<EntityKind, List<EntityKind>> = mapOf(
-    EntityKind.PLAN to listOf(EntityKind.PHASE, EntityKind.WEEK, EntityKind.SESSION),
+    EntityKind.PLAN to listOf(EntityKind.PHASE, EntityKind.WEEK, EntityKind.SESSION, EntityKind.QUOTA),
     EntityKind.SESSION to listOf(EntityKind.STEP, EntityKind.SET),
     EntityKind.STEP to listOf(EntityKind.STEP),
 )

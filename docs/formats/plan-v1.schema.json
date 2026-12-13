@@ -198,6 +198,12 @@
                     "items": {
                         "$ref": "#/$defs/session"
                     }
+                },
+                "quotas": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/quota"
+                    }
                 }
             },
             "additionalProperties": false
@@ -525,6 +531,82 @@
             },
             "additionalProperties": false
         },
+        "quota": {
+            "type": "object",
+            "required": [
+                "key",
+                "title",
+                "kind",
+                "timesPerWeek"
+            ],
+            "properties": {
+                "key": {
+                    "$ref": "#/$defs/key"
+                },
+                "title": {
+                    "description": "Short title shown on Today and in the plan week, e.g. Strength A.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
+                "kind": {
+                    "description": "strength, endurance or other (anything else, e.g. functional training).",
+                    "enum": [
+                        "strength",
+                        "endurance",
+                        "other"
+                    ]
+                },
+                "timesPerWeek": {
+                    "description": "How many times per week. No day or time is planned.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 14
+                },
+                "strengthTemplateId": {
+                    "description": "Strength quotas only: id of a strength template listed under strengthTemplates in the catalog.",
+                    "allOf": [
+                        {
+                            "$ref": "#/$defs/key"
+                        }
+                    ]
+                },
+                "sport": {
+                    "description": "Endurance quotas only: the sport; workouts of this sport count automatically.",
+                    "enum": [
+                        "run",
+                        "walk",
+                        "hike",
+                        "bike",
+                        "cardio",
+                        "other"
+                    ]
+                },
+                "notes": {
+                    "description": "Free text. Never interpreted.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                },
+                "validFrom": {
+                    "description": "First local date the quota applies. Without it: from the week the quota was added.",
+                    "allOf": [
+                        {
+                            "$ref": "#/$defs/date"
+                        }
+                    ]
+                },
+                "validUntil": {
+                    "description": "Last local date the quota applies. Without it: open end.",
+                    "allOf": [
+                        {
+                            "$ref": "#/$defs/date"
+                        }
+                    ]
+                }
+            },
+            "additionalProperties": false
+        },
         "operation": {
             "oneOf": [
                 {
@@ -546,7 +628,8 @@
                                 "week",
                                 "session",
                                 "step",
-                                "set"
+                                "set",
+                                "quota"
                             ]
                         },
                         "id": {
@@ -580,11 +663,12 @@
                                 "week",
                                 "session",
                                 "step",
-                                "set"
+                                "set",
+                                "quota"
                             ]
                         },
                         "value": {
-                            "description": "The complete new object as in a snapshot, including nested steps or sets. A phase also needs order; a step or set also needs parent and order.",
+                            "description": "The complete new object as in a snapshot, including nested steps or sets. A phase also needs order; a step or set also needs parent and order; a quota may give order.",
                             "type": "object",
                             "required": [
                                 "key"
@@ -610,7 +694,8 @@
                                 "week",
                                 "session",
                                 "step",
-                                "set"
+                                "set",
+                                "quota"
                             ]
                         },
                         "id": {

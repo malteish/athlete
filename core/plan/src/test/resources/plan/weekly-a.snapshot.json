@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "mode": "snapshot",
+  "planId": "weekly-a",
+  "baseRevision": null,
+  "plan": {
+    "name": "Weekly routine",
+    "timeZone": "Europe/Berlin",
+    "notes": "No dates: each week two strength sessions, two easy runs and two functional sessions.",
+    "quotas": [
+      {
+        "key": "strength-a",
+        "title": "Strength A",
+        "kind": "strength",
+        "timesPerWeek": 2,
+        "strengthTemplateId": "upper-a",
+        "notes": "Same exercises every time; weights follow the day's form."
+      },
+      {
+        "key": "easy-run",
+        "title": "Easy run",
+        "kind": "endurance",
+        "timesPerWeek": 2,
+        "sport": "run"
+      },
+      {
+        "key": "functional",
+        "title": "Functional training",
+        "kind": "other",
+        "timesPerWeek": 2,
+        "validFrom": "2027-02-01",
+        "validUntil": "2027-04-25"
+      }
+    ]
+  }
+}

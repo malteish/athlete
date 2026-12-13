@@ -45,6 +45,12 @@ interface PlanRepository {
     fun completions(planId: String): List<Completion>
 
     fun addCompletion(completion: Completion)
+
+    /** IDs of the plans that have at least one revision. */
+    fun planIds(): List<String>
+
+    /** Links in force between workouts and quotas of [planId] (see Quotas.kt). */
+    fun quotaLinks(planId: String): List<QuotaLink> = emptyList()
 }
 
 class InMemoryPlanRepository : PlanRepository {
@@ -52,6 +58,7 @@ class InMemoryPlanRepository : PlanRepository {
     private val keys = hashMapOf<Pair<String, EntityId>, String>()
     private val applied = hashSetOf<Pair<String, String>>()
     private val completions = mutableListOf<Completion>()
+    private val quotaLinks = linkedMapOf<String, QuotaLink>()
 
     override fun head(planId: String): Revision? = revisions[planId]?.lastOrNull()
 
@@ -75,5 +82,19 @@ class InMemoryPlanRepository : PlanRepository {
 
     override fun addCompletion(completion: Completion) {
         completions += completion
+    }
+
+    override fun planIds(): List<String> = revisions.keys.sorted()
+
+    override fun quotaLinks(planId: String): List<QuotaLink> = quotaLinks.values.filter { it.target.planId == planId }
+
+    /** Makes [link] the link in force of its workout, as the app's link table does. */
+    fun linkQuota(link: QuotaLink) {
+        quotaLinks.remove(link.activityId)
+        quotaLinks[link.activityId] = link
+    }
+
+    fun unlinkQuota(activityId: String) {
+        quotaLinks.remove(activityId)
     }
 }

@@ -298,6 +298,18 @@ private fun checkRef(target: RefTarget, value: JsonElement, path: String, catalo
         errors += PlanError(path, ErrorCode.INVALID_VALUE, "'$text' is not a valid key.", value, expected = KEY_EXPECTED)
         return null
     }
+    if (target == RefTarget.TEMPLATE) {
+        // Template IDs are keys of the strength import/export, listed in the catalog's `strengthTemplates`.
+        if (catalog.template(text) != null) return value
+        val known = catalog.refs(target)
+        errors += PlanError(
+            path, ErrorCode.UNKNOWN_REFERENCE,
+            if (known.isEmpty()) "'$text' is not a strength template of the app, and the app has no templates yet. Leave the field out or ask the user to create the template first."
+            else "'$text' is not a strength template of the app. Use the 'id' of one of the templates listed under 'strengthTemplates' in the catalog.",
+            value, expected = "id of a strength template from the catalog", allowed = suggest(text, known),
+        )
+        return null
+    }
     val known = catalog.refs(target)
     if (text in known) return value
     errors += PlanError(
@@ -360,6 +372,7 @@ fun validateState(state: PlanState, catalog: Catalog, pointer: Pointer): List<Pl
             EntityKind.SESSION -> checkSession(state, id, pointer, errors)
             EntityKind.STEP -> checkStep(state, id, pointer, errors)
             EntityKind.SET -> checkSet(state, id, catalog, pointer, errors)
+            EntityKind.QUOTA -> checkQuota(state, id, pointer, errors)
             EntityKind.PLAN -> Unit
         }
     }
@@ -390,6 +403,36 @@ private fun checkSession(state: PlanState, id: EntityId, pointer: Pointer, error
                 JsonPrimitive(date.toString()), expected = "date between $earliest and $latest",
             )
         }
+    }
+}
+
+/**
+ * A quota names a template only if it is a strength quota and a sport only if it is an endurance quota; its validity
+ * does not end before it starts. Whether the template exists is checked where the value is read ([checkValue]), so a
+ * template deleted later leaves the plan valid (the app shows the quota as "template missing").
+ */
+private fun checkQuota(state: PlanState, id: EntityId, pointer: Pointer, errors: MutableList<PlanError>) {
+    val fields = state.entities.getValue(id)
+    val kind = state.string(id, "kind")
+    if ("strengthTemplateId" in fields && kind != null && kind != "strength") {
+        errors += PlanError(
+            pointer(id, "strengthTemplateId"), ErrorCode.INVALID_COMBINATION, "Only a strength quota can name a strength template.",
+            fields["strengthTemplateId"], expected = "kind 'strength', or no 'strengthTemplateId'",
+        )
+    }
+    if ("sport" in fields && kind != null && kind != "endurance") {
+        errors += PlanError(
+            pointer(id, "sport"), ErrorCode.INVALID_COMBINATION, "Only an endurance quota has a sport.",
+            fields["sport"], expected = "kind 'endurance', or no 'sport'",
+        )
+    }
+    val from = state.string(id, "validFrom")?.let(::parseDate)
+    val until = state.string(id, "validUntil")?.let(::parseDate)
+    if (from != null && until != null && until < from) {
+        errors += PlanError(
+            pointer(id, "validUntil"), ErrorCode.IMPOSSIBLE_WINDOW, "The quota '${id.key}' ends before it starts.",
+            JsonPrimitive(until.toString()), expected = "validUntil on or after validFrom ($from)",
+        )
     }
 }
 

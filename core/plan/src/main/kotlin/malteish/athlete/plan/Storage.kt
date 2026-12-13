@@ -51,6 +51,7 @@ class SnapshotPlanRepository(
     keys: Map<Pair<String, EntityId>, String>,
     applied: Set<Pair<String, String>>,
     private val completions: List<Completion>,
+    private val quotaLinks: List<QuotaLink> = emptyList(),
 ) : PlanRepository {
     private val revisions = revisions.groupBy { it.planId }.mapValues { (_, list) -> list.sortedBy { it.number }.toMutableList() }.toMutableMap()
     private val keys = keys.toMutableMap()
@@ -81,8 +82,9 @@ class SnapshotPlanRepository(
     /** Completions are links the app stores itself; the tracker's [PlanTracker.complete] is not used with this repository. */
     override fun addCompletion(completion: Completion) = throw UnsupportedOperationException("links are stored by the app")
 
-    /** Plan IDs that have at least one revision. */
-    fun planIds(): List<String> = revisions.keys.sorted()
+    override fun planIds(): List<String> = revisions.keys.sorted()
+
+    override fun quotaLinks(planId: String): List<QuotaLink> = quotaLinks.filter { it.target.planId == planId }
 
     /** Every object of [planId] that was ever given an internal ID, with that ID. */
     fun keysOf(planId: String): Map<EntityId, String> = keys.filterKeys { it.first == planId }.mapKeys { it.key.second }

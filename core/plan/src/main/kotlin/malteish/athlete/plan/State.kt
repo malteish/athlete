@@ -147,6 +147,7 @@ fun PlanState.toPlanJson(): JsonObject = toEntityJson(EntityId.PLAN)
 private fun PlanState.topLevelOrder(kind: EntityKind): Comparator<EntityId> = when (kind) {
     EntityKind.PHASE -> siblingOrder()
     EntityKind.WEEK -> compareBy({ string(it, "startDate") }, { it.key })
+    EntityKind.QUOTA -> siblingOrder()
     else -> compareBy({ string(it, "localDate") }, { it.key })
 }
 
@@ -155,5 +156,12 @@ fun PlanState.toPlan(): Plan = planJson.decodeFromJsonElement(toPlanJson())
 
 /** Typed view of one session with its steps or set specifications. */
 fun PlanState.toSession(id: EntityId): Session = planJson.decodeFromJsonElement(toEntityJson(id))
+
+/** Typed view of one quota. */
+fun PlanState.toQuota(id: EntityId): Quota = planJson.decodeFromJsonElement(toEntityJson(id))
+
+/** Quotas of a plan state in their order. */
+fun PlanState.quotas(): List<Quota> =
+    entities.keys.filter { it.kind == EntityKind.QUOTA }.sortedWith(siblingOrder()).map(::toQuota)
 
 internal fun JsonElement?.orNullIfJsonNull(): JsonElement? = if (this is JsonNull) null else this
