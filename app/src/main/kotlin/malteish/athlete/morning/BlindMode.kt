@@ -991,7 +991,7 @@ class NoteEditorView internal constructor(private val writer: BlindNoteWriter, v
      * What goes into saved state: the field text, but nothing while a discard runs – the text is about to be dropped,
      * and a view recreated after the discard finished must not bring it back as a restored draft.
      */
-    val saved: String? get() = if (discarding) null else field
+    val saved: String? get() = if (discarding) null else this.field
 
     /** The measurement no longer exists. */
     val deleted: Boolean get() = session.deleted
