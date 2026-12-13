@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 12,
-    "identityHash": "38b29a6a0deabb68403884ef001d4324",
+    "identityHash": "d115dbd33df3b80d54edcbf95b17e650",
     "entities": [
       {
         "tableName": "install_record",
@@ -2384,7 +2384,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '38b29a6a0deabb68403884ef001d4324')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd115dbd33df3b80d54edcbf95b17e650')"
     ]
   }
 }
