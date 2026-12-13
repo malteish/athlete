@@ -363,6 +363,7 @@ Eine laufende Einheit ist aus jedem Bereich mit einem Tipp erreichbar.
 
 - Dunkles Design als Standard, optional kontraststarkes helles Design für Sonnenlicht.
 - Farbe trägt nie allein eine Bedeutung.
+- Kacheln heben sich durch einen Rahmen (Kontrast mindestens 3:1 zum Seitenhintergrund) und eine hellere Füllung von der Seite ab. Text erreicht mindestens 7:1, Nebentext mindestens 4,5:1, Bedienelemente, Diagrammlinien und Markierungen mindestens 3:1 auf jeder Fläche, auf der sie stehen. Ein Unit-Test prüft diese Werte für die gesamte Farbpalette.
 - Deutsch und Englisch von Anfang an, metrische Einheiten als Voreinstellung.
 - Große Schrift, Querformat und Bildschirmleser gehören zur Abnahme.
 - Berechtigungen werden erst abgefragt, wenn sie gebraucht werden.

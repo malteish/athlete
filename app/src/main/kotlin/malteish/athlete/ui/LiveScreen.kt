@@ -81,7 +81,7 @@ fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> 
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Color(AthletePalette.LIVE_BACKGROUND))
             .safeDrawingPadding(),
     ) {
         if (live.sessionId == null) {

@@ -1,5 +1,6 @@
 package malteish.athlete.ui.chart
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import malteish.athlete.R
+import malteish.athlete.ui.AthletePalette
 import malteish.athlete.ui.tabular
 
 /**
@@ -104,8 +106,8 @@ fun rememberChartViewport(start: Long, end: Long, minSpan: Long): ChartViewport 
 }
 
 private object ChartColors {
-    val secondary = Color(0xFF8AB4F8)
-    val marker = Color(0xFFFFB74D)
+    val secondary = Color(AthletePalette.CHART_SECONDARY)
+    val marker = Color(AthletePalette.CHART_MARKER)
 }
 
 /**
@@ -282,7 +284,7 @@ fun TimeSeriesChart(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = MaterialTheme.shapes.small,
-                tonalElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     selectedText.forEachIndexed { i, line ->
