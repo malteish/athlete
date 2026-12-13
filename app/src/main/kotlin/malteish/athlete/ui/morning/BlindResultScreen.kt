@@ -94,8 +94,13 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
                 BlindNotes.stillBlind(m.blindPeriod, mode) -> Muted(stringResource(R.string.blind_note_hint))
                 else -> Muted(stringResource(R.string.blind_note_hint_not_blind))
             }
-            FeelingPicker(id, m.feeling, vm, under = mode, readOnly = revealing)
-            NoteEditor(id, m.note, vm, under = mode, saveOnLeave = true, readOnly = revealing, minLines = 3)
+            // This screen hides the values, so what it hands over is always tagged as given under hidden values; in a
+            // frame where the setting already reads "off" (just before the normal screen replaces this one) that tag
+            // no longer matches and the writer declines it.
+            val under = if (mode.hidesValues) mode else BlindMode.Loading
+            val readOnly = revealing || !mode.hidesValues
+            FeelingPicker(id, m.feeling, vm, under = under, readOnly = readOnly)
+            NoteEditor(id, m.note, vm, under = under, saveOnLeave = true, readOnly = readOnly, minLines = 3)
         }
         SectionCard(stringResource(R.string.morning_figures)) { BlindPlaceholder() }
         v.protocol?.let { p ->

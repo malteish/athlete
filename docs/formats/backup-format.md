@@ -70,7 +70,7 @@ UTF-8, one JSON object per line, keyed by column name, in `rowid` order. Values 
 | SQLite value | JSON |
 |---|---|
 | NULL | `null` |
-| INTEGER | number (64-bit) |
+| INTEGER | number (64-bit), written as a whole number: digits with an optional minus, no fraction or exponent |
 | REAL | number, shortest form that reads back to the same double |
 | TEXT | string |
 | BLOB | string, Base64 (RFC 4648, with padding) |
@@ -231,5 +231,7 @@ blind feeling rating again. Schema version 10 added the blind-mode columns of `m
 its feeling-rating columns (`feeling` and `blind_feeling`: an integer 1–5, or NULL for no rating;
 `blind_feeling_utc_ms` and `feeling_edited_utc_ms`: times in UTC milliseconds, or NULL). A restore refuses a backup
 whose `feeling` or `blind_feeling` holds anything else (another number, a fraction, or a number written as text);
-more generally, an INTEGER or REAL column must hold a JSON number, never a string. A backup of an older version is
+more generally, an INTEGER or REAL column must hold a JSON number, never a string, and an INTEGER column a whole-number
+token (so `50000000000000001e-16` is refused, not rounded to 5); a REAL column also accepts a whole-number token such
+as `2`. A backup of an older version is
 migrated as usual, `formatVersion` stays 1.

@@ -291,6 +291,8 @@ class BlindModeTest {
         // on the screen showing the values is an ordinary, later one.
         assertNull(w.closeDraft("m"))
         assertNull(w.submitFeeling("m", 5, p1))
+        // The blind screen in a frame where the setting already reads "off" tags its input as hidden: declined too.
+        assertNull(w.submitFeeling("m", 5, BlindMode.Loading))
         assertTrue(w.saveFeeling("m", 4, BlindMode.Off).await().isSuccess) // t = 102
         assertEquals(FeelingFields(4, 2, 100, 102), notes.feelings["m"])
         assertEquals(NoteFields("legs heavy", "legs heavy", 101, null), notes.rows.getValue("m").first)
