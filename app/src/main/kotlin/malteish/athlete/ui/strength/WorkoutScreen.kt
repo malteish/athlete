@@ -19,12 +19,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -387,15 +389,19 @@ private fun SetRow(s: EffectiveSet, exercise: Exercise, previous: EffectiveSet?,
     }
 }
 
-/** A note field that saves shortly after typing stops. */
+/** A note field that saves shortly after typing stops, and at once when the screen is left. */
 @Composable
 fun NoteField(stored: String, label: String, onSave: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(stored) }
+    val latest = rememberUpdatedState(Triple(text, stored, onSave))
     LaunchedEffect(text) {
         if (text != stored) {
             delay(700)
             onSave(text)
         }
+    }
+    DisposableEffect(Unit) {
+        onDispose { latest.value.let { (now, was, save) -> if (now != was) save(now) } }
     }
     OutlinedTextField(text, { text = it.take(10_000) }, label = { Text(label) }, modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard()), minLines = 1)
 }

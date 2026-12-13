@@ -303,7 +303,7 @@ private fun AppContent(app: AppViewModel, navigator: Navigator, openLiveRequests
 
 /** Screens that show HRV or morning-measurement values carry the eye icon in their top bar (spec 3.11). */
 private fun Route.showsHrvValues(): Boolean = when (this) {
-    is Route.Detail, Route.Morning, is Route.MorningResult, Route.MorningTrend, Route.MorningNotes, Route.Zones -> true
+    is Route.Detail, Route.Morning, is Route.MorningResult, Route.MorningTrend, Route.MorningNotes, Route.Zones, is Route.ZoneEdit -> true
     else -> false
 }
 
