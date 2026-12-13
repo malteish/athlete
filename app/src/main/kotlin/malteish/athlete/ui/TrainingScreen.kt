@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -86,16 +85,16 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
         SectionCard(stringResource(R.string.training_endurance)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sport.entries.forEach { s ->
-                    FilterChip(selected = sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) })
+                    ChoiceChip(selected = sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) })
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor_gps)) })
-                FilterChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor_no_gps)) })
+                ChoiceChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor_gps)) })
+                ChoiceChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor_no_gps)) })
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !intervals, onClick = { intervals = false }, label = { Text(stringResource(R.string.training_mode_free)) })
-                FilterChip(selected = intervals, onClick = { intervals = true }, label = { Text(stringResource(R.string.training_mode_intervals)) })
+                ChoiceChip(selected = !intervals, onClick = { intervals = false }, label = { Text(stringResource(R.string.training_mode_free)) })
+                ChoiceChip(selected = intervals, onClick = { intervals = true }, label = { Text(stringResource(R.string.training_mode_intervals)) })
             }
             if (intervals) IntervalSetupFields(setup, voice) { setupText = it.encode() }
             SensorLine(sensor) { navigator.push(Route.Sensor) }

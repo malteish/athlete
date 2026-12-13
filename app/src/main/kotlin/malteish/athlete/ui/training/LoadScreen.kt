@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -40,6 +39,7 @@ import malteish.athlete.training.LoadSettings
 import malteish.athlete.training.SubjectiveLoads
 import malteish.athlete.training.TrimpCoefficients
 import malteish.athlete.training.TrimpResult
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.SectionCard
@@ -102,8 +102,8 @@ fun LoadScreen(vm: TrainingViewModel, plan: PlanViewModel = viewModel()) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Muted(stringResource(R.string.load_intro))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(series == Series.SUBJECTIVE, onClick = { chosen = Series.SUBJECTIVE }, label = { Text(stringResource(R.string.load_subjective)) })
-            if (s.trimp != null) FilterChip(series == Series.TRIMP, onClick = { chosen = Series.TRIMP }, label = { Text(stringResource(R.string.load_trimp)) })
+            ChoiceChip(series == Series.SUBJECTIVE, onClick = { chosen = Series.SUBJECTIVE }, label = { Text(stringResource(R.string.load_subjective)) })
+            if (s.trimp != null) ChoiceChip(series == Series.TRIMP, onClick = { chosen = Series.TRIMP }, label = { Text(stringResource(R.string.load_trimp)) })
         }
         Muted(stringResource(R.string.load_strength_missing))
         SectionCard(stringResource(R.string.load_averages)) {
@@ -182,9 +182,9 @@ private fun SettingsCard(vm: TrainingViewModel, s: LoadSettings) {
         Text(stringResource(R.string.load_trimp), style = MaterialTheme.typography.titleSmall)
         Muted(stringResource(R.string.load_trimp_hint))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(trimp == null, onClick = { trimp = null }, label = { Text(stringResource(R.string.load_trimp_off)) })
-            FilterChip(trimp == TrimpCoefficients.MEN, onClick = { trimp = TrimpCoefficients.MEN }, label = { Text(stringResource(R.string.load_trimp_men)) })
-            FilterChip(trimp == TrimpCoefficients.WOMEN, onClick = { trimp = TrimpCoefficients.WOMEN }, label = { Text(stringResource(R.string.load_trimp_women)) })
+            ChoiceChip(trimp == null, onClick = { trimp = null }, label = { Text(stringResource(R.string.load_trimp_off)) })
+            ChoiceChip(trimp == TrimpCoefficients.MEN, onClick = { trimp = TrimpCoefficients.MEN }, label = { Text(stringResource(R.string.load_trimp_men)) })
+            ChoiceChip(trimp == TrimpCoefficients.WOMEN, onClick = { trimp = TrimpCoefficients.WOMEN }, label = { Text(stringResource(R.string.load_trimp_women)) })
         }
         Button(
             enabled = shortDays != null && longDays != null && longDays > shortDays,

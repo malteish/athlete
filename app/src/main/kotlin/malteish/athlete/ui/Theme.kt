@@ -52,6 +52,19 @@ private val AthleteDarkColors = darkColorScheme(
     surfaceContainer = c(AthletePalette.CARD),
     surfaceContainerHigh = c(AthletePalette.CONTAINER_HIGH),
     surfaceContainerHighest = c(AthletePalette.CONTAINER_HIGHEST),
+    // Fixed roles keep the same tone in light and dark schemes; here light neutral fills with dark text.
+    primaryFixed = c(AthletePalette.INVERSE_SURFACE),
+    primaryFixedDim = c(AthletePalette.SECONDARY),
+    onPrimaryFixed = c(AthletePalette.BACKGROUND),
+    onPrimaryFixedVariant = c(AthletePalette.CARD),
+    secondaryFixed = c(AthletePalette.INVERSE_SURFACE),
+    secondaryFixedDim = c(AthletePalette.SECONDARY),
+    onSecondaryFixed = c(AthletePalette.BACKGROUND),
+    onSecondaryFixedVariant = c(AthletePalette.CARD),
+    tertiaryFixed = c(AthletePalette.INVERSE_SURFACE),
+    tertiaryFixedDim = c(AthletePalette.SECONDARY),
+    onTertiaryFixed = c(AthletePalette.BACKGROUND),
+    onTertiaryFixedVariant = c(AthletePalette.CARD),
 )
 
 @Composable

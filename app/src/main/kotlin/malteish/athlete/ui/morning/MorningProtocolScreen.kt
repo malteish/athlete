@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -30,6 +29,7 @@ import malteish.athlete.hrv.Breathing
 import malteish.athlete.hrv.MeasurementTiming
 import malteish.athlete.hrv.MorningProtocol
 import malteish.athlete.hrv.Posture
+import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.rememberKeepAboveKeyboard
@@ -77,7 +77,7 @@ fun MorningProtocolScreen(vm: MorningViewModel, onDone: () -> Unit) {
         SectionCard(stringResource(R.string.morning_posture)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Posture.entries.forEach { p ->
-                    FilterChip(posture == p, onClick = { posture = p }, label = { Text(stringResource(postureLabel(p))) })
+                    ChoiceChip(posture == p, onClick = { posture = p }, label = { Text(stringResource(postureLabel(p))) })
                 }
             }
             Muted(stringResource(R.string.morning_posture_hint))
@@ -85,17 +85,17 @@ fun MorningProtocolScreen(vm: MorningViewModel, onDone: () -> Unit) {
         SectionCard(stringResource(R.string.morning_timing)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MeasurementTiming.entries.forEach { t ->
-                    FilterChip(timing == t, onClick = { timing = t }, label = { Text(stringResource(timingLabel(t))) })
+                    ChoiceChip(timing == t, onClick = { timing = t }, label = { Text(stringResource(timingLabel(t))) })
                 }
             }
             Muted(stringResource(R.string.morning_timing_hint))
         }
         SectionCard(stringResource(R.string.morning_breathing)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(breathing == Breathing.SPONTANEOUS, onClick = { breathing = Breathing.SPONTANEOUS }, label = {
+                ChoiceChip(breathing == Breathing.SPONTANEOUS, onClick = { breathing = Breathing.SPONTANEOUS }, label = {
                     Text(stringResource(R.string.morning_breathing_spontaneous))
                 })
-                FilterChip(breathing == Breathing.PACED, onClick = { breathing = Breathing.PACED }, label = {
+                ChoiceChip(breathing == Breathing.PACED, onClick = { breathing = Breathing.PACED }, label = {
                     Text(stringResource(R.string.morning_breathing_paced))
                 })
             }
@@ -116,13 +116,13 @@ fun MorningProtocolScreen(vm: MorningViewModel, onDone: () -> Unit) {
             Text(stringResource(R.string.morning_stabilisation), style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MorningProtocol.STABILISATION_CHOICES_S.forEach { s ->
-                    FilterChip(stabilisation == s, onClick = { stabilisation = s }, label = { Text("$s s") })
+                    ChoiceChip(stabilisation == s, onClick = { stabilisation = s }, label = { Text("$s s") })
                 }
             }
             Text(stringResource(R.string.morning_measurement), style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MorningProtocol.MEASUREMENT_CHOICES_S.forEach { s ->
-                    FilterChip(measurement == s, onClick = { measurement = s }, label = { Text("$s s") })
+                    ChoiceChip(measurement == s, onClick = { measurement = s }, label = { Text("$s s") })
                 }
             }
             Muted(stringResource(R.string.morning_durations_hint))

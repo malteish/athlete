@@ -2,18 +2,22 @@ package malteish.athlete.ui
 
 /**
  * The app's colours as plain ARGB values, so a JVM unit test (PaletteContrastTest) can check their contrast without
- * Compose. Theme.kt maps them onto every Material 3 colour role; nothing else in the UI defines its own colour.
+ * Compose. Theme.kt maps them onto every Material 3 colour role; the only colours outside the scheme are the chart
+ * accents and the live screen's black below.
  *
  * Dark only, neutral greys with a faint blue cast, no accent. Layers from dark to light: page (BACKGROUND), card fill
- * (CARD), dialogs and pop-ups (CONTAINER_HIGH), tracks and chart bands (CONTAINER_HIGHEST), selected chips and the
- * running banner (SELECTED). Tiles are told apart from the page mainly by their 1 dp border (BORDER).
+ * (CARD), dialogs and pop-ups (CONTAINER_HIGH), tracks and chart bands (CONTAINER_HIGHEST), the running banner
+ * (SELECTED). Selected chips and the active bottom-bar tab are filled with TEXT and carry dark text, plus a checkmark
+ * on chips, so a selection never depends on a subtle shade.
  *
- * WCAG contrast ratios (rounded down, asserted with these minimums in the test):
- * - BORDER on BACKGROUND 3.7:1, on CARD 2.8:1; CARD vs BACKGROUND 1.29:1 (fill alone was 1.1:1 before).
- * - OUTLINE (text fields, unchecked boxes, switches) on CARD 4.9:1, on CONTAINER_HIGHEST 3.7:1.
- * - TEXT on BACKGROUND 17.6:1, on CARD 13.7:1, on SELECTED 7.6:1.
- * - TEXT_MUTED on BACKGROUND 10.3:1, on CARD 8.0:1, on CONTAINER_HIGHEST 6.0:1, on SELECTED 4.5:1.
- * - CHART_SECONDARY on CARD 7.2:1, CHART_MARKER on CARD 8.7:1, ERROR on CARD 8.9:1.
+ * WCAG 2 contrast ratios, rounded down to one decimal (the test asserts the minimum in brackets):
+ * - BORDER (card border, dividers, chip and outlined-button outlines) on BACKGROUND 4.9, CARD 3.8, CONTAINER_HIGH 3.3 [3.0].
+ * - CARD vs BACKGROUND 1.29 (two decimals here) [1.25]; the border, not the fill, separates tiles.
+ * - OUTLINE (text fields, checkboxes, switches) on BACKGROUND 6.4, CARD 4.9, CONTAINER_HIGH 4.4, CONTAINER_HIGHEST 3.7 [3.0].
+ * - TEXT on BACKGROUND 17.6, CARD 13.7, CONTAINER_HIGHEST 10.2, SELECTED 7.6 [7.0]; selected fill TEXT vs CARD 13.7 [3.0].
+ * - TEXT_MUTED on BACKGROUND 10.3, CARD 8.0, CONTAINER_HIGHEST 6.0, SELECTED 4.5, live black 11.1 [4.5].
+ * - Chart band edges use TEXT_MUTED: on the band fill 6.0, on CARD 8.0 [3.0].
+ * - CHART_SECONDARY on CARD 7.2, CHART_MARKER on CARD 8.7, ERROR on CARD 8.9 [3.0 / 3.0 / 4.5].
  */
 object AthletePalette {
     const val BACKGROUND = 0xFF0B0C0E
@@ -25,7 +29,7 @@ object AthletePalette {
     const val SURFACE_BRIGHT = 0xFF3C4148
     const val SELECTED = 0xFF474D56
 
-    const val BORDER = 0xFF666C75
+    const val BORDER = 0xFF7A808A
     const val OUTLINE = 0xFF8E949D
 
     const val TEXT = 0xFFF2F3F5
