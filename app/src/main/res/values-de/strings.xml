@@ -817,7 +817,7 @@
     <string name="blind_compare_legend">Für Basislinie gezählt: die Messung, die die Basislinie für diesen Tag verwendet – die erste gültige, wenn sie mit dem an diesem Tag geltenden Protokoll gemessen wurde. Lage zur Basislinie: wo der jüngste Mittelwert an diesem Tag gegenüber deinem Normalbereich liegt; „noch nicht genug Daten“ heißt, es gibt noch nicht genug Tage mit demselben Protokoll. Die CSV-Datei verwendet die englischen Spaltennamen des Tabellenformats.</string>
     <string name="blind_export">Werte und Notizen exportieren (CSV)</string>
     <string name="blind_export_title">Mit allen Werten exportieren?</string>
-    <string name="blind_export_text">Die Datei enthält alle Werte, auch während der Blindmodus an ist. Beim Öffnen werden sie sichtbar.</string>
+    <string name="blind_export_text">Die Datei enthält alle Werte, auch während der Blindmodus an ist. Beim Öffnen werden sie sichtbar. Die bisher geschriebenen Notizen werden vorher als Blind-Notizen festgehalten; spätere Änderungen daran gelten als später.</string>
     <string name="blind_export_confirm">Exportieren</string>
     <string name="blind_note_saving">Wird gespeichert …</string>
     <string name="blind_note_failed">Notiz konnte nicht gespeichert werden. Bitte erneut versuchen.</string>
@@ -847,4 +847,8 @@
     <string name="blind_position_within">im Normalbereich</string>
     <string name="blind_position_above">über dem Normalbereich</string>
     <string name="blind_position_not_enough">noch nicht genug Daten</string>
+    <string name="blind_reveal_blocked">Eine Notiz konnte nicht gespeichert werden, deshalb bleiben die Werte verborgen. Öffne die Notiz und speichere sie erneut.</string>
+    <string name="blind_export_blocked">Eine Notiz konnte nicht gespeichert werden, deshalb wurde nichts exportiert. Öffne die Notiz und speichere sie erneut.</string>
+    <string name="blind_backup_hint">Diese Sicherung ist nicht verschlüsselt und zeigt die Morgenwerte. Jetzt sichern hält die bisher geschriebenen Notizen als Blind-Notizen fest; spätere Änderungen gelten als später. Die tägliche automatische Sicherung tut das nicht.</string>
+    <string name="blind_note_unsaved">Noch nicht gespeichert.</string>
 </resources>

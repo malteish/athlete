@@ -65,6 +65,16 @@ class RestoreSwitchTest {
     }
 
     @Test
+    fun aFailingPrepareStepKeepsTheCurrentData() {
+        current()
+        staged(ready = true)
+        assertFalse(RestoreSwitch.apply(files, db, cache, prepare = { _, _, _ -> error("cannot read setting") }))
+        assertEquals("old db", db.readText())
+        assertEquals("old raw", File(files, "raw/a/ecg.athraw").readText())
+        assertTrue(RestoreSwitch.takeSwitchFailure(files))
+    }
+
+    @Test
     fun unfinishedStagingIsDiscardedAndDataStay() {
         current()
         staged(ready = false)
@@ -111,9 +121,9 @@ class RestoreSwitchTest {
         val stagedDb = File(files, "restore/staged/athlete.db")
 
         assertFailsWith<IOException> {
-            RestoreSwitch.apply(files, db, cache) { source, target ->
+            RestoreSwitch.apply(files, db, cache, rename = { source, target ->
                 source != stagedDb && source != savedDb && source.renameTo(target)
-            }
+            })
         }
         assertTrue(RestoreSwitch.pending(files))
         assertFalse(db.exists())
@@ -143,9 +153,9 @@ class RestoreSwitchTest {
         assertTrue(stagedDb.renameTo(db))
         val stagedRaw = File(files, "restore/staged/archive/raw")
 
-        assertFalse(RestoreSwitch.apply(files, db, cache) { source, target ->
+        assertFalse(RestoreSwitch.apply(files, db, cache, rename = { source, target ->
             source != stagedRaw && source.renameTo(target)
-        })
+        }))
         assertEquals("old db", db.readText())
         assertEquals("old wal", File(db.path + "-wal").readText())
         assertEquals("old raw", File(files, "raw/a/ecg.athraw").readText())
@@ -160,9 +170,9 @@ class RestoreSwitchTest {
         // Force failure after all the new files are live, then interrupt the reverse moves at the incoming database.
         File(stagedDir, "READY/blocker").apply { parentFile.mkdirs() }.writeText("1")
         assertFailsWith<IOException> {
-            RestoreSwitch.apply(files, db, cache) { source, target ->
+            RestoreSwitch.apply(files, db, cache, rename = { source, target ->
                 target != File(stagedDir, "athlete.db") && source.renameTo(target)
-            }
+            })
         }
         assertEquals("new db", db.readText())
         assertEquals("new raw", File(stagedDir, "archive/raw/b/ecg.athraw").readText())

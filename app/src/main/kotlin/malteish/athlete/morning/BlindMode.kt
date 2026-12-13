@@ -81,6 +81,20 @@ class HrvBlindMode @Inject constructor(private val settings: SettingDao) {
         }
     }
 
+    /**
+     * While blind mode is on, ends the current blind period and starts a new one (the mode stays on): from now on the
+     * measurements of the old period count as seen. Used before values leave the app in a readable file.
+     */
+    internal suspend fun newPeriodIfOn(newPeriod: () -> String = ::newPeriodId) {
+        loaded.await()
+        lock.withLock {
+            if (_mode.value !is BlindMode.On) return
+            val next = BlindMode.On(newPeriod())
+            settings.put(SettingEntity(KEY, encode(next)))
+            _mode.value = next
+        }
+    }
+
     companion object {
         const val KEY = "hrv_blind_mode"
         private const val TAG = "HrvBlindMode"
@@ -174,18 +188,66 @@ class BlindNoteWriter internal constructor(
         return done
     }
 
-    /** Saves the note of measurement [id]; completes with true once it is stored. */
+    /** A note whose write failed: kept with the mode it was saved under, retried before values are shown. */
+    private class Unsaved(val text: String?, val modeAtSave: BlindMode, val nowUtcMs: Long)
+
+    private val unsavedNotes = mutableMapOf<String, Unsaved>() // touched only inside the queue
+    private val _unsaved = MutableStateFlow<Map<String, String?>>(emptyMap())
+
+    /** Notes whose last write failed, by measurement id: the screen shows them as not saved when reopened. */
+    val unsaved: StateFlow<Map<String, String?>> = _unsaved.asStateFlow()
+
+    /** Saves the note of measurement [id]; the result completes once it is stored (or the write failed). */
     fun save(id: String, text: String?): Deferred<Result<Unit>> {
-        val modeAtSave = blindMode.mode.value
-        val now = clock()
+        val pending = Unsaved(text, blindMode.mode.value, clock())
         return enqueue {
-            val (fields, period) = storage.read(id) ?: return@enqueue
-            val mode = if (modeAtSave == BlindMode.Loading) blindMode.current() else modeAtSave
-            val next = BlindNotes.update(fields, text, BlindNotes.stillBlind(period, mode), now)
-            if (next != fields) storage.write(id, next)
+            try {
+                write(id, pending)
+                unsavedNotes.remove(id)
+            } catch (e: Throwable) {
+                unsavedNotes[id] = pending
+                throw e
+            } finally {
+                _unsaved.value = unsavedNotes.mapValues { it.value.text }
+            }
         }
     }
 
-    /** Switches blind mode after every note saved before has been stored. */
-    suspend fun setBlind(on: Boolean): Result<Unit> = enqueue { blindMode.set(on) }.await()
+    private suspend fun write(id: String, n: Unsaved) {
+        val (fields, period) = storage.read(id) ?: return
+        val mode = if (n.modeAtSave == BlindMode.Loading) blindMode.current() else n.modeAtSave
+        val next = BlindNotes.update(fields, n.text, BlindNotes.stillBlind(period, mode), n.nowUtcMs)
+        if (next != fields) storage.write(id, next)
+    }
+
+    /** Retries every failed note write; true when none is left. */
+    private suspend fun flushUnsaved(): Boolean {
+        for ((id, n) in unsavedNotes.toList()) {
+            if (runCatching { write(id, n) }.isSuccess) unsavedNotes.remove(id)
+        }
+        _unsaved.value = unsavedNotes.mapValues { it.value.text }
+        return unsavedNotes.isEmpty()
+    }
+
+    /**
+     * Switches blind mode after every note saved before has been stored. Showing the values is refused (failure)
+     * while a note write still fails, so such a note can never be classified after the values were seen.
+     */
+    suspend fun setBlind(on: Boolean): Result<Unit> = enqueue {
+        if (!on && !flushUnsaved()) throw UnsavedNotesException()
+        blindMode.set(on)
+    }.await()
+
+    /**
+     * Before values leave the app in a readable file while blind (spec 3.11): stores pending notes, then ends the blind
+     * period (the mode stays on), so notes written so far are kept as blind notes and later changes count as later.
+     * Fails, and the file must not be written, while a note write still fails.
+     */
+    suspend fun freezeBeforeExport(): Result<Unit> = enqueue {
+        if (!flushUnsaved()) throw UnsavedNotesException()
+        blindMode.newPeriodIfOn()
+    }.await()
 }
+
+/** A note could not be saved yet; values stay hidden and nothing is exported until it is. */
+class UnsavedNotesException : Exception("a note could not be saved")

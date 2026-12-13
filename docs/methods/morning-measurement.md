@@ -114,10 +114,13 @@ Today. Switching it off asks first, because it shows every value at once.
 - **Saving notes.** Note writes and blind-mode switches go through one ordered queue: writes finish in the order
   they were made, "saved" appears only after the note is stored (a failure says so and keeps the text), a note is
   classified by the mode at the moment it was saved, and switching blind mode off waits until every note saved
-  before it is stored. The draft survives rotation and process death.
-- **Restore.** If blind mode is on (or not readable) when a backup is restored, it stays on afterwards; otherwise
-  the backup's own setting applies. Either way "on" after a restore is a new blind period, so restored measurements
-  never collect blind notes again.
+  before it is stored. A note that could not be stored stays pending: the editor shows it as not saved when opened
+  again, and the values stay hidden (switching off is refused with a message) until it is stored. Leaving the
+  screen saves text not yet handed to the queue. The draft survives rotation and process death.
+- **Restore.** Decided when the restore is switched in at the next app start, from the database being replaced
+  (not when the backup was checked, so switching blind mode in between still counts): if blind mode is on there, or
+  the setting cannot be read, it is on afterwards; otherwise the backup's own setting applies. Either way "on" after
+  a restore is a new blind period, so restored measurements never collect blind notes again.
 - **Comparison** ("Compare with notes" on the trend screen, when blind mode is off): one row per attempt with local
   date, start time, protocol, validity, whether it counted for that day's baseline (decided by the baseline's own
   rule: the day's first valid measurement, if its protocol is the one in effect that day – on a day where a later
@@ -127,6 +130,11 @@ Today. Switching it off asks first, because it shows every value at once.
   are in the app's language, the file keeps the documented English names. No judgement column.
 - **Exports and backups always contain all values.** The comparison can also be exported while blind mode is on,
   after a warning that the file shows them.
+- **A readable export ends the blind period.** Before a file the user can read is written while blind mode is on –
+  the comparison export, or a manual backup without encryption – pending notes are stored and a new blind period
+  starts (blind mode stays on). Notes written so far are thereby locked in as blind notes; later changes to them are
+  stored as later notes. If a note cannot be stored, nothing is written. Encrypted backups and the daily automatic
+  backup do not end the period: nobody looks at them by doing so.
 
 ## Storage
 

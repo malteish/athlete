@@ -819,7 +819,7 @@
     <string name="blind_compare_legend">Counted for baseline: the measurement the baseline uses for that day – the first valid one, if it was taken with the protocol in effect that day. Baseline position: where the recent mean lies against your normal range on that day; “not enough data yet” means there are not enough days with the same protocol to tell. The CSV file uses the English column names of the table format.</string>
     <string name="blind_export">Export values and notes (CSV)</string>
     <string name="blind_export_title">Export with all values?</string>
-    <string name="blind_export_text">The file contains every value, also while blind mode is on. Opening it will show them.</string>
+    <string name="blind_export_text">The file contains every value, also while blind mode is on. Opening it will show them. The notes written so far are locked in as blind notes first; later changes to them are marked as later.</string>
     <string name="blind_export_confirm">Export</string>
     <string name="blind_note_saving">Saving…</string>
     <string name="blind_note_failed">Could not save the note. Try again.</string>
@@ -849,4 +849,8 @@
     <string name="blind_position_within">within the normal range</string>
     <string name="blind_position_above">above the normal range</string>
     <string name="blind_position_not_enough">not enough data yet</string>
+    <string name="blind_reveal_blocked">A note could not be saved, so the values stay hidden. Open the note and save it again.</string>
+    <string name="blind_export_blocked">A note could not be saved, so nothing was exported. Open the note and save it again.</string>
+    <string name="blind_backup_hint">This backup is not encrypted and shows the morning values. Backing up now locks in the notes written so far as blind notes; later changes are marked as later. Daily automatic backups do not.</string>
+    <string name="blind_note_unsaved">Not saved yet.</string>
 </resources>

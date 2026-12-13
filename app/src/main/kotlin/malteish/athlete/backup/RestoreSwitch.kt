@@ -41,15 +41,21 @@ object RestoreSwitch {
     }
 
     fun applyPending(context: Context) {
-        apply(context.filesDir, context.getDatabasePath(AppDatabase.FILE_NAME), context.cacheDir)
+        apply(context.filesDir, context.getDatabasePath(AppDatabase.FILE_NAME), context.cacheDir, prepare = BlindRestore::atSwitch)
     }
 
-    /** Returns true when a restore was switched in. */
+    /**
+     * Returns true when a restore was switched in. [prepare] runs just before the databases change places, with the
+     * outgoing database (null when there is none) and the incoming one, and may still change the incoming database.
+     * When an interrupted switch resumes, outgoing is the copy already moved aside and `interrupted` is true. A failure
+     * there undoes the switch like any other.
+     */
     internal fun apply(
         filesDir: File,
         dbFile: File,
         cacheDir: File,
         rename: (File, File) -> Boolean = File::renameTo,
+        prepare: (outgoing: File?, interrupted: Boolean, incoming: File) -> Unit = { _, _, _ -> },
     ): Boolean {
         val root = File(filesDir, BackupManager.RESTORE_DIR)
         if (!root.exists()) return false
@@ -92,6 +98,14 @@ object RestoreSwitch {
         try {
             // Until the incoming database moves in, any files still at the live paths are the originals.
             if (stagedDb.exists()) {
+                val interrupted = !dbFile.exists() && saved[0].exists()
+                try {
+                    prepare(if (interrupted) saved[0] else dbFile.takeIf { it.exists() }, interrupted, stagedDb)
+                } catch (e: IOException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw IOException("cannot prepare the restored database", e)
+                }
                 previous.mkdirs()
                 current.indices.forEach { move(current[it], saved[it]) }
             }

@@ -120,15 +120,28 @@ class MorningViewModel @Inject constructor(
      */
     fun saveNote(id: String, note: String): Deferred<Result<Unit>> = blindWriter.save(id, note)
 
-    /** Switching off waits for notes still being saved, so they count as written blind. */
+    /** Notes not stored yet (the last failed write per measurement), so an editor can offer them again. */
+    val unsavedNotes: StateFlow<Map<String, String?>> = blindWriter.unsaved
+
+    /**
+     * Switching off waits for notes still being saved, so they count as written blind; with a note that could not be
+     * stored, the values stay hidden and a message says why.
+     */
     fun setBlind(on: Boolean) {
-        viewModelScope.launch { blindWriter.setBlind(on) }
+        viewModelScope.launch {
+            if (blindWriter.setBlind(on).isFailure) Toast.makeText(context, R.string.blind_reveal_blocked, Toast.LENGTH_LONG).show()
+        }
     }
 
-    /** Writes [comparisonCsv] to [uri] (storage access framework) and says whether it worked. */
+    /**
+     * Writes [comparisonCsv] to [uri] (storage access framework) and says whether it worked. While values are hidden,
+     * the notes written so far are locked in as blind notes first (a new blind period starts), because the file shows
+     * the values; without that nothing is written.
+     */
     fun exportComparison(uri: Uri) {
         viewModelScope.launch {
             val ok = runCatching {
+                if (blindMode.current().hidesValues) blindWriter.freezeBeforeExport().getOrThrow()
                 val text = comparisonCsv()
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) }

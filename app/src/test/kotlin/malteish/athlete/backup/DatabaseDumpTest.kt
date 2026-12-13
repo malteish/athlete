@@ -505,17 +505,30 @@ class DatabaseDumpTest {
     private fun blindSetting(c: SQLiteConnection): String? =
         c.prepare("SELECT value FROM setting WHERE `key` = 'hrv_blind_mode'").use { if (it.step()) it.getText(0) else null }
 
+    /** A live database whose blind setting is [value] (no row for null), as the phone has it at the switch. */
+    private fun phone(name: String, value: String?): File {
+        File(tmp, name).delete()
+        val c = open(name)
+        createFromSchema(c, AppDatabase.VERSION)
+        if (value != null) c.execSQL("INSERT INTO setting VALUES ('hrv_blind_mode', '$value')")
+        c.close()
+        return File(tmp, name)
+    }
+
     @Test
     fun restoreKeepsBlindModeOnAndAlwaysStartsANewPeriod() = runTest {
-        for ((phoneHides, inBackup, expected) in listOf(
-            // Blind on the phone: stays on, whatever the backup says (also "off" or no setting at all).
-            Triple(true, "off", "on:new"),
-            Triple(true, null, "on:new"),
-            Triple(true, "on:period-1", "on:new"),
+        // Decided at the switch from the database being replaced: blind there (or unreadable) means on afterwards.
+        val unreadable = File(tmp, "garbage.db").apply { writeText("not a database") }
+        for ((outgoing, inBackup, expected) in listOf(
+            Triple(phone("p1.db", "on:period-0"), "off", "on:new"),
+            Triple(phone("p2.db", "on:period-0"), null, "on:new"),
+            Triple(phone("p3.db", "on:period-0"), "on:period-1", "on:new"),
+            Triple(unreadable, "off", "on:new"),
             // Not blind on the phone: the backup's setting applies, "on" in a new period.
-            Triple(false, "on:period-1", "on:new"),
-            Triple(false, "off", "off"),
-            Triple(false, null, "off"),
+            Triple(phone("p4.db", "off"), "on:period-1", "on:new"),
+            Triple(phone("p5.db", "off"), "off", "off"),
+            Triple(phone("p6.db", null), null, "off"),
+            Triple(null, "off", "off"),
         )) {
             File(tmp, "restore.db").delete()
             val source = open("restore.db")
@@ -526,15 +539,47 @@ class DatabaseDumpTest {
             val extracted = File(tmp, "xr").apply { deleteRecursively() }
             val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
             File(tmp, "restore-target.db").delete()
+            open("restore-target.db").use { DatabaseDump.load(it, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion)) }
+            BlindRestore.atSwitch(outgoing, interrupted = false, File(tmp, "restore-target.db"), newPeriod = "new")
             val target = open("restore-target.db")
-            DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
-            BlindRestore.apply(target, phoneHidesValues = phoneHides, newPeriod = "new")
-            assertEquals(expected, blindSetting(target), "phone blind: $phoneHides, backup: $inBackup")
+            assertEquals(expected, blindSetting(target), "outgoing: ${outgoing?.name}, backup: $inBackup")
             // The restored measurement (taken in period-1) can never be unseen again.
             assertEquals(false, malteish.athlete.morning.BlindNotes.stillBlind("period-1", malteish.athlete.morning.HrvBlindMode.decode(blindSetting(target))))
             source.close()
             target.close()
         }
+    }
+
+    /**
+     * Staging captures nothing: switching blind mode after the restore was checked still decides. Both directions,
+     * through the real switch.
+     */
+    @Test
+    fun blindModeChangedAfterStagingDecidesAtTheSwitch() {
+        for ((phoneAtSwitch, inBackup, expected) in listOf(
+            Triple("off", "off", "off"), // was on while staging, revealed (with confirmation) before the restart
+            Triple("on:period-0", "off", "on:new"), // was off while staging, switched on before the restart
+        )) {
+            val base = File(tmp, "switch").apply { deleteRecursively() }
+            val files = File(base, "files")
+            val db = File(base, "databases/athlete.db").apply { parentFile.mkdirs() }
+            phone("live.db", phoneAtSwitch).copyTo(db)
+            val stagedDb = File(files, "restore/staged/athlete.db").apply { parentFile.mkdirs() }
+            phone("incoming.db", inBackup).copyTo(stagedDb)
+            File(files, "restore/staged/READY").writeText("1")
+            val switched = RestoreSwitch.apply(files, db, File(base, "cache")) { outgoing, interrupted, incoming ->
+                BlindRestore.atSwitch(outgoing, interrupted, incoming, newPeriod = "new")
+            }
+            assertEquals(true, switched)
+            BundledSQLiteDriver().open(db.path).use { assertEquals(expected, blindSetting(it), "phone at switch: $phoneAtSwitch") }
+        }
+    }
+
+    @Test
+    fun aResumedSwitchCountsAsBlind() {
+        val incoming = phone("resumed.db", "off")
+        BlindRestore.atSwitch(phone("aside.db", "off"), interrupted = true, incoming, newPeriod = "new")
+        BundledSQLiteDriver().open(incoming.path).use { assertEquals("on:new", blindSetting(it)) }
     }
 
     @Test

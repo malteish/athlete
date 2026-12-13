@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 import malteish.athlete.R
@@ -106,17 +107,25 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
 
 /**
  * The note field with an explicit save. "Saved" appears only once the write has been stored; a failed write says so
- * and keeps the text. The draft survives rotation and process death (saved state). With [saveOnLeave], text not yet
- * saved is saved when the screen is left; the write is queued app-wide and classified by the mode at that moment.
+ * and keeps the text, also when the screen is opened again (the writer keeps it as unsaved, and it blocks showing the
+ * values until stored). The draft survives rotation and process death (saved state). With [saveOnLeave], text not yet
+ * handed to the writer is saved when the screen is left; the write is queued app-wide and classified by the mode at
+ * the moment it was handed over.
  */
 @Composable
 fun NoteEditor(id: String, stored: String?, vm: MorningViewModel, saveOnLeave: Boolean, minLines: Int = 1) {
-    var note by rememberSaveable(id) { mutableStateOf(stored.orEmpty()) }
+    val unsaved by vm.unsavedNotes.collectAsStateWithLifecycle()
+    val pending = unsaved[id]
+    val hasPending = id in unsaved
+    var note by rememberSaveable(id) { mutableStateOf(if (hasPending) pending.orEmpty() else stored.orEmpty()) }
     var saved by rememberSaveable(id) { mutableStateOf(stored.orEmpty()) }
+    // The last text handed to the writer: leaving the screen compares with this, not with what was acknowledged, so
+    // a write still running (or failed and kept by the writer) is not handed over twice.
+    var submitted by rememberSaveable(id) { mutableStateOf(if (hasPending) pending.orEmpty() else stored.orEmpty()) }
     var state by remember(id) { mutableStateOf(NoteState.IDLE) }
     val scope = rememberCoroutineScope()
     val typed by rememberUpdatedState(note)
-    val last by rememberUpdatedState(saved)
+    val last by rememberUpdatedState(submitted)
     if (saveOnLeave) DisposableEffect(id) { onDispose { if (typed != last) vm.saveNote(id, typed) } }
     OutlinedTextField(
         value = note,
@@ -131,9 +140,14 @@ fun NoteEditor(id: String, stored: String?, vm: MorningViewModel, saveOnLeave: B
     when {
         state == NoteState.SAVING -> Muted(stringResource(R.string.blind_note_saving))
         note != saved -> {
-            if (state == NoteState.FAILED) Text(stringResource(R.string.blind_note_failed), color = MaterialTheme.colorScheme.error)
+            if (state == NoteState.FAILED || (hasPending && note == pending.orEmpty())) {
+                Text(stringResource(R.string.blind_note_failed), color = MaterialTheme.colorScheme.error)
+            } else {
+                Muted(stringResource(R.string.blind_note_unsaved))
+            }
             Button(onClick = {
                 val text = note
+                submitted = text
                 state = NoteState.SAVING
                 scope.launch {
                     val ok = vm.saveNote(id, text).await().isSuccess

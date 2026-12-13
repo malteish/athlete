@@ -2,6 +2,7 @@ package malteish.athlete.ui
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import malteish.athlete.R
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import malteish.athlete.backup.BackupManager
@@ -75,7 +77,9 @@ class AppViewModel @Inject constructor(
 
     /** Switching off waits for notes still being saved, so they count as written blind (spec 3.11). */
     fun setHrvBlind(on: Boolean) {
-        viewModelScope.launch { blindWriter.setBlind(on) }
+        viewModelScope.launch {
+            if (blindWriter.setBlind(on).isFailure) Toast.makeText(context, R.string.blind_reveal_blocked, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** A running morning measurement; a session does not start alongside it. */

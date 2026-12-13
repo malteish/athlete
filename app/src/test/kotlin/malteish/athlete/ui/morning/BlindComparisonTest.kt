@@ -105,4 +105,12 @@ class BlindComparisonTest {
         val counted = table.columns.indexOfFirst { it.name == "counted_for_baseline" }
         assertEquals(listOf("true", "false", "false", "true"), table.rows.map { it[counted] })
     }
+
+    @Test
+    fun twoAttemptsStartingAtTheSameMillisecondAreNotBothCounted() {
+        val rows = listOf(row("d0", 0, 7), row("first", 1, 7), row("twin", 1, 7, ln = 4.2))
+        val table = BlindComparison.table(rows, today = day0.plusDays(1), zone = zone)
+        val counted = table.columns.indexOfFirst { it.name == "counted_for_baseline" }
+        assertEquals(listOf("true", "true", "false"), table.rows.map { it[counted] })
+    }
 }

@@ -48,7 +48,11 @@ object BlindComparison {
         val days = buildTrend(sorted, TrendMetric.LN_RMSSD, zone, today).baseline
         val baseline = days.associateBy { it.date.toString() }
         // Counted: decided by the baseline's own rule (core/hrv), also on a day where the protocol changed.
-        val counted = countedForBaseline(sorted.map { it.dayMeasurement() }, days).map { it.startUtcMs }.toSet()
+        // Matched by measurement id (through the very instances handed in), so two attempts with the same start time
+        // are never both counted.
+        val measurements = sorted.map { it.dayMeasurement() }
+        val chosen = countedForBaseline(measurements, days)
+        val counted = sorted.filterIndexed { i, _ -> chosen.any { it === measurements[i] } }.mapTo(HashSet()) { it.id }
         val body = sorted.map { r ->
             val rowZone = runCatching { ZoneId.of(r.timeZone) }.getOrDefault(zone)
             val notes = NoteFields(r.note, r.blindNote, r.blindNoteUtcMs, r.noteEditedUtcMs)
@@ -63,7 +67,7 @@ object BlindComparison {
                 time(r.startUtcMs, rowZone),
                 r.protocolVersion.toString(),
                 r.validity?.lowercase() ?: "pending",
-                (r.startUtcMs in counted).toString(),
+                (r.id in counted).toString(),
                 TableCsv.number(r.restingHrBpm.takeIf { r.restingHrShown() }, 0),
                 TableCsv.number(r.rmssdMs.takeIf { r.isValid() }, 1),
                 TableCsv.number(r.lnRmssd.takeIf { r.isValid() }, 2),
