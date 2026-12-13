@@ -48,6 +48,7 @@ import malteish.athlete.hrv.MorningProtocol
 import malteish.athlete.hrv.Posture
 import malteish.athlete.hrv.STRAP_CHECK_PERCENT
 import malteish.athlete.hrv.rr1024ToMs
+import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.MorningLive
 import malteish.athlete.morning.MorningPhase
 import malteish.athlete.morning.VersionedProtocol
@@ -55,6 +56,7 @@ import malteish.athlete.sensor.SensorConnection
 import malteish.athlete.ui.BlindModeSwitch
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.HrvValues
+import malteish.athlete.ui.LocalBlindMode
 import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -120,15 +122,18 @@ private fun Setup(vm: MorningViewModel, navigator: Navigator, live: MorningLive)
         }
         val streaming = sensor.connection == SensorConnection.STREAMING
         val sessionRunning = session.sessionId != null
+        // A measurement belongs to the blind period it is taken in, so it starts only once the setting is known.
+        val settingRead = LocalBlindMode.current != BlindMode.Loading
         Button(
             onClick = {
                 if (context.granted(Manifest.permission.POST_NOTIFICATIONS)) vm.start() else permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             },
-            enabled = streaming && !sessionRunning && protocol != null,
+            enabled = streaming && !sessionRunning && protocol != null && settingRead,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.morning_start)) }
         when {
             sessionRunning -> Muted(stringResource(R.string.morning_session_running))
+            !settingRead -> Muted(stringResource(R.string.morning_wait_for_setting))
             !streaming -> Muted(stringResource(R.string.morning_wait_for_strap))
         }
         live.startError?.let { Text(stringResource(R.string.start_error, it), color = MaterialTheme.colorScheme.error) }

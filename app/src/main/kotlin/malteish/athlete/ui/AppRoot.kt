@@ -390,7 +390,8 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                 Route.Data -> DataScreen(app)
                 Route.Live -> Unit
                 Route.Morning -> MorningMeasureScreen(viewModel(), navigator)
-                is Route.MorningResult -> MorningResultScreen(route.id, viewModel(), onDeleted = { navigator.back() })
+                // Closed once, whether deleted here (the button) or noticed as gone (also deleted elsewhere).
+                is Route.MorningResult -> MorningResultScreen(route.id, viewModel(), onDeleted = { if (navigator.current == route) navigator.back() })
                 Route.MorningTrend -> MorningTrendScreen(viewModel(), navigator)
                 Route.MorningProtocol -> MorningProtocolScreen(viewModel(), onDone = { navigator.back() })
                 Route.MorningNotes -> MorningNotesScreen(viewModel(), viewModel())

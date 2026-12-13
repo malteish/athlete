@@ -784,6 +784,9 @@
     <string name="blind_mode">HRV-Werte ausblenden (Blindmodus)</string>
     <string name="blind_mode_hint">Blendet alle Werte der Morgenmessung und die Herzfrequenzvariabilität von Einheiten aus, damit die Zahlen dein Befinden nicht beeinflussen. Gemessen und gespeichert wird weiter wie gewohnt. Werte, die du früher in deine Zonen übernommen hast, bleiben sichtbar; solange der Blindmodus an ist, wird kein neuer Wert aus der Morgenmessung angeboten. Exporte der Morgenwerte gibt es nur bei ausgeschaltetem Blindmodus. Sicherungen enthalten alle Werte.</string>
     <string name="blind_hidden">Ausgeblendet – Blindmodus ist an</string>
+    <string name="blind_hidden_loading">Ausgeblendet – die Blindmodus-Einstellung wird noch geladen</string>
+    <string name="morning_wait_for_setting">Starten geht, sobald die Blindmodus-Einstellung gelesen ist.</string>
+    <string name="morning_deleted_meanwhile">Diese Messung wurde gelöscht. Für sie wurde nichts mehr gespeichert.</string>
     <string name="blind_off_title">Werte wieder zeigen?</string>
     <string name="blind_off_text">Damit werden alle Werte auf einmal sichtbar, auch die der blind gemessenen Messungen. Gespeicherte Notizen bleiben wie geschrieben; spätere Änderungen werden als solche markiert.</string>
     <string name="blind_off_confirm">Werte zeigen</string>
@@ -812,7 +815,7 @@
     <string name="blind_table_later">Später geändert: %1$s</string>
     <string name="blind_note_cleared">Später gelöscht, am %1$s, nachdem die Werte sichtbar waren.</string>
     <string name="blind_note_after">Geschrieben, nachdem die Werte sichtbar waren.</string>
-    <string name="blind_note_after_at">Am %1$s geschrieben, nachdem die Werte sichtbar waren.</string>
+    <string name="blind_note_after_at">Geschrieben, nachdem die Werte sichtbar waren; zuletzt geändert am %1$s.</string>
     <string name="blind_note_cleared_after">Geschrieben, nachdem die Werte sichtbar waren, und am %1$s gelöscht.</string>
     <string name="blind_table_cleared">Notiz später gelöscht.</string>
     <string name="blind_compare_title">Messungen und Notizen</string>
@@ -877,7 +880,7 @@
     <string name="feeling_blind_changed">Am %1$s geändert, nachdem die Blindphase dieser Messung vorbei war, auf: %2$s</string>
     <string name="feeling_blind_cleared">Am %1$s gelöscht, nachdem die Blindphase dieser Messung vorbei war.</string>
     <string name="feeling_given_after">Angegeben, nachdem die Blindphase dieser Messung vorbei war.</string>
-    <string name="feeling_given_after_at">Am %1$s angegeben, nachdem die Blindphase dieser Messung vorbei war.</string>
+    <string name="feeling_given_after_at">Angegeben, nachdem die Blindphase dieser Messung vorbei war; zuletzt geändert am %1$s.</string>
     <string name="feeling_table_cleared">Befinden, später gelöscht.</string>
     <string name="feeling_table_after">Befinden, nach der Blindphase angegeben: %1$s</string>
     <string name="blind_note_hint_not_blind">Diese Messung gehört nicht zur Blindphase, die gerade läuft (sie ist älter oder stammt aus einer Sicherung). Was du jetzt angibst oder schreibst, wird als gewöhnliche, spätere Angabe gespeichert, nicht als blind angegeben.</string>

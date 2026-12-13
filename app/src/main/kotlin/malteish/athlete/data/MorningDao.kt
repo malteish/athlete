@@ -104,13 +104,13 @@ interface MorningDao {
         "UPDATE morning_measurement SET note = :note, blind_note = :blindNote, blind_note_utc_ms = :blindNoteUtcMs, " +
             "note_edited_utc_ms = :noteEditedUtcMs WHERE id = :id",
     )
-    suspend fun setNote(id: String, note: String?, blindNote: String?, blindNoteUtcMs: Long?, noteEditedUtcMs: Long?)
+    suspend fun setNote(id: String, note: String?, blindNote: String?, blindNoteUtcMs: Long?, noteEditedUtcMs: Long?): Int
 
     @Query(
         "UPDATE morning_measurement SET feeling = :feeling, blind_feeling = :blindFeeling, blind_feeling_utc_ms = :blindFeelingUtcMs, " +
             "feeling_edited_utc_ms = :feelingEditedUtcMs WHERE id = :id",
     )
-    suspend fun setFeeling(id: String, feeling: Int?, blindFeeling: Int?, blindFeelingUtcMs: Long?, feelingEditedUtcMs: Long?)
+    suspend fun setFeeling(id: String, feeling: Int?, blindFeeling: Int?, blindFeelingUtcMs: Long?, feelingEditedUtcMs: Long?): Int
 
     @Query("SELECT * FROM morning_hr_sample WHERE measurement_id = :id ORDER BY seq")
     suspend fun samples(id: String): List<MorningHrSampleEntity>

@@ -40,10 +40,14 @@ fun HrvValues(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     if (LocalHrvHidden.current) BlindPlaceholder(modifier) else content()
 }
 
-/** "Hidden – blind mode is on": says why something is missing, so it does not look like a fault. */
+/**
+ * Says why something is missing, so it does not look like a fault: "Hidden – blind mode is on", or, while the setting
+ * has not been read yet (it may well be off), that it is still loading.
+ */
 @Composable
 fun BlindPlaceholder(modifier: Modifier = Modifier) {
-    Muted(stringResource(R.string.blind_hidden), modifier)
+    val loading = LocalBlindMode.current == BlindMode.Loading
+    Muted(stringResource(if (loading) R.string.blind_hidden_loading else R.string.blind_hidden), modifier)
 }
 
 /**

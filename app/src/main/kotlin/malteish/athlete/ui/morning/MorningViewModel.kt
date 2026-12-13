@@ -31,10 +31,8 @@ import malteish.athlete.morning.MorningLive
 import malteish.athlete.morning.MorningEngine
 import malteish.athlete.morning.MorningPrefs
 import malteish.athlete.morning.MorningRepository
-import malteish.athlete.morning.MorningService
 import malteish.athlete.morning.MorningSettings
-import malteish.athlete.morning.NoteEditorSession
-import malteish.athlete.morning.NoteWrite
+import malteish.athlete.morning.NoteEditorView
 import malteish.athlete.morning.UnsavedNotesException
 import malteish.athlete.morning.VersionedProtocol
 import malteish.athlete.morning.hidesValues
@@ -95,9 +93,10 @@ class MorningViewModel @Inject constructor(
 
     fun nowUtcMs(): Long = engine.clock.nowUtcMs()
 
+    /** Starts a measurement; refused at once, with the reason shown, while the blind-mode setting is not read yet. */
     fun start() {
         engine.clearStartError()
-        MorningService.start(context)
+        engine.requestStart()
     }
 
     fun abort() = engine.abort()
@@ -117,16 +116,18 @@ class MorningViewModel @Inject constructor(
     /** One measurement as stored, following every change (notes and ratings included). */
     fun measurement(id: String): Flow<MorningMeasurementEntity?> = dao.observeMeasurement(id)
 
-    /**
-     * Opens a note editor of measurement [id] (see [NoteEditorSession]): [restored] is the field text Android
-     * restored, if any; [stored] the note as stored; [handsOver] for the blind screen, whose editor hands its text to
-     * the writer as it is typed. Saves go in order with every other note write and finish even when the screen is left.
-     */
-    fun openNoteEditor(id: String, restored: String?, stored: String?, handsOver: Boolean): NoteEditorSession =
-        NoteEditorSession(blindWriter, id, restored, stored, handsOver)
+    /** [measurement] for a screen: present, or deleted (here or elsewhere) once the row is gone. */
+    fun observedRow(id: String): Flow<ObservedRow> = measurement(id).map { if (it == null) ObservedRow.Deleted else ObservedRow.Present(it) }
 
-    /** The latest note submission per measurement with its outcome, so an editor shows the state of its own. */
-    val noteWrites: StateFlow<Map<String, NoteWrite>> = blindWriter.writes
+    /**
+     * Opens a view of the note of measurement [id] (see [NoteEditorView]): it joins the writer's one session of that
+     * measurement, or starts it from [stored], the note as stored; [restored] is the field text Android restored, if
+     * any. Saves go in order with every other note write and finish even when the screen is left.
+     */
+    fun openNoteEditor(id: String, stored: String?, restored: String?): NoteEditorView = NoteEditorView(blindWriter, id, stored, restored)
+
+    /** Grows at every change of admission; a note view offers restored text again then (see [BlindNoteWriter.admission]). */
+    val noteAdmission: StateFlow<Long> = blindWriter.admission
 
     /**
      * A tap on the rating scale (1–5, null clears it), saved in order with notes and classified like a note, if it
@@ -191,4 +192,13 @@ fun blindSwitchMessage(result: Result<Unit>): Int? = when (result.exceptionOrNul
     null, is DeclinedException -> null
     is UnsavedNotesException -> R.string.blind_reveal_blocked
     else -> R.string.blind_setting_failed
+}
+
+/** A measurement's row as a screen observes it: not read yet, present, or gone. */
+sealed interface ObservedRow {
+    data object Pending : ObservedRow
+
+    data object Deleted : ObservedRow
+
+    data class Present(val row: MorningMeasurementEntity) : ObservedRow
 }

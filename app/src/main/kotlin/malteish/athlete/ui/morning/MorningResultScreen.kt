@@ -66,7 +66,11 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
     var details by remember(id) { mutableStateOf<MorningDetails?>(null) }
     LaunchedEffect(id) { details = vm.details(id) }
     // The note and rating lines follow the row as stored, whatever wrote it and whichever submission it was.
-    val row by remember(id) { vm.measurement(id) }.collectAsStateWithLifecycle(null)
+    val row by remember(id) { vm.observedRow(id) }.collectAsStateWithLifecycle(ObservedRow.Pending)
+    if (row == ObservedRow.Deleted) {
+        DeletedMeanwhile(onDeleted)
+        return
+    }
     val d = details
     if (d == null) {
         Muted("…", Modifier.padding(16.dp))
@@ -158,7 +162,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
                 OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
             }
         }
-        val notes = row ?: d.measurement
+        val notes = (row as? ObservedRow.Present)?.row ?: d.measurement
         // This screen shows the values, so what is given here is an ordinary note or rating (under Off).
         SectionCard(stringResource(R.string.blind_note_title)) {
             BlindFeelingLines(notes, zone)
@@ -166,7 +170,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
         }
         SectionCard(stringResource(R.string.morning_note)) {
             BlindNoteLines(notes, zone)
-            NoteEditor(id, notes.note, vm, under = BlindMode.Off, saveOnLeave = false)
+            NoteEditor(id, notes.note, vm, under = BlindMode.Off, onDeleted = onDeleted)
         }
         Muted(stringResource(R.string.morning_versions, RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION, BaselineParams.VERSION))
         OutlinedButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.morning_delete)) }
