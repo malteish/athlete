@@ -96,10 +96,10 @@ class PlanStoreTest {
         store.now = { if (first) before.also { first = false } else ms("2027-02-07T23:00:00.001Z") }
         assertTrue(store.edit(planId, PlanEdits.putWeek(head, Week("w5", "2027-02-05", WeekType.LOAD))) is ApplyResult.Applied)
         assertEquals(before, data().plan(planId)!!.head.createdAtUtcMs, "the revision has the operation's instant")
-        assertTrue(stored().isEmpty(), "at that instant the week had not ended")
+        assertTrue(stored().none { it.start == "2027-02-01" }, "at that instant the week had not ended")
         // The edit happened in the running week: Monday to Thursday became a short week, 5 to 11 February a plan week.
         store.closeWeeks()
-        assertEquals(listOf("2027-02-01" to "2027-02-04"), stored().map { it.start to it.end })
+        assertEquals(listOf("2027-02-01" to "2027-02-04"), stored().filter { it.start >= "2027-02-01" }.map { it.start to it.end })
     }
 
     @Test
@@ -205,10 +205,11 @@ class PlanStoreTest {
         clock = ms("2027-02-08T00:30:00Z")
         assertTrue(stored().isEmpty())
         assertNotNull(store.export(planId))
-        assertEquals(listOf("2027-02-01"), stored().map { it.start })
+        // The plan exists from 27 January: the week of 25 to 31 January is stored too.
+        assertEquals(listOf("2027-01-25", "2027-02-01"), stored().map { it.start }.sorted())
         clock = ms("2027-02-15T00:30:00Z")
         closePlanWeeksForBackup(store)
-        assertEquals(listOf("2027-02-01", "2027-02-08"), stored().map { it.start })
+        assertEquals(listOf("2027-01-25", "2027-02-01", "2027-02-08"), stored().map { it.start }.sorted())
     }
 
     @Test

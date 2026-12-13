@@ -76,8 +76,9 @@ const val LINK_QUOTA = "quota"
 
 /**
  * A finished week of a plan, stored at the first evaluation after it ended (version 12; core:plan Quotas.kt): its days
- * and the weekly quotas it asked for. [content] is a [malteish.athlete.plan.ClosedWeek] as JSON. Rows are only added;
- * deleting the plan deletes them. The workouts that counted in the week are links in `plan_link`.
+ * and the weekly quotas it asked for. [content] is a [malteish.athlete.plan.ClosedWeek] as JSON: a read-only record,
+ * counted again only after the user's action on the week's workouts or days (StoredWeekUpdater); deleting the plan
+ * deletes it. The workouts that counted in the week, automatic ones included, are in [content].
  */
 @Entity(tableName = "plan_week", primaryKeys = ["plan_id", "start_date"])
 data class PlanWeekEntity(

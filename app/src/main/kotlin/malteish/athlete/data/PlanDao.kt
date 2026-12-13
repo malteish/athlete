@@ -2,6 +2,7 @@ package malteish.athlete.data
 
 import androidx.room3.Dao
 import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Transaction
 import androidx.room3.Upsert
@@ -198,8 +199,11 @@ interface PlanDao {
         links.forEach { relink(it) }
     }
 
-    /** Stores finished weeks: a new one, or a stored one counted again after the user's action (core:plan StoredWeeks). */
-    @Upsert
+    /**
+     * Stores finished weeks: a new one, or a stored one counted again after the user's action (core:plan StoredWeeks).
+     * Replace, not @Upsert: nothing refers to a plan_week row, and replace does not depend on reading SQLite's message.
+     */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertWeeks(rows: List<PlanWeekEntity>)
 
     /** The local date of a workout, by kind and ID; null if it does not exist. */
