@@ -148,14 +148,16 @@ Clear matches, counted automatically:
 - an endurance quota with `sport`: endurance workouts of that sport; without it: any endurance workout;
 - a quota of kind `other` is never matched automatically; workouts are started from it or assigned.
 
-A workout counts once. When it matches several quotas, a quota that still needs workouts that week goes
-first, and among those a quota with a template or sport goes before one without; then the plan, then
-list position. So a full quota with a template never blocks an open one without, and when all are full
-the extra workout goes to the quota with a template or sport.
+A workout counts once. It counts automatically only when all the quotas it matches belong to one plan;
+when quotas of several plans match, it counts for none of them until the user assigns it. When it matches
+several quotas of one plan, a quota that still needs workouts that week goes first, and among those a
+quota with a template or sport goes before one without; then list position. So a full quota with a
+template never blocks an open one without, and when all are full the extra workout goes to the quota
+with a template or sport.
 
-A finished week is stored in the app as it was (its quotas, what counted and its paused days). A
-later import of the plan never changes it; only the user's own actions on that week's workouts or
-days do (spec 3.4). A quota added in the app always gets a key that the plan never used before.
+A finished week is stored in the app as it was (its quotas, what counted, its dated sessions and its
+paused days). A later import of the plan never changes it; only the user's own action on one of that
+week's workouts or days does, and only for that item (spec 3.4). A quota added in the app always gets a key that the plan never used before.
 
 | Field | Required | Type | Meaning |
 |---|---|---|---|
