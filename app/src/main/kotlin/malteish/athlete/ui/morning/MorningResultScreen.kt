@@ -13,9 +13,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -34,6 +35,7 @@ import malteish.athlete.hrv.MorningParams
 import malteish.athlete.hrv.MorningValidity
 import malteish.athlete.hrv.RawStatus
 import malteish.athlete.hrv.RrCorrectionParams
+import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.MeasurementState
 import malteish.athlete.morning.MorningDetails
 import malteish.athlete.ui.ChoiceChip
@@ -60,7 +62,10 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
         BlindResultScreen(id, vm, onDeleted)
         return
     }
-    val details by produceState<MorningDetails?>(null, id) { value = vm.details(id) }
+    var details by remember(id) { mutableStateOf<MorningDetails?>(null) }
+    LaunchedEffect(id) { details = vm.details(id) }
+    // The note and rating lines follow the row as stored, whatever wrote it and whichever submission it was.
+    val row by remember(id) { vm.measurement(id) }.collectAsStateWithLifecycle(null)
     val d = details
     if (d == null) {
         Muted("…", Modifier.padding(16.dp))
@@ -152,9 +157,15 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
                 OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
             }
         }
+        val notes = row ?: d.measurement
+        // This screen shows the values, so what is given here is an ordinary note or rating (under Off).
+        SectionCard(stringResource(R.string.blind_note_title)) {
+            BlindFeelingLines(notes, zone)
+            FeelingPicker(id, notes.feeling, vm, under = BlindMode.Off)
+        }
         SectionCard(stringResource(R.string.morning_note)) {
-            BlindNoteLines(d.measurement, zone)
-            NoteEditor(id, d.measurement.note, vm, saveOnLeave = false)
+            BlindNoteLines(notes, zone)
+            NoteEditor(id, notes.note, vm, under = BlindMode.Off, saveOnLeave = false)
         }
         Muted(stringResource(R.string.morning_versions, RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION, BaselineParams.VERSION))
         OutlinedButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.morning_delete)) }

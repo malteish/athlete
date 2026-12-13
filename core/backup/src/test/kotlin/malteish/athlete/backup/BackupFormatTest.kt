@@ -245,6 +245,40 @@ class BackupFormatTest {
         assertEquals(values, RowCodec.decode(cols, RowCodec.encode(cols, values)))
         assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(cols.take(2), """{"a":1}""") })
         assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(listOf(ColumnInfo("a", "INTEGER")), """{"a":"x"}""") })
+        // Numbers must be JSON numbers: a number written as text is refused, as is a fraction in an INTEGER column.
+        assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(listOf(ColumnInfo("a", "INTEGER")), """{"a":"3"}""") })
+        assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(listOf(ColumnInfo("a", "INTEGER")), """{"a":2.5}""") })
+        assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(listOf(ColumnInfo("a", "REAL")), """{"a":"2.5"}""") })
+        assertEquals(listOf<SqlValue>(SqlValue.Real(2.0)), RowCodec.decode(listOf(ColumnInfo("a", "REAL")), """{"a":2}"""))
+    }
+
+    @Test
+    fun anIntegerMustBeWrittenAsOneAndIsNeverRounded() {
+        val int = listOf(ColumnInfo("a", "INTEGER"))
+        val real = listOf(ColumnInfo("a", "REAL"))
+        // 5.0000000000000001 written with an exponent: not a whole number, so not the integer 5.
+        for (token in listOf("50000000000000001e-16", "5.0", "5e0", "5E0", "5.0000000000000001", "-0.0")) {
+            assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(int, """{"a":$token}""") }, token)
+        }
+        assertEquals(listOf<SqlValue>(SqlValue.Integer(5)), RowCodec.decode(int, """{"a":5}"""))
+        assertEquals(listOf<SqlValue>(SqlValue.Integer(-12)), RowCodec.decode(int, """{"a":-12}"""))
+        assertEquals(listOf<SqlValue>(SqlValue.Integer(Long.MAX_VALUE)), RowCodec.decode(int, """{"a":${Long.MAX_VALUE}}"""))
+        assertEquals(BackupException.Kind.CORRUPT, kind { RowCodec.decode(int, """{"a":9223372036854775808}""") }, "beyond Long")
+        // A real keeps accepting both forms, as released versions wrote them (an integral real as 2).
+        assertEquals(listOf<SqlValue>(SqlValue.Real(2.0)), RowCodec.decode(real, """{"a":2}"""))
+        assertEquals(listOf<SqlValue>(SqlValue.Real(2.5)), RowCodec.decode(real, """{"a":2.5}"""))
+        assertEquals(listOf<SqlValue>(SqlValue.Real(5.0)), RowCodec.decode(real, """{"a":50000000000000001e-16}"""))
+        // Every integer and real the writer encodes reads back as itself.
+        for (v in listOf(0L, -1L, 5L, Long.MIN_VALUE, Long.MAX_VALUE)) {
+            assertEquals(listOf<SqlValue>(SqlValue.Integer(v)), RowCodec.decode(int, RowCodec.encode(int, listOf(SqlValue.Integer(v)))))
+        }
+        for (v in listOf(0.0, 2.0, -3.5, 1e-7, 1.0E20, Double.MAX_VALUE)) {
+            assertEquals(listOf<SqlValue>(SqlValue.Real(v)), RowCodec.decode(real, RowCodec.encode(real, listOf(SqlValue.Real(v)))))
+        }
+        // Without a declared type (NUMERIC affinity): a whole-number token is an integer, any other number a real.
+        val numeric = listOf(ColumnInfo("a", "NUMERIC"))
+        assertEquals(listOf<SqlValue>(SqlValue.Integer(7)), RowCodec.decode(numeric, """{"a":7}"""))
+        assertEquals(listOf<SqlValue>(SqlValue.Real(7.0)), RowCodec.decode(numeric, """{"a":70000000000000001e-16}"""))
     }
 
     @Test

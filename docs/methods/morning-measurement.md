@@ -49,12 +49,17 @@ A protocol fixes the conditions of a measurement:
 
 Protocols are versioned. The newest version is the default for the next measurement; saving a changed protocol
 creates the next version, and an unchanged one keeps the current version. Every measurement stores its protocol
-version, its clock time, date and time zone, and an optional free-text note (for example "woken by alarm"). A
+version, its clock time, date and time zone, an optional free-text note (for example "woken by alarm") and an
+optional feeling rating ("How do you feel?" on a 5-point scale: 1 very bad, 2 bad, 3 okay, 4 good, 5 very good). A
 protocol change is marked in the course and restarts the baseline. The protocol is changed from the measure
 screen, from a result's protocol card and from the course screen ("Protokoll ändern"); the editor says that saving
 a change creates a new version and restarts the normal range.
 
-The note is not part of the protocol, so editing it changes nothing in the method.
+The note and the feeling rating are not part of the protocol, so editing them changes nothing in the method. The
+rating is picked with one tap, can be changed or cleared (also later, on the measurement's result screen, with or
+without blind mode), and "no rating" is stored as none, never as the middle point. The app only shows the rating:
+it does not score it, colour it as good or bad, correlate it with the figures or derive advice from it. Every point
+carries its words, so nothing depends on colour, and the selected point is announced by screen readers.
 
 ## Procedure
 
@@ -95,8 +100,9 @@ Today. Switching it off asks first, because it shows every value at once.
 - **Result:** at once whether the measurement is usable, with a plain reason (lost skin contact, signal too
   disturbed, too little undisturbed recording, interrupted, no beat-to-beat data) and "Measure again". Corrected
   intervals are reported as a disturbed signal, not as irregular beats: most come from the strap or movement. The
-  same short reasons appear on the Today card and in the trend table. Below the result the note "How do you
-  feel?"; text not yet saved is also saved when the screen is left.
+  same short reasons appear on the Today card and in the trend table. Below the result "How do you feel?": the
+  5-point feeling rating (saved at each tap) and the note; note text not yet saved is also saved when the screen is
+  left.
 - **Until the setting has been read** (cold start, also when opened from the notification), values are hidden.
   Each view model hands the screens stripped data while values are hidden (`withoutValues`), and every screen goes
   through one gate (`HrvValues`), so a forgotten gate has no figure to show.
@@ -108,26 +114,53 @@ Today. Switching it off asks first, because it shows every value at once.
   the period it was taken in (`blind_period`, null when not blind). Its values count as unseen exactly while that
   same period is on, so switching off and on again, or changing the phone's clock, can never make a seen measurement
   unseen again.
-- **Notes written blind are kept.** While a measurement is unseen, every saved note is also its *blind note*, with
-  the time – adding to it or clearing it included. From the moment its values could be seen the blind note is frozen;
-  editing changes only the current note and records when.
-- **Saving notes.** Note writes and blind-mode switches go through one ordered queue: writes finish in the order
-  they were made, "saved" appears only after the note is stored (a failure says so and keeps the text), a note is
-  classified by the mode at the moment it was saved, and switching blind mode off waits until every note saved
-  before it is stored. The editor shows the writer's state of its note, also when opened again: saving, saved, or
-  failed with the unsaved text, "save" to retry and "discard unsaved text". While a write has failed, the values stay
-  hidden (switching off is refused with a message) until it is saved or discarded. Leaving the screen saves text not
-  yet handed to the queue. The draft survives rotation and process death; a write still pending when the app process
-  ends is not kept (only the draft, where Android restores it).
+- **Notes and ratings given blind are kept.** While a measurement is unseen, every saved note is also its *blind
+  note*, with the time – adding to it or clearing it included. From the moment its values could be seen the blind
+  note is frozen; editing changes only the current note and records when. The feeling rating follows the same rule
+  (*blind rating*, its time, a later change with its time; one shared implementation in `BlindNotes`).
+- **Saving notes and ratings.** Note and rating writes go through one ordered queue (ratings are written
+  separately from notes, by the same rules): writes finish in the order they were made, and "saved" appears only
+  after the note is stored (a failure says so and keeps the text). Whether a note or rating counts as blind is decided
+  when the screen hands it over, from what that screen showed, never from the mode when the write runs. Given on a
+  screen hiding the values, it is taken only while the blind period that screen showed is still running and no reveal
+  is under way; it is then blind if the measurement belongs to that period. A measurement of an earlier period (or a
+  restored one) gets an ordinary, later note or rating even while values are hidden, and with an unreadable setting
+  there is no running period, so what is given is stored as an ordinary note. A note or rating from a screen left
+  over from before a reveal or from an earlier period is declined: nothing is stored and the screen shows what is
+  stored. Given on a screen showing the values, it is an ordinary, later one. The blind note editor hands its text to
+  the writer as it is typed (in memory only), so the writer always knows what is on screen; input it does not take is
+  not put into the field. Leaving the screen saves text not handed over yet. Saving the same text or rating again
+  after a failure is a retry and keeps the classification and time of the failed attempt. The editor shows the
+  writer's state of its note, also when opened again: saving, saved, or failed with "save" to retry and "discard
+  unsaved text", which puts the stored note back into the field, so nothing of the discarded text is saved later. A
+  rating that could not be saved says so under the scale, with "save rating again" and "discard unsaved rating". The
+  scale keeps no unsaved pick across a restart of the app: it then shows the rating as stored, as it does after
+  "discard". A second quick tap is compared with the first tap, not with what was drawn before it. The detail's
+  "rated blind / changed later" lines follow the stored row.
+- **Showing the values (the reveal).** Switching blind mode off is one ordered operation, bound to the blind period
+  (or the unreadable setting) it was asked for: (1) it closes admission – the blind screen says the values are about
+  to be shown and takes no more input; (2) text in the blind note editor not saved yet is handed over, as given
+  blind; (3) it waits until everything taken is stored, retrying failed writes – if one still fails, the values stay
+  hidden, input is possible again and a message says a note or rating could not be saved; (4) only then is `off`
+  stored, once, and the values shown – if that fails, they stay hidden and the message says the setting could not be
+  saved. Nothing is written back afterwards, so `off` is never stored while something taken under hidden values is
+  neither stored nor discarded: after an app restart at any point before (4) blind mode is still on. A reveal asked
+  for a period that is no longer current (blind mode switched on again meanwhile, or an earlier reveal already showed
+  the values) does nothing; one asked for before the setting was read at app start applies to the setting as read;
+  switching on while a reveal runs waits for it. The one loss: a write still pending, or
+  editor text, when the app process ends is not kept (only the editor's draft, where Android restores it) – blind
+  mode is then still on after the restart. A backup copies the database as committed, so it holds `off` only after
+  everything taken was stored.
 - **Restore.** Decided when the restore is switched in at the next app start, from the database being replaced
   (not when the backup was checked, so switching blind mode in between still counts): if blind mode is on there, or
   the setting cannot be read, it is on afterwards; otherwise the backup's own setting applies. Either way "on" after
-  a restore is a new blind period, so restored measurements never collect blind notes again.
+  a restore is a new blind period, so restored measurements never collect blind notes or blind ratings again.
 - **Comparison** ("Compare with notes" on the trend screen, when blind mode is off): one row per attempt with local
   date, start time, protocol, validity, whether it counted for that day's baseline (decided by the baseline's own
   rule: the day's first valid measurement, if its protocol is the one in effect that day – on a day where a later
   measurement changed the protocol, none), resting HR, RMSSD, ln RMSSD, the baseline position of that day (below, within or above the normal range,
-  or not enough data yet), whether it was taken blind, the blind note with its time and any later note with its time.
+  or not enough data yet), whether it was taken blind, the blind note with its time and any later note with its time,
+  and the same for the feeling rating (as the number 1–5; on screen with its words).
   CSV export as view `morning-notes` ([table-csv.md](../formats/table-csv.md)); on screen headers and status words
   are in the app's language, the file keeps the documented English names. No judgement column.
 - **Exports only while blind mode is off.** Readable exports of morning values (the comparison CSV, any morning
@@ -145,12 +178,13 @@ empty through the migration. The restore check also requires every sample and re
 measurement, and every measurement to a stored protocol. The screen options (vibration, tone, keep the screen on)
 are stored in the `setting` table and travel with the backup as well, like blind mode (`hrv_blind_mode`: `off` or
 `on:<blind period id>`). Schema version 10 (migration 9 → 10) adds the blind-mode columns to
-`morning_measurement`; measurements from before count as not taken blind and keep their notes.
+`morning_measurement`; measurements from before count as not taken blind and keep their notes. Schema version 11
+(migration 10 → 11) adds the feeling-rating columns; measurements from before have no rating.
 
 | Table | Content |
 |---|---|
 | `morning_protocol` | one row per protocol version, never changed |
-| `morning_measurement` | protocol version, state (recording, complete, interrupted), start, window, end, time zone, local date, strap, note; since schema 10: blind period, note as written blind and when, time of the last later edit |
+| `morning_measurement` | protocol version, state (recording, complete, interrupted), start, window, end, time zone, local date, strap, note; since schema 10: blind period, note as written blind and when, time of the last later edit; since schema 11: feeling rating (1–5 or none), the rating as given blind and when, time of the last later change |
 | `morning_hr_sample` | every heart-rate notification as received: receipt time, bpm, RR in 1/1024 s, contact |
 | `morning_result` | derived figures with the three method versions they were computed with, the HRV validity and whether the resting heart rate is valid |
 

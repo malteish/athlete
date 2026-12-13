@@ -27,6 +27,10 @@ class BlindComparisonTest {
         blindNote: String? = null,
         blindNoteUtcMs: Long? = null,
         noteEditedUtcMs: Long? = null,
+        feeling: Int? = null,
+        blindFeeling: Int? = null,
+        blindFeelingUtcMs: Long? = null,
+        feelingEditedUtcMs: Long? = null,
     ) = MorningListRow(
         id = id,
         protocolVersion = protocol,
@@ -46,18 +50,25 @@ class BlindComparisonTest {
         blindNote = blindNote,
         blindNoteUtcMs = blindNoteUtcMs,
         noteEditedUtcMs = noteEditedUtcMs,
+        feeling = feeling,
+        blindFeeling = blindFeeling,
+        blindFeelingUtcMs = blindFeelingUtcMs,
+        feelingEditedUtcMs = feelingEditedUtcMs,
     )
 
     @Test
     fun csvHasMetadataHeaderAndOneRowPerAttempt() {
         val rows = listOf(
             // Day 0: a failed attempt, then a valid one (counted), then a second valid one (not counted).
-            row("a", 0, 6, validity = "TOO_MANY_ARTIFACTS", ln = null, blind = true, blindNote = "strap slipped", note = "strap slipped", blindNoteUtcMs = ms(0, 6, 5)),
+            row(
+                "a", 0, 6, validity = "TOO_MANY_ARTIFACTS", ln = null, blind = true, blindNote = "strap slipped", note = "strap slipped", blindNoteUtcMs = ms(0, 6, 5),
+                feeling = 2, blindFeeling = 2, blindFeelingUtcMs = ms(0, 6, 5),
+            ),
             row(
                 "b", 0, 7, blind = true, blindNote = "tired, \"heavy\" legs", note = "tired, heavy legs – values low", blindNoteUtcMs = ms(0, 7, 4),
-                noteEditedUtcMs = ms(20, 9),
+                noteEditedUtcMs = ms(20, 9), feeling = 4, blindFeeling = 2, blindFeelingUtcMs = ms(0, 7, 3), feelingEditedUtcMs = ms(20, 9, 1),
             ),
-            row("c", 0, 8, note = "=formula?"),
+            row("c", 0, 8, note = "=formula?", feeling = 3, feelingEditedUtcMs = ms(0, 8, 10)),
         )
         val csv = TableCsv.write(BlindComparison.table(rows, today = day0.plusDays(1), zone = zone))
         val lines = csv.trimEnd('\n').split('\n')
@@ -66,20 +77,48 @@ class BlindComparisonTest {
         assertEquals("# missing value: empty cell", lines[5])
         assertEquals(
             "local_date,start_time,protocol,validity,counted_for_baseline,resting_hr [bpm],rmssd [ms],ln_rmssd [ln ms],baseline_position," +
-                "taken_blind,note_written_blind,note_written_blind_at,note_later,note_later_at",
+                "taken_blind,note_written_blind,note_written_blind_at,note_later,note_later_at," +
+                "feeling_given_blind,feeling_given_blind_at,feeling_later,feeling_later_at",
             lines[6],
         )
         assertEquals(10, lines.size)
         // Not valid: no figures (empty cells, never zero), no baseline position, the blind note as written.
-        assertEquals("2027-03-01,06:00,1,too_many_artifacts,false,,,,,true,strap slipped,2027-03-01 06:05,,", lines[7])
+        // The rating given blind, unchanged since: nothing later.
+        assertEquals("2027-03-01,06:00,1,too_many_artifacts,false,,,,,true,strap slipped,2027-03-01 06:05,,,2,2027-03-01 06:05,,", lines[7])
         // Counted; too few days for a baseline, said as such; the original note beside the later edit (quoted).
         assertEquals(
             "2027-03-01,07:00,1,valid,true,52,54.6,4,not_enough_data,true,\"tired, \"\"heavy\"\" legs\",2027-03-01 07:04," +
-                "\"tired, heavy legs – values low\",2027-03-21 09:00",
+                "\"tired, heavy legs – values low\",2027-03-21 09:00,2,2027-03-01 07:03,4,2027-03-21 09:01",
             lines[8],
         )
         // Not taken blind: its note is an ordinary note; a formula-like note is guarded.
-        assertEquals("2027-03-01,08:00,1,valid,false,52,54.6,4,not_enough_data,false,,,'=formula?,", lines[9])
+        // Its rating likewise, with the time it was given.
+        assertEquals("2027-03-01,08:00,1,valid,false,52,54.6,4,not_enough_data,false,,,'=formula?,,,,3,2027-03-01 08:10", lines[9])
+    }
+
+    @Test
+    fun noRatingIsAnEmptyCellNeverTheMiddleAndALaterClearingKeepsItsTime() {
+        val rows = listOf(
+            row("none", 0, 7),
+            row("cleared", 1, 7, blind = true, feeling = null, blindFeeling = 3, blindFeelingUtcMs = ms(1, 7, 2), feelingEditedUtcMs = ms(5, 9)),
+        )
+        val table = BlindComparison.table(rows, today = day0.plusDays(5), zone = zone)
+        fun col(name: String) = table.columns.indexOfFirst { it.name == name }
+        assertEquals(listOf(null, null, null, null), listOf("feeling_given_blind", "feeling_given_blind_at", "feeling_later", "feeling_later_at").map { table.rows[0][col(it)] })
+        // Rated 3 blind, cleared after the values could be seen: the blind rating stays, the clearing has its time.
+        assertEquals(listOf("3", "2027-03-02 07:02", null, "2027-03-06 09:00"), listOf("feeling_given_blind", "feeling_given_blind_at", "feeling_later", "feeling_later_at").map { table.rows[1][col(it)] })
+    }
+
+    @Test
+    fun changedBackToTheBlindRatingIsExportedAsAChangeNotAsAClearing() {
+        // 2 given blind, changed to 4 after the values could be seen, then back to 2.
+        val rows = listOf(row("back", 0, 7, blind = true, feeling = 2, blindFeeling = 2, blindFeelingUtcMs = ms(0, 7, 2), feelingEditedUtcMs = ms(3, 9)))
+        val table = BlindComparison.table(rows, today = day0.plusDays(5), zone = zone)
+        fun col(name: String) = table.columns.indexOfFirst { it.name == name }
+        assertEquals(
+            listOf("2", "2027-03-01 07:02", "2", "2027-03-04 09:00"),
+            listOf("feeling_given_blind", "feeling_given_blind_at", "feeling_later", "feeling_later_at").map { table.rows[0][col(it)] },
+        )
     }
 
     @Test

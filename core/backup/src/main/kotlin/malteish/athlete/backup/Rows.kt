@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
 
 /** One SQLite value. */
 sealed interface SqlValue {
@@ -58,20 +57,28 @@ object RowCodec {
             if (e is JsonNull) return@map SqlValue.Null
             val p = e as? JsonPrimitive ?: throw BackupException(BackupException.Kind.CORRUPT, "nested value in ${c.name}")
             when (affinity(c.type)) {
-                "INTEGER" -> SqlValue.Integer(p.longOrNull ?: bad(c))
-                "REAL" -> SqlValue.Real(p.doubleOrNull ?: bad(c))
+                // A number must be a JSON number: the parser would also read the string "3" as one. An integer must
+                // be written as one (digits, optional minus), so 5.0000000000000001 is not silently rounded to 5;
+                // a real may be written either way (released versions wrote integral reals such as 2).
+                "INTEGER" -> SqlValue.Integer(p.takeUnless { it.isString }?.let(::integerToken) ?: bad(c))
+                "REAL" -> SqlValue.Real(p.takeUnless { it.isString }?.doubleOrNull ?: bad(c))
                 "BLOB" -> SqlValue.Blob(
                     if (p.isString) runCatching { Base64.getDecoder().decode(p.content) }.getOrElse { bad(c) } else bad(c),
                 )
                 "TEXT" -> if (p.isString) SqlValue.Text(p.content) else bad(c)
                 else -> when {
                     p.isString -> SqlValue.Text(p.content)
-                    p.longOrNull != null -> SqlValue.Integer(p.longOrNull!!)
+                    integerToken(p) != null -> SqlValue.Integer(integerToken(p)!!)
                     else -> SqlValue.Real(p.doubleOrNull ?: bad(c))
                 }
             }
         }
     }
+
+    private val INTEGER_TOKEN = Regex("-?[0-9]+")
+
+    /** The value of a JSON number written as a whole number (no fraction, no exponent), else null. */
+    private fun integerToken(p: JsonPrimitive): Long? = p.content.takeIf { INTEGER_TOKEN.matches(it) }?.toLongOrNull()
 
     /** SQLite type affinity of a declared column type (sqlite.org/datatype3.html, 3.1). */
     fun affinity(declared: String): String {

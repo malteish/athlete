@@ -70,7 +70,7 @@ UTF-8, one JSON object per line, keyed by column name, in `rowid` order. Values 
 | SQLite value | JSON |
 |---|---|
 | NULL | `null` |
-| INTEGER | number (64-bit) |
+| INTEGER | number (64-bit), written as a whole number: digits with an optional minus, no fraction or exponent |
 | REAL | number, shortest form that reads back to the same double |
 | TEXT | string |
 | BLOB | string, Base64 (RFC 4648, with padding) |
@@ -226,5 +226,12 @@ like the last interval setup and the remembered strap. HRV blind mode never chan
 holds every value, and the setting itself (`hrv_blind_mode`) travels with it. A backup never changes the blind
 period, manual or automatic, encrypted or not. On restore one exception applies: if blind mode is on (or unreadable) in the
 database being replaced when the restore is switched in at app start, it stays on, and blind mode on after a restore
-always starts a new blind period (`BlindRestore.atSwitch`). Schema version 10 added the blind-mode columns of `morning_measurement`; a backup of
-an older version is migrated as usual, `formatVersion` stays 1.
+always starts a new blind period (`BlindRestore.atSwitch`), so a restored measurement never collects a blind note or
+blind feeling rating again. Schema version 10 added the blind-mode columns of `morning_measurement`, schema version 11
+its feeling-rating columns (`feeling` and `blind_feeling`: an integer 1–5, or NULL for no rating;
+`blind_feeling_utc_ms` and `feeling_edited_utc_ms`: times in UTC milliseconds, or NULL). A restore refuses a backup
+whose `feeling` or `blind_feeling` holds anything else (another number, a fraction, or a number written as text);
+more generally, an INTEGER or REAL column must hold a JSON number, never a string, and an INTEGER column a whole-number
+token (so `50000000000000001e-16` is refused, not rounded to 5); a REAL column also accepts a whole-number token such
+as `2`. A backup of an older version is
+migrated as usual, `formatVersion` stays 1.

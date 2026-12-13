@@ -134,7 +134,8 @@ object DatabaseDump {
     /**
      * Checks references (spec 4, Wiederherstellung 1): every row that belongs to a session points to an existing
      * session, every row that belongs to a morning measurement to an existing measurement, and every measurement to
-     * an existing protocol version. Returns a description of the first problem, or null.
+     * an existing protocol version; and that feeling ratings are within their scale. Returns a description of the
+     * first problem, or null.
      */
     fun referenceProblem(connection: SQLiteConnection): String? {
         val tables = tables(connection)
@@ -213,6 +214,13 @@ object DatabaseDump {
         if ("morning_measurement" in names && "morning_protocol" in names) {
             val orphans = count("SELECT COUNT(*) FROM morning_measurement WHERE protocol_version NOT IN (SELECT version FROM morning_protocol)")
             if (orphans > 0) return "morning_measurement: $orphans rows without protocol"
+        }
+        // Feeling ratings (version 11): a whole number from 1 to 5, or none.
+        if ("morning_measurement" in names && tables.first { it.name == "morning_measurement" }.columns.any { it.name == "feeling" }) {
+            for (column in listOf("feeling", "blind_feeling")) {
+                val outside = count("SELECT COUNT(*) FROM morning_measurement WHERE $column IS NOT NULL AND (typeof($column) != 'integer' OR $column NOT BETWEEN 1 AND 5)")
+                if (outside > 0) return "morning_measurement: $outside values of $column outside 1–5"
+            }
         }
         return null
     }
