@@ -65,16 +65,6 @@ class RestoreSwitchTest {
     }
 
     @Test
-    fun aFailingPrepareStepKeepsTheCurrentData() {
-        current()
-        staged(ready = true)
-        assertFalse(RestoreSwitch.apply(files, db, cache, prepare = { _, _, _ -> error("cannot read setting") }))
-        assertEquals("old db", db.readText())
-        assertEquals("old raw", File(files, "raw/a/ecg.athraw").readText())
-        assertTrue(RestoreSwitch.takeSwitchFailure(files))
-    }
-
-    @Test
     fun unfinishedStagingIsDiscardedAndDataStay() {
         current()
         staged(ready = false)

@@ -152,7 +152,7 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
 
         SectionCard(stringResource(R.string.detail_hrv)) {
             val hrv = d.hrv
-            // HRV of the session is hidden in blind mode as well (spec 3.11); heart rate stays.
+            // HRV of the session is hidden with the eye as well (spec 3.11); heart rate stays.
             HrvValues { if (hrv == null) Muted(stringResource(R.string.detail_no_rr)) else HrvSection(d, hrv, viewport, zone) }
         }
 

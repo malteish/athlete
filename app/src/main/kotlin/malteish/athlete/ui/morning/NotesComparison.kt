@@ -7,20 +7,17 @@ import java.time.format.DateTimeFormatter
 import malteish.athlete.data.MorningListRow
 import malteish.athlete.hrv.BaselinePosition
 import malteish.athlete.hrv.countedForBaseline
-import malteish.athlete.morning.BlindNotes
-import malteish.athlete.morning.FeelingFields
-import malteish.athlete.morning.NoteFields
 import malteish.athlete.plan.DataTable
 import malteish.athlete.plan.TableColumn
 import malteish.athlete.plan.TableCsv
 
 /*
- * The comparison after a blind period (spec 3.11 "Blindmodus"): every measurement attempt with its figures beside
- * the note and the feeling rating (1–5) as given blind and any later change. Pure Kotlin, tested on the JVM; written as CSV in the table format
- * (docs/formats/table-csv.md, view `morning-notes`). No judgement column: the baseline position is said neutrally.
+ * Measurements beside their notes (spec 3.11): every measurement attempt with its figures, validity and baseline
+ * position beside the note and the feeling rating (1–5). Pure Kotlin, tested on the JVM; written as CSV in the table
+ * format (docs/formats/table-csv.md, view `morning-notes`). No judgement column: the baseline position is said neutrally.
  */
 
-object BlindComparison {
+object NotesComparison {
     const val VIEW = "morning-notes"
 
     /** Values of the `baseline_position` column besides the [BaselinePosition] names in lower case. */
@@ -36,16 +33,12 @@ object BlindComparison {
         TableColumn("rmssd", "ms"),
         TableColumn("ln_rmssd", "ln ms"),
         TableColumn("baseline_position"),
-        TableColumn("taken_blind"),
-        TableColumn("note_written_blind"),
-        TableColumn("note_written_blind_at"),
-        TableColumn("note_later"),
-        TableColumn("note_later_at"),
-        TableColumn("feeling_given_blind"),
-        TableColumn("feeling_given_blind_at"),
-        TableColumn("feeling_later"),
-        TableColumn("feeling_later_at"),
+        TableColumn("note"),
+        TableColumn("feeling"),
     )
+
+    /** Columns that hold measured values, drawn as a dash while values are hidden on screen. */
+    val valueColumns = setOf("resting_hr", "rmssd", "ln_rmssd", "baseline_position")
 
     /** One attempt per row, oldest first. [today] closes the baseline days. */
     fun table(rows: List<MorningListRow>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): DataTable {
@@ -60,10 +53,6 @@ object BlindComparison {
         val counted = sorted.filterIndexed { i, _ -> chosen.any { it === measurements[i] } }.mapTo(HashSet()) { it.id }
         val body = sorted.map { r ->
             val rowZone = runCatching { ZoneId.of(r.timeZone) }.getOrDefault(zone)
-            val notes = NoteFields(r.note, r.blindNote, r.blindNoteUtcMs, r.noteEditedUtcMs)
-            val later = BlindNotes.laterNote(notes, r.blind)
-            val feelings = FeelingFields(r.feeling, r.blindFeeling, r.blindFeelingUtcMs, r.feelingEditedUtcMs)
-            val laterFeeling = BlindNotes.laterFeeling(feelings, r.blind)
             val position = if (!r.isValid()) {
                 null
             } else {
@@ -79,15 +68,8 @@ object BlindComparison {
                 TableCsv.number(r.rmssdMs.takeIf { r.isValid() }, 1),
                 TableCsv.number(r.lnRmssd.takeIf { r.isValid() }, 2),
                 position,
-                r.blind.toString(),
-                r.blindNote.takeIf { r.blind },
-                r.blindNoteUtcMs?.takeIf { r.blind }?.let { dateTime(it, rowZone) },
-                later,
-                r.noteEditedUtcMs?.let { dateTime(it, rowZone) },
-                r.blindFeeling?.takeIf { r.blind }?.toString(),
-                r.blindFeelingUtcMs?.takeIf { r.blind }?.let { dateTime(it, rowZone) },
-                laterFeeling?.toString(),
-                r.feelingEditedUtcMs?.let { dateTime(it, rowZone) },
+                r.note,
+                r.feeling?.toString(),
             )
         }
         return DataTable(
@@ -103,9 +85,6 @@ object BlindComparison {
     }
 
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
-    private val dateTimeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
     private fun time(utcMs: Long, zone: ZoneId) = timeFormat.format(Instant.ofEpochMilli(utcMs).atZone(zone))
-
-    private fun dateTime(utcMs: Long, zone: ZoneId) = dateTimeFormat.format(Instant.ofEpochMilli(utcMs).atZone(zone))
 }

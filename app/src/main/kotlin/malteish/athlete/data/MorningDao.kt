@@ -23,19 +23,10 @@ data class MorningListRow(
     val rmssdMs: Double?,
     val lnRmssd: Double?,
     val artifactPercent: Double?,
-    /** Note projection (version 10), for the comparison of blind measurements with their notes. */
+    /** The note and the feeling rating (1 very bad … 5 very good, null for none). */
     val note: String? = null,
-    /** Taken in blind mode (it has a blind period). */
-    val blind: Boolean = false,
-    val blindNote: String? = null,
-    val blindNoteUtcMs: Long? = null,
-    val noteEditedUtcMs: Long? = null,
-    /** Feeling-rating projection (version 11), like the note: 1 (very bad) … 5 (very good), null for none. */
     val feeling: Int? = null,
-    val blindFeeling: Int? = null,
-    val blindFeelingUtcMs: Long? = null,
-    val feelingEditedUtcMs: Long? = null,
-    /** Intervals without skin contact in the window, to name lost contact as the reason in blind mode. */
+    /** Intervals without skin contact in the window, to name lost contact as the reason a measurement is not usable. */
     val noContactCount: Int? = null,
 )
 
@@ -44,10 +35,7 @@ private const val LIST_SQL = """
         SELECT m.id AS id, m.protocol_version AS protocolVersion, p.posture AS posture, m.state AS state,
                m.start_utc_ms AS startUtcMs, m.time_zone AS timeZone, m.local_date AS localDate,
                r.validity AS validity, r.resting_hr_valid AS restingHrValid, r.resting_hr_bpm AS restingHrBpm, r.rmssd_ms AS rmssdMs, r.ln_rmssd AS lnRmssd,
-               r.artifact_percent AS artifactPercent, m.note AS note, (m.blind_period IS NOT NULL) AS blind, m.blind_note AS blindNote,
-               m.blind_note_utc_ms AS blindNoteUtcMs, m.note_edited_utc_ms AS noteEditedUtcMs, m.feeling AS feeling,
-               m.blind_feeling AS blindFeeling, m.blind_feeling_utc_ms AS blindFeelingUtcMs, m.feeling_edited_utc_ms AS feelingEditedUtcMs,
-               r.no_contact_count AS noContactCount
+               r.artifact_percent AS artifactPercent, m.note AS note, m.feeling AS feeling, r.no_contact_count AS noContactCount
         FROM morning_measurement m
         LEFT JOIN morning_protocol p ON p.version = m.protocol_version
         LEFT JOIN morning_result r ON r.measurement_id = m.id
@@ -100,17 +88,11 @@ interface MorningDao {
     @Query("UPDATE morning_measurement SET state = :state, end_utc_ms = :endUtcMs WHERE id = :id")
     suspend fun setState(id: String, state: String, endUtcMs: Long?)
 
-    @Query(
-        "UPDATE morning_measurement SET note = :note, blind_note = :blindNote, blind_note_utc_ms = :blindNoteUtcMs, " +
-            "note_edited_utc_ms = :noteEditedUtcMs WHERE id = :id",
-    )
-    suspend fun setNote(id: String, note: String?, blindNote: String?, blindNoteUtcMs: Long?, noteEditedUtcMs: Long?): Int
+    @Query("UPDATE morning_measurement SET note = :note WHERE id = :id")
+    suspend fun setNote(id: String, note: String?)
 
-    @Query(
-        "UPDATE morning_measurement SET feeling = :feeling, blind_feeling = :blindFeeling, blind_feeling_utc_ms = :blindFeelingUtcMs, " +
-            "feeling_edited_utc_ms = :feelingEditedUtcMs WHERE id = :id",
-    )
-    suspend fun setFeeling(id: String, feeling: Int?, blindFeeling: Int?, blindFeelingUtcMs: Long?, feelingEditedUtcMs: Long?): Int
+    @Query("UPDATE morning_measurement SET feeling = :feeling WHERE id = :id")
+    suspend fun setFeeling(id: String, feeling: Int?)
 
     @Query("SELECT * FROM morning_hr_sample WHERE measurement_id = :id ORDER BY seq")
     suspend fun samples(id: String): List<MorningHrSampleEntity>

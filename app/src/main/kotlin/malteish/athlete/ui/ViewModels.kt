@@ -2,7 +2,6 @@ package malteish.athlete.ui
 
 import android.content.Context
 import android.net.Uri
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,7 +25,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import malteish.athlete.R
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import malteish.athlete.backup.BackupManager
@@ -39,9 +37,7 @@ import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
 import malteish.athlete.recording.Announcer
 import malteish.athlete.recording.GpsLocationSource
-import malteish.athlete.morning.BlindMode
-import malteish.athlete.morning.BlindNoteWriter
-import malteish.athlete.morning.HrvBlindMode
+import malteish.athlete.morning.HrvVisibility
 import malteish.athlete.morning.MorningEngine
 import malteish.athlete.recording.GpxWriter
 import malteish.athlete.recording.RawStreamStore
@@ -53,7 +49,6 @@ import malteish.athlete.recording.SessionSummaries
 import malteish.athlete.recording.StartRequest
 import malteish.athlete.sensor.FoundSensor
 import malteish.athlete.sensor.HeartRateSensor
-import malteish.athlete.ui.morning.blindSwitchMessage
 
 /** Activity-wide state: the running session, interrupted sessions, the session list and the launch counter. */
 @HiltViewModel
@@ -69,26 +64,14 @@ class AppViewModel @Inject constructor(
     private val announcer: Announcer,
     private val backups: BackupManager,
     morning: MorningEngine,
-    private val blindMode: HrvBlindMode,
-    private val blindWriter: BlindNoteWriter,
+    private val hrvVisibility: HrvVisibility,
 ) : ViewModel() {
     val live = engine.live
 
-    /** HRV blind mode (spec 3.11), for the whole app. */
-    val hrvBlind = blindMode.mode
+    /** Whether HRV values are shown on screen (spec 3.11): the one boolean behind every eye icon. */
+    val hrvShown = hrvVisibility.shown
 
-    /**
-     * Switching off stores every note and rating given while the values were hidden first, so they count as given
-     * blind (spec 3.11); if that or the setting fails, the values stay hidden and a message says why.
-     */
-    fun setHrvBlind(on: Boolean, seen: BlindMode) {
-        viewModelScope.launch {
-            blindSwitchMessage(blindWriter.setBlind(on, seen))?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
-        }
-    }
-
-    /** Reads the blind-mode setting again now if it could not be read yet (the app came to the front). */
-    fun readBlindAgain() = blindMode.readAgain()
+    fun setHrvShown(show: Boolean) = hrvVisibility.set(show)
 
     /** A running morning measurement; a session does not start alongside it. */
     val morningLive = morning.live

@@ -91,11 +91,20 @@ class MorningRepository @Inject constructor(private val dao: MorningDao) {
         dao.outdated(RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION).forEach { computeAndStore(it) }
     }
 
-    /** The validity of a measurement without any figure, for blind mode; null if it does not exist. */
-    suspend fun blindView(id: String): BlindResultView? = withContext(Dispatchers.IO) {
+    /** Protocol and usability of a measurement, without any figure; null if it does not exist. */
+    suspend fun check(id: String): MorningCheck? = withContext(Dispatchers.IO) {
         val m = dao.measurement(id) ?: return@withContext null
         val r = dao.result(id)
-        BlindResultView(m, dao.protocol(m.protocolVersion)?.toVersioned(), BlindOutcome.of(r?.validity, r?.noContactCount))
+        MorningCheck(dao.protocol(m.protocolVersion)?.toVersioned(), Usability.of(r?.validity, r?.noContactCount))
+    }
+
+    /** Saves the note like other notes in the app: trimmed, empty means none. */
+    suspend fun setNote(id: String, note: String) = withContext(Dispatchers.IO) { dao.setNote(id, note.trim().ifEmpty { null }) }
+
+    /** Saves the feeling rating (a value of [Feeling.RANGE]); null clears it. */
+    suspend fun setFeeling(id: String, feeling: Int?) = withContext(Dispatchers.IO) {
+        require(feeling == null || feeling in Feeling.RANGE) { "feeling $feeling outside ${Feeling.RANGE}" }
+        dao.setFeeling(id, feeling)
     }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.deleteMeasurement(id) }

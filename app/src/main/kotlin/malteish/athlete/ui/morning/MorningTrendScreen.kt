@@ -37,13 +37,9 @@ import malteish.athlete.hrv.BaselineParams
 import malteish.athlete.hrv.BaselinePosition
 import malteish.athlete.hrv.MorningValidity
 import malteish.athlete.hrv.Posture
-import malteish.athlete.morning.FeelingFields
-import malteish.athlete.morning.FeelingHistory
-import malteish.athlete.morning.NoteFields
-import malteish.athlete.morning.NoteHistory
-import malteish.athlete.ui.BlindPlaceholder
 import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
+import malteish.athlete.ui.HIDDEN
 import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
@@ -70,7 +66,7 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
     val zone = remember { ZoneId.systemDefault() }
     val locale = LocalConfiguration.current.locales[0]
     val hidden = LocalHrvHidden.current
-    val trend = remember(rows, metric, hidden) { if (hidden) null else rows?.let { buildTrend(it, metric, zone, LocalDate.now(zone)) } }
+    val trend = remember(rows, metric) { rows?.let { buildTrend(it, metric, zone, LocalDate.now(zone)) } }
 
     LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Muted(stringResource(R.string.morning_trend_intro)) }
@@ -80,32 +76,28 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
         when {
             rows == null -> item { Muted("…") }
             rows.isEmpty() -> item { Muted(stringResource(R.string.morning_trend_empty)) }
-            hidden -> {
-                // Blind mode (spec 3.11): no chart, baseline or figure; the measurements with validity and notes stay.
-                item { SectionCard(null) { BlindPlaceholder() } }
-                item { Text(stringResource(R.string.morning_table), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-                items(rows, key = { it.id }) { row ->
-                    TableRow(row, locale, hidden = true, Modifier.clickable { navigator.push(Route.MorningResult(row.id)) })
-                    HorizontalDivider()
-                }
-            }
-            trend != null -> {
+            else -> {
                 item {
-                    OutlinedButton(onClick = { navigator.push(Route.MorningNotes) }) { Text(stringResource(R.string.blind_compare_open)) }
+                    OutlinedButton(onClick = { navigator.push(Route.MorningNotes) }) { Text(stringResource(R.string.compare_open)) }
                 }
-                item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TrendMetric.entries.forEach { m ->
-                            ChoiceChip(metric == m, onClick = { metric = m }, label = { Text(stringResource(metricLabel(m))) })
+                if (hidden) {
+                    // Values hidden (spec 3.11): no chart, baseline or figure; the measurements with usability and notes stay.
+                    item { SectionCard(null) { Muted(HIDDEN) } }
+                } else if (trend != null) {
+                    item {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TrendMetric.entries.forEach { m ->
+                                ChoiceChip(metric == m, onClick = { metric = m }, label = { Text(stringResource(metricLabel(m))) })
+                            }
                         }
                     }
+                    item { TrendChart(trend, metric, rows, zone, locale) }
+                    if (metric == TrendMetric.LN_RMSSD) item { BaselineCard(trend.baseline.lastOrNull(), locale) }
+                    item { MetricInfo(metric) }
                 }
-                item { TrendChart(trend, metric, rows, zone, locale) }
-                if (metric == TrendMetric.LN_RMSSD) item { BaselineCard(trend.baseline.lastOrNull(), locale) }
-                item { MetricInfo(metric) }
                 item { Text(stringResource(R.string.morning_table), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 items(rows, key = { it.id }) { row ->
-                    TableRow(row, locale, hidden = false, Modifier.clickable { navigator.push(Route.MorningResult(row.id)) })
+                    TableRow(row, locale, hidden, Modifier.clickable { navigator.push(Route.MorningResult(row.id)) })
                     HorizontalDivider()
                 }
             }
@@ -281,7 +273,7 @@ private fun TableRow(row: MorningListRow, locale: Locale, hidden: Boolean, modif
             style = MaterialTheme.typography.titleSmall,
         )
         if (hidden) {
-            Text(blindSummary(res, row), style = MaterialTheme.typography.bodyMedium)
+            Text(usabilitySummary(res, row), style = MaterialTheme.typography.bodyMedium)
         } else if (row.isValid()) {
             Text(
                 listOfNotNull(
@@ -299,11 +291,7 @@ private fun TableRow(row: MorningListRow, locale: Locale, hidden: Boolean, modif
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // Note projection (spec 3.11): the note as written blind, and a later change or clearing marked as such.
-        val notes = NoteFields(row.note, row.blindNote, row.blindNoteUtcMs, row.noteEditedUtcMs)
-        noteListLines(res, NoteHistory.of(notes, blindMeasurement = row.blind)).forEach { Muted(it) }
-        // The feeling rating: as given blind, and a later change or clearing marked as such (FeelingHistory).
-        val feelings = FeelingFields(row.feeling, row.blindFeeling, row.blindFeelingUtcMs, row.feelingEditedUtcMs)
-        feelingListLines(res, FeelingHistory.of(feelings, blindMeasurement = row.blind)).forEach { Muted(it) }
+        row.feeling?.let { Muted(res.getString(R.string.feeling_table, feelingText(res, it))) }
+        row.note?.let { Muted(it) }
     }
 }

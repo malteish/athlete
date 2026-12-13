@@ -3,11 +3,11 @@ package malteish.athlete.ui.morning
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,12 +36,13 @@ import malteish.athlete.hrv.MorningParams
 import malteish.athlete.hrv.MorningValidity
 import malteish.athlete.hrv.RawStatus
 import malteish.athlete.hrv.RrCorrectionParams
-import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.MeasurementState
+import malteish.athlete.morning.MorningCheck
 import malteish.athlete.morning.MorningDetails
-import malteish.athlete.morning.NoteHistory
+import malteish.athlete.morning.UnusableReason
 import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
+import malteish.athlete.ui.HIDDEN
 import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.LocalNavigator
 import malteish.athlete.ui.MetricRow
@@ -48,6 +50,7 @@ import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.chart.ChartBand
+import malteish.athlete.ui.strength.NoteField
 import malteish.athlete.ui.chart.ChartPoint
 import malteish.athlete.ui.chart.ChartSeries
 import malteish.athlete.ui.chart.ElapsedTimeAxis
@@ -56,34 +59,34 @@ import malteish.athlete.ui.chart.SeriesStyle
 import malteish.athlete.ui.chart.TimeSeriesChart
 import malteish.athlete.ui.chart.rememberChartViewport
 
-/** The result of one morning measurement: figures with their origin, validity, corrections and the RR chart. */
+/**
+ * The result of one morning measurement: whether it is usable (with a retry when not), how one feels as a rating and a
+ * note, then figures with their origin, corrections and the RR chart. Everything but the figures, the quality figures
+ * and the chart is shown also while HRV values are hidden (spec 3.11).
+ */
 @Composable
 fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
-    if (LocalHrvHidden.current) {
-        BlindResultScreen(id, vm, onDeleted)
-        return
-    }
+    val hidden = LocalHrvHidden.current
+    val check by produceState<MorningCheck?>(null, id) { value = vm.check(id) }
     var details by remember(id) { mutableStateOf<MorningDetails?>(null) }
     LaunchedEffect(id) { details = vm.details(id) }
-    // The note and rating lines follow the row as stored, whatever wrote it and whichever submission it was.
+    // The note and rating follow the row as stored.
     val row by remember(id) { vm.observedRow(id) }.collectAsStateWithLifecycle(ObservedRow.Pending)
-    if (row == ObservedRow.Deleted) {
-        DeletedMeanwhile(onDeleted)
-        return
+    val m = when (val r = row) {
+        ObservedRow.Deleted -> {
+            DeletedMeanwhile(onDeleted)
+            return
+        }
+        ObservedRow.Pending -> null
+        is ObservedRow.Present -> r.row
     }
-    val d = details
-    if (d == null) {
+    val c0 = check
+    if (m == null || c0 == null) {
         Muted("…", Modifier.padding(16.dp))
         return
     }
     val locale = LocalConfiguration.current.locales[0]
-    val zone = runCatching { ZoneId.of(d.measurement.timeZone) }.getOrDefault(ZoneId.systemDefault())
-    val r = d.result
-    val c = r.correction
-    val hp = r.params.hrv
-    val maxPct = hp.maxArtifactPercent.roundToInt()
-    val minStretchS = (r.params.requiredStretchMs(r.windowEndMs - r.windowStartMs) / 1000).toInt()
-    val invalid = stringResource(R.string.hrv_invalid)
+    val zone = runCatching { ZoneId.of(m.timeZone) }.getOrDefault(ZoneId.systemDefault())
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val navigator = LocalNavigator.current
 
@@ -91,86 +94,47 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(Format.dateTime(d.measurement.startUtcMs, zone), style = MaterialTheme.typography.titleLarge)
+        Text(Format.dateTime(m.startUtcMs, zone), style = MaterialTheme.typography.titleLarge)
+        SectionCard(stringResource(R.string.morning_check_title)) {
+            val u = c0.usability
+            if (u.valid) {
+                Text(stringResource(R.string.morning_usable), style = MaterialTheme.typography.titleSmall)
+            } else {
+                Text(stringResource(R.string.morning_not_usable), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(reasonText(u.reason)), style = MaterialTheme.typography.bodyMedium)
+                if (navigator != null && u.reason != UnusableReason.PENDING) {
+                    Button(onClick = { navigator.replaceTop(Route.Morning) }) { Text(stringResource(R.string.morning_retry)) }
+                }
+            }
+        }
+        SectionCard(stringResource(R.string.feeling_title)) {
+            FeelingPicker(m.feeling) { vm.setFeeling(id, it) }
+            NoteField(m.note.orEmpty(), stringResource(R.string.morning_note)) { vm.setNote(id, it) }
+        }
+        val d = details
         SectionCard(stringResource(R.string.morning_figures)) {
-            if (!r.isValid) {
-                Text(stringResource(if (r.restingHrValid) R.string.morning_hrv_not_valid_title else R.string.morning_not_valid_title), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
-                Text(validityReason(r.validity, maxPct, c.artifactPercent, minStretchS, locale), style = MaterialTheme.typography.bodyMedium)
-            }
-            MetricRow(
-                stringResource(R.string.morning_resting_hr),
-                if (r.restingHrValid) r.restingHrBpm?.let { "${fmt(locale, it, 0)} bpm" } ?: "–" else invalid,
-                stringResource(R.string.origin_calculated_rr),
-                stringResource(R.string.explain_morning_resting_hr, d.protocol.protocol.measurementS, minStretchS),
-            )
-            MetricRow(
-                stringResource(R.string.metric_rmssd),
-                if (r.isValid) r.rmssdMs?.let { "${fmt(locale, it, 0)} ms" } ?: "–" else invalid,
-                stringResource(R.string.origin_calculated_rr),
-                stringResource(R.string.explain_morning_rmssd, maxPct, minStretchS),
-            )
-            MetricRow(
-                stringResource(R.string.metric_ln_rmssd),
-                if (r.isValid) r.lnRmssd?.let { fmt(locale, it, 2) } ?: "–" else invalid,
-                stringResource(R.string.origin_calculated_rr),
-                stringResource(R.string.explain_morning_ln_rmssd),
-            )
-        }
-        SectionCard(stringResource(R.string.morning_quality_title)) {
-            MetricRow(
-                stringResource(R.string.metric_rr_corrections),
-                stringResource(R.string.hrv_corrections_value, c.artifactRawCount, c.consideredRawCount, Format.share(c.artifactPercent ?: 0.0, locale)),
-                null,
-                stringResource(
-                    R.string.explain_rr_corrections,
-                    (RrCorrectionParams().minBeatChange * 100).roundToInt(), RrCorrectionParams().medianWindow,
-                    RrCorrectionParams().minRrMs.roundToInt(), RrCorrectionParams().maxRrMs.roundToInt(),
-                    (RrCorrectionParams().gapToleranceMs / 1000).toInt(), RrCorrectionParams().minSegmentBeats, RrCorrectionParams.VERSION,
-                ),
-            )
-            listOf(
-                R.string.rr_kind_missed to c.count(RawStatus.MISSED_SPLIT),
-                R.string.rr_kind_extra to c.count(RawStatus.EXTRA_MERGED),
-                R.string.rr_kind_long to c.count(RawStatus.LONG_REPLACED),
-                R.string.rr_kind_short to c.count(RawStatus.SHORT_REPLACED),
-                R.string.rr_kind_impossible to c.count(RawStatus.REMOVED_IMPOSSIBLE),
-                R.string.rr_kind_no_contact to c.count(RawStatus.NO_CONTACT),
-                R.string.rr_kind_short_segment to c.count(RawStatus.SHORT_SEGMENT),
-            ).filter { it.second > 0 }.forEach { (res, n) -> Muted(stringResource(res, n)) }
-            MetricRow(
-                stringResource(R.string.metric_hrv_valid), Format.duration(c.validMs.toLong()),
-                stringResource(R.string.origin_calculated), stringResource(R.string.explain_hrv_valid, RrCorrectionParams().minSegmentBeats),
-            )
-            MetricRow(
-                stringResource(R.string.metric_hrv_longest), Format.duration(c.longestSegmentMs.toLong()),
-                stringResource(R.string.origin_calculated), stringResource(R.string.explain_morning_longest, minStretchS),
-            )
-        }
-        SectionCard(stringResource(R.string.hrv_chart_rr)) { ResultTachogram(d) }
-        SectionCard(stringResource(R.string.morning_protocol_title, d.protocol.version)) {
-            ProtocolLines(d.protocol.protocol)
-            Muted(
-                stringResource(
-                    R.string.morning_window_times,
-                    Format.time(d.measurement.windowStartUtcMs, zone),
-                    Format.time(d.measurement.windowEndUtcMs, zone),
-                ),
-            )
-            d.measurement.sensorName?.let { Muted(stringResource(R.string.morning_sensor, it)) }
-            if (d.measurement.state == MeasurementState.INTERRUPTED.name) Muted(stringResource(R.string.morning_interrupted))
-            if (navigator != null) {
-                OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
+            if (hidden) {
+                Muted(HIDDEN)
+            } else if (d == null) {
+                Muted("…")
+            } else {
+                Figures(d, locale)
             }
         }
-        val notes = (row as? ObservedRow.Present)?.row ?: d.measurement
-        // This screen shows the values, so what is given here is an ordinary note or rating (under Off).
-        SectionCard(stringResource(R.string.blind_note_title)) {
-            BlindFeelingLines(notes, zone)
-            FeelingPicker(id, notes.feeling, vm, under = BlindMode.Off)
+        if (!hidden && d != null) {
+            Quality(d, locale)
+            SectionCard(stringResource(R.string.hrv_chart_rr)) { ResultTachogram(d) }
         }
-        SectionCard(stringResource(R.string.morning_note)) {
-            BlindNoteLines(notes, zone)
-            NoteEditor(id, notes.note, vm, under = BlindMode.Off, onDeleted = onDeleted)
+        c0.protocol?.let { p ->
+            SectionCard(stringResource(R.string.morning_protocol_title, p.version)) {
+                ProtocolLines(p.protocol)
+                Muted(stringResource(R.string.morning_window_times, Format.time(m.windowStartUtcMs, zone), Format.time(m.windowEndUtcMs, zone)))
+                m.sensorName?.let { Muted(stringResource(R.string.morning_sensor, it)) }
+                if (m.state == MeasurementState.INTERRUPTED.name) Muted(stringResource(R.string.morning_interrupted))
+                if (navigator != null) {
+                    OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
+                }
+            }
         }
         Muted(stringResource(R.string.morning_versions, RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION, BaselineParams.VERSION))
         OutlinedButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.morning_delete)) }
@@ -191,31 +155,99 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
     }
 }
 
-/**
- * For a measurement taken blind: the note as written blind and whether and when it was changed or cleared after the
- * values could be seen, or written only then (spec 3.11). Decided by the edit time, like the rating ([NoteHistory]).
- */
+/** Resting heart rate and HRV figures with their origin; the reason in detail when not valid. */
 @Composable
-private fun BlindNoteLines(m: malteish.athlete.data.MorningMeasurementEntity, zone: ZoneId) {
-    if (m.blindPeriod == null) return
-    Muted(stringResource(R.string.blind_taken))
-    when (val h = NoteHistory.of(m)) {
-        NoteHistory.None, is NoteHistory.Plain -> Unit
-        is NoteHistory.BlindOnly -> Muted(stringResource(R.string.blind_note_unchanged, Format.dateTime(h.blindUtcMs, zone)))
-        is NoteHistory.BlindThenChanged -> {
-            Text(stringResource(R.string.blind_note_original, Format.dateTime(h.blindUtcMs, zone), h.blind), style = MaterialTheme.typography.bodyMedium)
-            Muted(stringResource(R.string.blind_note_edited, Format.dateTime(h.editedUtcMs, zone)))
-        }
-        is NoteHistory.BlindThenCleared -> {
-            Text(stringResource(R.string.blind_note_original, Format.dateTime(h.blindUtcMs, zone), h.blind), style = MaterialTheme.typography.bodyMedium)
-            Muted(stringResource(R.string.blind_note_cleared, Format.dateTime(h.clearedUtcMs, zone)))
-        }
-        is NoteHistory.AfterReveal -> Muted(
-            h.editedUtcMs?.let { stringResource(R.string.blind_note_after_at, Format.dateTime(it, zone)) }
-                ?: stringResource(R.string.blind_note_after),
-        )
-        is NoteHistory.ClearedAfterReveal -> Muted(stringResource(R.string.blind_note_cleared_after, Format.dateTime(h.clearedUtcMs, zone)))
+private fun Figures(d: MorningDetails, locale: Locale) {
+    val r = d.result
+    val maxPct = r.params.hrv.maxArtifactPercent.roundToInt()
+    val minStretchS = (r.params.requiredStretchMs(r.windowEndMs - r.windowStartMs) / 1000).toInt()
+    val invalid = stringResource(R.string.hrv_invalid)
+    if (!r.isValid) {
+        Text(stringResource(if (r.restingHrValid) R.string.morning_hrv_not_valid_title else R.string.morning_not_valid_title), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
+        Text(validityReason(r.validity, maxPct, r.correction.artifactPercent, minStretchS, locale), style = MaterialTheme.typography.bodyMedium)
     }
+    MetricRow(
+        stringResource(R.string.morning_resting_hr),
+        if (r.restingHrValid) r.restingHrBpm?.let { "${fmt(locale, it, 0)} bpm" } ?: "–" else invalid,
+        stringResource(R.string.origin_calculated_rr),
+        stringResource(R.string.explain_morning_resting_hr, d.protocol.protocol.measurementS, minStretchS),
+    )
+    MetricRow(
+        stringResource(R.string.metric_rmssd),
+        if (r.isValid) r.rmssdMs?.let { "${fmt(locale, it, 0)} ms" } ?: "–" else invalid,
+        stringResource(R.string.origin_calculated_rr),
+        stringResource(R.string.explain_morning_rmssd, maxPct, minStretchS),
+    )
+    MetricRow(
+        stringResource(R.string.metric_ln_rmssd),
+        if (r.isValid) r.lnRmssd?.let { fmt(locale, it, 2) } ?: "–" else invalid,
+        stringResource(R.string.origin_calculated_rr),
+        stringResource(R.string.explain_morning_ln_rmssd),
+    )
+}
+
+/** Corrections, analysed time and longest stretch. */
+@Composable
+private fun Quality(d: MorningDetails, locale: Locale) {
+    val c = d.result.correction
+    val minStretchS = (d.result.params.requiredStretchMs(d.result.windowEndMs - d.result.windowStartMs) / 1000).toInt()
+    SectionCard(stringResource(R.string.morning_quality_title)) {
+        MetricRow(
+            stringResource(R.string.metric_rr_corrections),
+            stringResource(R.string.hrv_corrections_value, c.artifactRawCount, c.consideredRawCount, Format.share(c.artifactPercent ?: 0.0, locale)),
+            null,
+            stringResource(
+                R.string.explain_rr_corrections,
+                (RrCorrectionParams().minBeatChange * 100).roundToInt(), RrCorrectionParams().medianWindow,
+                RrCorrectionParams().minRrMs.roundToInt(), RrCorrectionParams().maxRrMs.roundToInt(),
+                (RrCorrectionParams().gapToleranceMs / 1000).toInt(), RrCorrectionParams().minSegmentBeats, RrCorrectionParams.VERSION,
+            ),
+        )
+        listOf(
+            R.string.rr_kind_missed to c.count(RawStatus.MISSED_SPLIT),
+            R.string.rr_kind_extra to c.count(RawStatus.EXTRA_MERGED),
+            R.string.rr_kind_long to c.count(RawStatus.LONG_REPLACED),
+            R.string.rr_kind_short to c.count(RawStatus.SHORT_REPLACED),
+            R.string.rr_kind_impossible to c.count(RawStatus.REMOVED_IMPOSSIBLE),
+            R.string.rr_kind_no_contact to c.count(RawStatus.NO_CONTACT),
+            R.string.rr_kind_short_segment to c.count(RawStatus.SHORT_SEGMENT),
+        ).filter { it.second > 0 }.forEach { (res, n) -> Muted(stringResource(res, n)) }
+        MetricRow(
+            stringResource(R.string.metric_hrv_valid), Format.duration(c.validMs.toLong()),
+            stringResource(R.string.origin_calculated), stringResource(R.string.explain_hrv_valid, RrCorrectionParams().minSegmentBeats),
+        )
+        MetricRow(
+            stringResource(R.string.metric_hrv_longest), Format.duration(c.longestSegmentMs.toLong()),
+            stringResource(R.string.origin_calculated), stringResource(R.string.explain_morning_longest, minStretchS),
+        )
+    }
+}
+
+/** The measurement shown was deleted meanwhile (here or elsewhere): says so and closes the screen. */
+@Composable
+fun DeletedMeanwhile(onDeleted: () -> Unit) {
+    LaunchedEffect(Unit) { onDeleted() }
+    Muted(stringResource(R.string.morning_deleted_meanwhile), Modifier.padding(16.dp))
+}
+
+/** Why a measurement is not usable, in plain words. */
+fun reasonText(reason: UnusableReason?): Int = when (reason) {
+    UnusableReason.POOR_CONTACT -> R.string.unusable_reason_contact
+    UnusableReason.SIGNAL_DISTURBED -> R.string.unusable_reason_signal
+    UnusableReason.TOO_SHORT -> R.string.unusable_reason_short
+    UnusableReason.INTERRUPTED -> R.string.unusable_reason_interrupted
+    UnusableReason.NO_BEATS -> R.string.unusable_reason_no_beats
+    UnusableReason.PENDING, null -> R.string.unusable_reason_pending
+}
+
+/** The same reasons as [reasonText], short, for one line on Today and in the tables. */
+fun shortReason(reason: UnusableReason?): Int = when (reason) {
+    UnusableReason.POOR_CONTACT -> R.string.unusable_short_contact
+    UnusableReason.SIGNAL_DISTURBED -> R.string.unusable_short_signal
+    UnusableReason.TOO_SHORT -> R.string.unusable_short_short
+    UnusableReason.INTERRUPTED -> R.string.unusable_short_interrupted
+    UnusableReason.NO_BEATS -> R.string.unusable_short_no_beats
+    UnusableReason.PENDING, null -> R.string.unusable_short_pending
 }
 
 @Composable
