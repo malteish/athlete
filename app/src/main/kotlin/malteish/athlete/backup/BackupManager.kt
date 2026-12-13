@@ -34,6 +34,7 @@ import malteish.athlete.data.SessionDao
 import malteish.athlete.data.StrengthDao
 import malteish.athlete.recording.RawStreamCodec
 import malteish.athlete.morning.HrvBlindMode
+import malteish.athlete.morning.hidesValues
 import malteish.athlete.recording.MorningGate
 import malteish.athlete.recording.RecordingEngine
 

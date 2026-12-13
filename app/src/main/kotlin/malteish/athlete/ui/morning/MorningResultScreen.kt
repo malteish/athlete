@@ -178,7 +178,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
 /** For a measurement taken blind: the note as written blind and, if it changed since, when (spec 3.11). */
 @Composable
 private fun BlindNoteLines(m: malteish.athlete.data.MorningMeasurementEntity, zone: ZoneId) {
-    if (!m.blind) return
+    if (m.blindPeriod == null) return
     Muted(stringResource(R.string.blind_taken))
     val at = m.blindNoteUtcMs ?: return
     if (m.note != m.blindNote) {
