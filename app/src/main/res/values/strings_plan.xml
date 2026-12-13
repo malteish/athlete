@@ -334,6 +334,7 @@
     <string name="quota_start_strength">Start strength workout</string>
     <string name="quota_start_recording">Start recording</string>
     <string name="quota_start_other_hint">Records with the sport \"Other\". You can also enter a workout afterwards and assign it to this quota.</string>
+    <string name="quota_other_not_automatic">Not counted automatically: start the workout from the quota, or assign it afterwards.</string>
     <string name="quota_this_week">This week (%1$s)</string>
     <string name="quota_counted_none">Nothing counted this week yet.</string>
     <string name="quota_counted_started">started from the quota</string>

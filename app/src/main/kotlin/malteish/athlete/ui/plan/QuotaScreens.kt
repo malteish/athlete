@@ -340,6 +340,7 @@ fun QuotaEditScreen(planId: String, key: String, vm: PlanViewModel, navigator: N
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuotaKind.entries.forEach { k -> ChoiceChip(selected = kind == k, onClick = { kind = k }, label = { Text(quotaKindText(k)) }) }
             }
+            if (kind == QuotaKind.OTHER) Muted(stringResource(R.string.quota_other_not_automatic))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val fewer = stringResource(R.string.quota_fewer)
                 val more = stringResource(R.string.quota_more)

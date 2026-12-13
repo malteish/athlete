@@ -333,6 +333,7 @@
     <string name="quota_start_strength">Krafttraining starten</string>
     <string name="quota_start_recording">Aufzeichnung starten</string>
     <string name="quota_start_other_hint">Zeichnet mit der Sportart „Freies Cardio“ auf. Du kannst auch nachträglich ein Training erfassen und dieser Vorgabe zuordnen.</string>
+    <string name="quota_other_not_automatic">Zählt nicht automatisch: Starte das Training aus der Vorgabe oder ordne es nachträglich zu.</string>
     <string name="quota_this_week">Diese Woche (%1$s)</string>
     <string name="quota_counted_none">Diese Woche wurde noch nichts gezählt.</string>
     <string name="quota_counted_started">aus der Vorgabe gestartet</string>
