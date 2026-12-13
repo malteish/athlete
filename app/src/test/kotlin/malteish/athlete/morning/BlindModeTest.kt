@@ -213,8 +213,7 @@ class BlindModeTest {
             val w = writer(notes, mode, scope)
             notes.fail = true
             assertTrue(withTimeout(5_000) { w.save("m", "slept badly").await() }.isFailure)
-            assertEquals("slept badly", w.writes.value["m"]?.text, "kept, so the editor offers it again")
-            assertEquals(true, w.writes.value["m"]?.failed)
+            assertEquals(NoteWrite(1, "slept badly", NoteWrite.Status.FAILED), w.writes.value["m"], "kept, so the editor offers it again")
             // Still failing: the values stay hidden.
             assertTrue(withTimeout(5_000) { w.setBlind(false) }.isFailure)
             assertEquals("on:p1", settings.values[HrvBlindMode.KEY])
@@ -223,7 +222,7 @@ class BlindModeTest {
             assertTrue(withTimeout(5_000) { w.setBlind(false) }.isSuccess)
             assertEquals("off", settings.values[HrvBlindMode.KEY])
             assertEquals("slept badly", notes.rows.getValue("m").first.blindNote)
-            assertEquals(emptyMap(), w.writes.value)
+            assertEquals(NoteWrite.Status.STORED, w.writes.value["m"]?.status)
         } finally {
             scope.cancel()
         }
@@ -241,13 +240,11 @@ class BlindModeTest {
             notes.fail = true
             val saved = w.save("m", "tired")
             // An editor opened now sees the write running, with its text …
-            assertEquals("tired", w.writes.value["m"]?.text)
-            assertEquals(false, w.writes.value["m"]?.failed)
+            assertEquals(NoteWrite(1, "tired", NoteWrite.Status.SAVING), w.writes.value["m"])
             gate.complete(Unit)
             assertTrue(withTimeout(5_000) { saved.await() }.isFailure)
             // … and the failure when it arrives.
-            assertEquals(true, w.writes.value["m"]?.failed)
-            assertEquals("tired", w.writes.value["m"]?.text)
+            assertEquals(NoteWrite(1, "tired", NoteWrite.Status.FAILED), w.writes.value["m"])
         } finally {
             scope.cancel()
         }
@@ -265,13 +262,93 @@ class BlindModeTest {
             w.save("m", "x")
             assertTrue(withTimeout(5_000) { w.setBlind(false) }.isFailure)
             assertTrue(withTimeout(5_000) { w.discard("m").await() }.isSuccess)
-            assertEquals(emptyMap(), w.writes.value)
+            assertEquals(NoteWrite.Status.DISCARDED, w.writes.value["m"]?.status)
             assertTrue(withTimeout(5_000) { w.setBlind(false) }.isSuccess)
             assertEquals("off", settings.values[HrvBlindMode.KEY])
             assertNull(notes.rows.getValue("m").first.note, "the stored note stays as it was")
         } finally {
             scope.cancel()
         }
+    }
+
+    /** The editor's state logic, step by step: writer outcomes as [NoteWrite.record] keeps them, status by [noteStatus]. */
+    private class EditorRun(stored: String) {
+        var writes = emptyMap<String, NoteWrite>()
+        val stored = stored
+        var field = stored // only "the user" below changes it
+        var latest: Long? = null
+
+        fun outcome(seq: Long, text: String, status: NoteWrite.Status) {
+            writes = NoteWrite.record(writes, "m", NoteWrite(seq, text, status))
+        }
+
+        fun submit(seq: Long) {
+            latest = seq
+            outcome(seq, field, NoteWrite.Status.SAVING)
+        }
+
+        fun status() = noteStatus(field, stored, latest, writes["m"])
+    }
+
+    @Test
+    fun aQuickRetryIsShownAsSavedAndALaterDiscardKeepsTheField() {
+        val e = EditorRun("")
+        e.field = "a"
+        e.submit(1)
+        e.outcome(1, "a", NoteWrite.Status.FAILED)
+        assertEquals(NoteStatus.FAILED, e.status())
+        e.field = "b"
+        e.submit(2)
+        e.outcome(2, "b", NoteWrite.Status.STORED) // before the editor ever saw "saving"
+        assertEquals(NoteStatus.SAVED, e.status())
+        assertEquals("b", e.field)
+        e.field = "c"
+        e.submit(3)
+        e.outcome(3, "c", NoteWrite.Status.FAILED)
+        e.outcome(3, "c", NoteWrite.Status.DISCARDED)
+        assertEquals("c", e.field, "the obsolete failed text never comes back")
+        assertEquals(NoteStatus.UNSAVED, e.status())
+    }
+
+    @Test
+    fun aFailureWhileTheUserClearedTheFieldDoesNotOverwriteIt() {
+        val e = EditorRun("stored")
+        e.field = "new"
+        e.submit(1)
+        e.field = "stored" // back to the stored note while the save runs
+        e.outcome(1, "new", NoteWrite.Status.FAILED)
+        assertEquals("stored", e.field)
+        assertEquals(NoteStatus.FAILED, e.status())
+    }
+
+    @Test
+    fun failThenEditThenRetrySucceeds() {
+        val e = EditorRun("")
+        e.field = "tired"
+        e.submit(1)
+        assertEquals(NoteStatus.SAVING, e.status())
+        e.outcome(1, "tired", NoteWrite.Status.FAILED)
+        e.field = "tired, slept badly"
+        assertEquals(NoteStatus.FAILED, e.status())
+        e.submit(2)
+        e.outcome(2, "tired, slept badly", NoteWrite.Status.STORED)
+        assertEquals(NoteStatus.SAVED, e.status())
+        e.field = "tired, slept badly!"
+        assertEquals(NoteStatus.UNSAVED, e.status())
+    }
+
+    @Test
+    fun aStaleFailureOfAnOlderSubmissionIsIgnored() {
+        val e = EditorRun("")
+        e.field = "x"
+        e.submit(1)
+        e.field = "y"
+        e.submit(2)
+        e.outcome(2, "y", NoteWrite.Status.STORED)
+        e.outcome(1, "x", NoteWrite.Status.FAILED)
+        assertEquals(NoteWrite(2, "y", NoteWrite.Status.STORED), e.writes["m"])
+        assertEquals(NoteStatus.SAVED, e.status())
+        assertEquals("y", e.field)
     }
 
     @Test

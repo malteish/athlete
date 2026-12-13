@@ -16,12 +16,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -30,11 +28,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
-import kotlinx.coroutines.launch
 import malteish.athlete.R
 import malteish.athlete.morning.BlindReason
 import malteish.athlete.morning.BlindResultView
 import malteish.athlete.morning.MeasurementState
+import malteish.athlete.morning.NoteStatus
+import malteish.athlete.morning.noteStatus
 import malteish.athlete.ui.BlindPlaceholder
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.LocalNavigator
@@ -108,79 +107,51 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
 }
 
 /**
- * The note field with an explicit save. Its state comes from the app-wide note writer, so it is right also when the
- * screen is opened again while a write runs or after one failed: "saving" while a write runs, "saved" once stored,
- * and a failed write shows its text with "save" (retry) and "discard unsaved text" – a failure that persists must
- * not keep the values hidden for ever. The draft survives rotation and process death (saved state); a write still
- * running when the process ends is lost (documented limit). With [saveOnLeave], text not yet handed to the writer is
- * saved when the screen is left; the write is classified by the mode at the moment it was handed over.
+ * The note field with an explicit save. The field holds what the user typed; only the user changes it (on first
+ * composition it starts from the latest submission still known to the writer, else the stored note). The status line
+ * comes from the writer's outcome of this editor's latest submission ([noteStatus]): saving, saved, or failed with
+ * "save" (retry) and "discard unsaved text", which only clears the failed write so it no longer keeps the values
+ * hidden. The draft survives rotation and process death (saved state); a write still running when the process ends
+ * is lost (documented limit). With [saveOnLeave], text not yet handed to the writer is saved when the screen is left;
+ * the write is classified by the mode at the moment it was handed over.
  */
 @Composable
 fun NoteEditor(id: String, stored: String?, vm: MorningViewModel, saveOnLeave: Boolean, minLines: Int = 1) {
     val writes by vm.noteWrites.collectAsStateWithLifecycle()
     val write = writes[id]
-    var note by rememberSaveable(id) { mutableStateOf(write?.text ?: stored.orEmpty()) }
-    // What is stored, as far as this editor knows; updated when a write of this note completes.
-    var saved by rememberSaveable(id) { mutableStateOf(stored.orEmpty()) }
-    // The last text handed to the writer: leaving the screen compares with this, not with what was acknowledged, so
-    // a write still running (or failed and kept by the writer) is not handed over twice.
-    var submitted by rememberSaveable(id) { mutableStateOf(write?.text ?: stored.orEmpty()) }
-    var justSaved by remember(id) { mutableStateOf(false) }
-    var discarding by remember(id) { mutableStateOf(false) }
-    var seen by remember(id) { mutableStateOf(write) }
-    LaunchedEffect(write) {
-        val before = seen
-        seen = write
-        if (write == null && before != null) {
-            // The write left the writer: stored, or discarded here.
-            if (discarding) discarding = false else {
-                saved = before.text.orEmpty()
-                justSaved = note == saved
-            }
-        }
-        if (write != null && !write.failed) discarding = false
-        // A failure that arrives while the field still shows the stored text brings the unsaved text back.
-        if (write?.failed == true && note == saved) note = write.text.orEmpty()
-    }
-    val scope = rememberCoroutineScope()
+    var note by rememberSaveable(id) { mutableStateOf(if (write != null) write.text.orEmpty() else stored.orEmpty()) }
+    // The last text handed to the writer: leaving the screen compares with this, so nothing is handed over twice.
+    var submitted by rememberSaveable(id) { mutableStateOf(note) }
+    var latest by remember(id) { mutableStateOf(write?.seq) }
     val typed by rememberUpdatedState(note)
     val last by rememberUpdatedState(submitted)
     if (saveOnLeave) DisposableEffect(id) { onDispose { if (typed != last) vm.saveNote(id, typed) } }
     fun save() {
-        val text = note
-        submitted = text
-        justSaved = false
-        scope.launch { if (vm.saveNote(id, text).await().isSuccess) saved = text }
+        submitted = note
+        latest = vm.saveNote(id, note)
     }
     OutlinedTextField(
         value = note,
-        onValueChange = {
-            note = it
-            justSaved = false
-        },
+        onValueChange = { note = it },
         modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard(below = 56.dp)),
         placeholder = { Text(stringResource(R.string.morning_note_hint)) },
         minLines = minLines,
     )
-    when {
-        write?.failed == true -> {
+    when (noteStatus(note, stored.orEmpty(), latest, write)) {
+        NoteStatus.FAILED -> {
             Text(stringResource(R.string.blind_note_failed), color = MaterialTheme.colorScheme.error)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { save() }) { Text(stringResource(R.string.morning_note_save)) }
-                TextButton(onClick = {
-                    discarding = true
-                    note = saved
-                    submitted = saved
-                    vm.discardNote(id)
-                }) { Text(stringResource(R.string.blind_note_discard)) }
+                TextButton(onClick = { vm.discardNote(id) }) { Text(stringResource(R.string.blind_note_discard)) }
             }
         }
-        write != null -> Muted(stringResource(R.string.blind_note_saving))
-        note != saved -> {
+        NoteStatus.SAVING -> Muted(stringResource(R.string.blind_note_saving))
+        NoteStatus.UNSAVED -> {
             Muted(stringResource(R.string.blind_note_unsaved))
             Button(onClick = { save() }) { Text(stringResource(R.string.morning_note_save)) }
         }
-        justSaved -> Muted(stringResource(R.string.blind_note_saved))
+        NoteStatus.SAVED -> Muted(stringResource(R.string.blind_note_saved))
+        NoteStatus.NONE -> Unit
     }
 }
 

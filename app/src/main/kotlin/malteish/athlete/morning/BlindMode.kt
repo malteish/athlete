@@ -2,6 +2,7 @@ package malteish.athlete.morning
 
 import android.util.Log
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CompletableDeferred
@@ -176,42 +177,49 @@ class BlindNoteWriter internal constructor(
     }
 
     /** A note write: kept with the mode it was saved under, so a retry classifies it the same way. */
-    private class Unsaved(val text: String?, val modeAtSave: BlindMode, val nowUtcMs: Long)
+    private class Unsaved(val seq: Long, val text: String?, val modeAtSave: BlindMode, val nowUtcMs: Long)
 
     private val unsavedNotes = mutableMapOf<String, Unsaved>() // failed writes; touched only inside the queue
+    private val nextSeq = AtomicLong()
     private val _writes = MutableStateFlow<Map<String, NoteWrite>>(emptyMap())
 
     /**
-     * Note writes not stored yet, by measurement id: still running, or failed (kept until stored or discarded). An
-     * editor observes its measurement here, also when opened again while a write runs. Kept in memory only: a write
-     * still pending when the app process ends is lost; the editor's draft (saved state) keeps the text where
-     * Android restores it.
+     * The latest note submission per measurement id with its outcome (see [NoteWrite]). An editor reads the outcome
+     * of its own latest submission here, also when opened again. Kept in memory only: a write still pending when the
+     * app process ends is lost; the editor's draft (saved state) keeps the text where Android restores it.
      */
     val writes: StateFlow<Map<String, NoteWrite>> = _writes.asStateFlow()
 
+    private fun publish(id: String, write: NoteWrite) = _writes.update { NoteWrite.record(it, id, write) }
+
     /** Saves the note of measurement [id]; the result completes once it is stored (or the write failed). */
-    fun save(id: String, text: String?): Deferred<Result<Unit>> {
-        val pending = Unsaved(text, blindMode.mode.value, clock())
-        val running = NoteWrite(text, failed = false)
-        _writes.update { it + (id to running) }
-        return enqueue {
+    fun save(id: String, text: String?): Deferred<Result<Unit>> = submit(id, text).done
+
+    /** Like [save], with the submission's number, by which its outcome appears in [writes]. */
+    fun submit(id: String, text: String?): NoteSubmission {
+        val pending = Unsaved(nextSeq.incrementAndGet(), text, blindMode.mode.value, clock())
+        publish(id, NoteWrite(pending.seq, text, NoteWrite.Status.SAVING))
+        val done = enqueue {
             try {
                 write(id, pending)
                 unsavedNotes.remove(id)
-                _writes.update { if (it[id] === running) it - id else it }
+                publish(id, NoteWrite(pending.seq, text, NoteWrite.Status.STORED))
             } catch (e: Throwable) {
                 unsavedNotes[id] = pending
-                // A newer save of the same note, queued behind this one, decides what is shown.
-                _writes.update { if (it[id] === running) it + (id to NoteWrite(text, failed = true)) else it }
+                publish(id, NoteWrite(pending.seq, text, NoteWrite.Status.FAILED))
                 throw e
             }
         }
+        return NoteSubmission(pending.seq, done)
     }
 
-    /** Drops the failed write of [id] (the stored note stays as it is), so it no longer blocks showing the values. */
+    /**
+     * Drops the failed write of [id], so it no longer blocks showing the values. Neither the stored note nor any
+     * editor text changes.
+     */
     fun discard(id: String): Deferred<Result<Unit>> = enqueue {
-        unsavedNotes.remove(id)
-        _writes.update { if (it[id]?.failed == true) it - id else it }
+        val dropped = unsavedNotes.remove(id) ?: return@enqueue
+        publish(id, NoteWrite(dropped.seq, dropped.text, NoteWrite.Status.DISCARDED))
     }
 
     private suspend fun write(id: String, n: Unsaved) {
@@ -226,7 +234,7 @@ class BlindNoteWriter internal constructor(
         for ((id, n) in unsavedNotes.toList()) {
             if (runCatching { write(id, n) }.isSuccess) {
                 unsavedNotes.remove(id)
-                _writes.update { if (it[id]?.failed == true) it - id else it }
+                publish(id, NoteWrite(n.seq, n.text, NoteWrite.Status.STORED))
             }
         }
         return unsavedNotes.isEmpty()
@@ -243,8 +251,39 @@ class BlindNoteWriter internal constructor(
     }.await()
 }
 
-/** A note write not stored yet: [text] as saved; [failed] once the write failed. */
-class NoteWrite(val text: String?, val failed: Boolean)
+class NoteSubmission(val seq: Long, val done: Deferred<Result<Unit>>)
+
+/** The outcome of note submission number [seq] (numbers only grow) with the [text] submitted. */
+data class NoteWrite(val seq: Long, val text: String?, val status: Status) {
+    enum class Status { SAVING, STORED, FAILED, DISCARDED }
+
+    companion object {
+        /** Keeps the outcome of the newest submission per measurement; an outcome of an older one is ignored. */
+        fun record(writes: Map<String, NoteWrite>, id: String, write: NoteWrite): Map<String, NoteWrite> {
+            val now = writes[id]
+            return if (now != null && now.seq > write.seq) writes else writes + (id to write)
+        }
+    }
+}
+
+/** What a note editor says under the field. */
+enum class NoteStatus { NONE, UNSAVED, SAVING, SAVED, FAILED }
+
+/**
+ * The note editor's status, derived only from the field text, the stored note as loaded, the number of the editor's
+ * latest submission ([latestSeq], null for none) and the writer's state of that note. Outcomes of other submissions
+ * are ignored. Nothing here changes the field.
+ */
+fun noteStatus(field: String, stored: String, latestSeq: Long?, write: NoteWrite?): NoteStatus {
+    val own = write?.takeIf { latestSeq != null && it.seq == latestSeq }
+    return when (own?.status) {
+        NoteWrite.Status.SAVING -> NoteStatus.SAVING
+        NoteWrite.Status.FAILED -> NoteStatus.FAILED
+        NoteWrite.Status.STORED -> if (field == own.text.orEmpty()) NoteStatus.SAVED else NoteStatus.UNSAVED
+        NoteWrite.Status.DISCARDED -> NoteStatus.UNSAVED
+        null -> if (field != stored) NoteStatus.UNSAVED else NoteStatus.NONE
+    }
+}
 
 /** A note could not be saved yet; values stay hidden until it is saved or its text discarded. */
 class UnsavedNotesException : Exception("a note could not be saved")

@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
@@ -110,12 +109,13 @@ class MorningViewModel @Inject constructor(
     suspend fun blindView(id: String): BlindResultView? = repository.blindView(id)
 
     /**
-     * Saves the note in order with every other note write and blind-mode switch; classified by the mode now. The
-     * result completes once the note is stored and finishes even when the screen is left.
+     * Saves the note in order with every other note write and blind-mode switch; classified by the mode now. Returns
+     * the submission's number, under which its outcome appears in [noteWrites]; the write finishes even when the
+     * screen is left.
      */
-    fun saveNote(id: String, note: String): Deferred<Result<Unit>> = blindWriter.save(id, note)
+    fun saveNote(id: String, note: String): Long = blindWriter.submit(id, note).seq
 
-    /** Note writes not stored yet (running or failed), by measurement id, so an editor shows their state. */
+    /** The latest note submission per measurement with its outcome, so an editor shows the state of its own. */
     val noteWrites: StateFlow<Map<String, NoteWrite>> = blindWriter.writes
 
     /** Drops a failed note write, so it no longer keeps the values hidden. */

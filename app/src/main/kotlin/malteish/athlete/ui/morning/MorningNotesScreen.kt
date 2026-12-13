@@ -38,7 +38,7 @@ import malteish.athlete.ui.plan.TableCard
 /**
  * Measurements beside their notes (spec 3.11 "Blindmodus"): after a blind period, each attempt with validity,
  * figures, baseline position and the note as written blind and any later edit, as a table with CSV export.
- * While values are hidden only the placeholder and the export (with a warning) are offered.
+ * While values are hidden only the placeholder is shown: no table and no export.
  */
 @Composable
 fun MorningNotesScreen(vm: MorningViewModel, plan: PlanViewModel) {
