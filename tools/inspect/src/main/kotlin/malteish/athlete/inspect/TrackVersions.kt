@@ -3,17 +3,12 @@ package malteish.athlete.inspect
 import malteish.athlete.recording.TrackFilterParams
 
 /**
- * Distance filter versions and how stored summaries map onto them.
- *
- * Only versions the build really implements are offered. The highest is `TrackFilterParams.CURRENT_VERSION` when that
- * constant exists, and 1 otherwise. Before that constant existed, `version` was only a label, so
- * `TrackFilterParams(version = 2)` would silently run version 1. Every version is built as
- * `TrackFilterParams(version = n)`, so the tool needs no change when a version is added.
+ * Distance filter versions and how stored summaries map onto them. Every version up to
+ * `TrackFilterParams.CURRENT_VERSION` is built as `TrackFilterParams(version = n)`, so the tool needs no change when
+ * core adds a version; only [summaryFilter] needs the new summary algorithm version.
  */
 object TrackVersions {
-    val current: Int by lazy {
-        runCatching { TrackFilterParams::class.java.getField("CURRENT_VERSION").getInt(null) }.getOrNull() ?: 1
-    }
+    const val current: Int = TrackFilterParams.CURRENT_VERSION
 
     val available: Map<Int, TrackFilterParams> by lazy { (1..current).associateWith { TrackFilterParams(version = it) } }
 

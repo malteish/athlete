@@ -73,13 +73,16 @@ delivered leave no trace unless they show up as gaps in time or sequence numbers
    are skipped), wall-clock jumps between anchors, reboots, times going backwards, items outside the session,
    receiver time of GPS fixes against the session clock, `PERSIST_LATE` events, heart-rate cadence and ECG/
    accelerometer sample rate against the channel settings in the file header.
-4. **GPS:** each fix's fate in the distance filter (accepted, accuracy, speed, duplicate, paused), accuracy
+4. **GPS:** each fix's fate in the distance filter (accepted, accuracy, speed, duplicate, paused; "paused" means
+   outside every active span, including a fix taken before a pause but delivered after it), accuracy
    distribution, reception gaps over the filter's 15 s limit with their straight-line distance (inside active
    intervals and at their edges), acquisition time to the first fix of each recorder segment (a warning only
    above 120 s; silence before the first fix is not a reception gap), segments, and the distance of
    every filter version this build of `core/recording` implements. A session is examined with the filter version
    its stored summary used (summary algorithm 1 → filter 1, 2 → filter 2, in `TrackVersions`), else with the
-   build's default.
+   build's default. The track is rebuilt with the same core replay as the app (`TrackBuilder.fromStored`): fixes in
+   delivery (sequence) order against active spans bounded by the sequence numbers of their opening and closing
+   events, so a late fix is ignored without breaking the open segment.
 5. **Heart rate and strap:** coverage of active time with valid values, dropouts (gaps inside each active
    interval, including its start and end) with nearby `SENSOR_LOST`; the time until the strap's first value in
    each recorder segment counts as acquisition (a warning only above 60 s after the start, continuation or
@@ -88,8 +91,13 @@ delivered leave no trace unless they show up as gaps in time or sequence numbers
    RR correction, and continuity of the ECG and accelerometer sensor timestamps.
 6. **Sessions:** stored state against the replayed events, orphaned sessions, interruptions and continuations,
    pauses, interval steps, and the stored summary against a recomputation with the filter of its algorithm version
-   and distance corrections applied. Unknown versions, and versions whose filter this build lacks, are marked "not
-   evaluated".
+   and distance corrections applied through core's `CorrectionLayer` (a distance correction in force wins, else
+   the GPS distance, else a kept `RECORDED_DISTANCE_M`). Unknown versions, and versions whose filter this build
+   lacks, are marked "not evaluated". A row with algorithm version 0 was invalidated by a correction and waits to
+   be recalculated by the app: a note, not a mismatch. A recorded outdoor session without any stored fix keeps the
+   non-zero distance of its old row while no distance correction is in force, as the app does; that distance is
+   not compared. The summary formula itself (`SessionSummaries.summaryOf`) lives in `app/`, so the tool mirrors
+   it; tests pin the mirror with rows built the app's way.
 7. **Morning measurements:** window against the protocol, sequence and receipt gaps, contact, RR sum, and the
    stored result against a recomputation with the current method versions.
 

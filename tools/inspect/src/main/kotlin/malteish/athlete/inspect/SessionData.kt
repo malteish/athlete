@@ -1,5 +1,6 @@
 package malteish.athlete.inspect
 
+import malteish.athlete.recording.ActiveSpan
 import malteish.athlete.recording.Correction
 import malteish.athlete.recording.CorrectionField
 import malteish.athlete.recording.EventType
@@ -10,7 +11,7 @@ import malteish.athlete.recording.SessionState
 import malteish.athlete.recording.SessionStateMachine
 import malteish.athlete.recording.Sport
 import malteish.athlete.recording.TimedEvent
-import malteish.athlete.recording.activeIntervals
+import malteish.athlete.recording.activeSpans
 
 class Ev(val seq: Long, val type: String, val utcMs: Long, val elapsedNs: Long, val detail: String?) {
     /** Written afterwards on behalf of a dead process (INTERRUPTED, STOP after an interruption): no monotonic time. */
@@ -36,8 +37,8 @@ class FixRow(
     val mslAltitudeM: Double?,
     val provider: String?,
 ) {
-    /** Same mapping as the app's `LocationFixEntity.toFix`. */
-    fun fix() = Fix(utcMs, latitude, longitude, accuracyM, speedMps, mslAltitudeM)
+    /** Same mapping as the app's `LocationFixEntity.toFix`, sequence number included (a missing one stays unknown). */
+    fun fix() = Fix(utcMs, latitude, longitude, accuracyM, speedMps, mslAltitudeM, seq.takeIf { it >= 0 })
 }
 
 /** Everything stored for one session, decoded tolerantly from the table rows. */
@@ -93,7 +94,8 @@ class SessionData(val id: String, val row: Row, val backup: LoadedBackup) {
             Correction(r.str("id") ?: "", field, r.str("value"), r.long("created_utc_ms") ?: 0, r.long("revoked_utc_ms"), i.toLong())
         }
 
-    val timed: List<TimedEvent> = events.mapNotNull { e -> e.eventType?.let { TimedEvent(it, e.utcMs) } }
+    /** Same mapping as the app's `SessionEventEntity.toTimed`, sequence number included. */
+    val timed: List<TimedEvent> = events.mapNotNull { e -> e.eventType?.let { TimedEvent(it, e.utcMs, e.seq.takeIf { s -> s >= 0 }) } }
     val live: Boolean = state != null && SessionStateMachine.isLive(state)
 
     /**
@@ -101,7 +103,12 @@ class SessionData(val id: String, val row: Row, val backup: LoadedBackup) {
      * so its last saved time stands in for "now".
      */
     val endUtcMs: Long = endUtcMsStored ?: lastPersistedUtcMs ?: startUtcMs
-    val active: List<Interval> = activeIntervals(timed, openEndMs = if (live) endUtcMs else null)
+    /**
+     * Active spans as the app's `SessionSummaries.timeline` computes them: bounded by time and by the sequence numbers
+     * of the opening and closing events, so a fix delivered late (taken during a pause) stays out of the next span.
+     */
+    val spans: List<ActiveSpan> = activeSpans(timed, openEndMs = if (live) endUtcMs else null)
+    val active: List<Interval> = spans.map { it.interval }
 
     fun eventsOf(vararg types: EventType) = events.filter { it.eventType in types }
 

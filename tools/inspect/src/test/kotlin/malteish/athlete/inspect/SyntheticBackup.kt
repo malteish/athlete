@@ -16,6 +16,9 @@ import malteish.athlete.hrv.MorningParams
 import malteish.athlete.hrv.RrCorrectionParams
 import malteish.athlete.hrv.RrNotification
 import malteish.athlete.hrv.analyseMorning
+import malteish.athlete.recording.Correction
+import malteish.athlete.recording.CorrectionField
+import malteish.athlete.recording.CorrectionLayer
 import malteish.athlete.recording.EventType
 import malteish.athlete.recording.Fix
 import malteish.athlete.recording.HrPoint
@@ -25,7 +28,7 @@ import malteish.athlete.recording.Sport
 import malteish.athlete.recording.TimedEvent
 import malteish.athlete.recording.TrackBuilder
 import malteish.athlete.recording.TrackFilterParams
-import malteish.athlete.recording.activeIntervals
+import malteish.athlete.recording.activeSpans
 import malteish.athlete.recording.hrStats
 import malteish.athlete.recording.totalMs
 
@@ -51,7 +54,21 @@ data class Faults(
     val gpsLateS: Int = 0,
     /** An additional manual session with this id (to test hostile ids from the archive). */
     val extraSessionId: String? = null,
+    /**
+     * Pause from 100 s to 160 s with heart rate going on. The fixes taken at 97.8, 98.8 and 99.8 s are held back and
+     * delivered after the PAUSE event (higher sequence numbers, older times); one more fix, at the position of the
+     * 96.8 s fix, shares the PAUSE millisecond but is delivered before it. The app keeps the late ones out of the
+     * track and the one in the closing millisecond in it; a timestamp-only replay does the opposite.
+     */
+    val lateFix: Boolean = false,
+    /** An outdoor session without any stored fix (not expected; possible after external damage). */
+    val noFixes: Boolean = false,
+    /** Stored distance of the summary row instead of the recomputed one (a kept or old figure). */
+    val summaryDistanceM: Double? = null,
+    val corrections: List<SynthCorrection> = emptyList(),
 )
+
+class SynthCorrection(val field: CorrectionField, val value: String?, val revoked: Boolean = false)
 
 /**
  * A synthetic, made-up backup built in code: one 10-minute outdoor run with heart rate, RR intervals, GPS and
@@ -139,10 +156,11 @@ object SyntheticBackup {
         var sampleIndex = 0L
 
         event(EventType.START, E0)
-        val pauseEvents = if (faults.pauseWithoutHr) mapOf(100 to EventType.PAUSE, 160 to EventType.RESUME) else emptyMap()
+        val pauseEvents = if (faults.pauseWithoutHr || faults.lateFix) mapOf(100 to EventType.PAUSE, 160 to EventType.RESUME) else emptyMap()
         event(EventType.CLOCK_ANCHOR, E0, "utcMs=$anchorUtc;elapsedNs=$anchorEl")
         var el = E0
         var lat = 52.0
+        val held = mutableListOf<Triple<Long, Long, Double>>()
         val dLat = 3.0 / 111_195.0
         for (k in 1..DURATION_S) {
             el = E0 + k * 1_000_000_000L + (if (faults.clockJump && k > 300) 150_000_000_000L else 0L)
@@ -157,6 +175,7 @@ object SyntheticBackup {
                 event(EventType.CLOCK_ANCHOR, contEl, "utcMs=$anchorUtc;elapsedNs=$anchorEl")
             }
             if (faults.seqGap && k == 300) seq += 5
+            if (faults.lateFix && k == 100) addFix(seq = ++seq, el = el - 1_000_000L, utcMs = utc(el - 1_000_000L), lat = lat - 2 * dLat)
             pauseEvents[k]?.let { event(it, el - 1_000_000L) }
             val dropped = faults.hrDropout && k in 400..429
             val hrMissing = (faults.pauseWithoutHr && k in 98..162) || (faults.trailingSilence && k >= 590) || k <= faults.hrLateS
@@ -174,14 +193,11 @@ object SyntheticBackup {
                 )
             }
             lat += dLat
-            if (!(faults.gpsGap && k in 200..259) && k > faults.gpsLateS) {
+            if (!(faults.gpsGap && k in 200..259) && k > faults.gpsLateS && !faults.noFixes) {
                 val fixEl = el - 200_000_000L
-                tables.getValue("location_fix") += mapOf(
-                    "session_id" to SESSION, "seq" to ++seq, "utc_ms" to utc(fixEl), "elapsed_ns" to fixEl, "fix_time_utc_ms" to utc(fixEl),
-                    "latitude" to lat, "longitude" to 13.0, "altitude_m" to 80.0, "msl_altitude_m" to 40.0, "horizontal_accuracy_m" to 4.5f,
-                    "vertical_accuracy_m" to 3f, "speed_mps" to 3f, "speed_accuracy_mps" to 0.5f, "bearing_deg" to 0f, "provider" to "gps",
-                )
+                if (faults.lateFix && k in 98..100) held += Triple(fixEl, utc(fixEl), lat) else addFix(++seq, fixEl, utc(fixEl), lat)
             }
+            if (k == 100) held.forEach { (fixEl, fixUtc, fixLat) -> addFix(++seq, fixEl, fixUtc, fixLat) }
             // Two ECG frames per second, 65 samples each; the strap keeps counting while the app is dead.
             for (half in 0..1) {
                 val n = 65
@@ -220,9 +236,11 @@ object SyntheticBackup {
             "time_zone" to "UTC", "local_date" to "2025-12-06", "last_seq" to seq, "last_persisted_utc_ms" to end,
             "sensor_id" to "SYNTH01", "sensor_name" to "Synthetic strap", "manual" to false, "program" to null,
         )
-        // The stored summary, computed as the app does (SessionSummaries.store, algorithm version 1).
-        val timed = events.map { TimedEvent(EventType.valueOf(it["type"] as String), it["utc_ms"] as Long) }
-        val active = activeIntervals(timed)
+        // The stored summary, computed as the app's SessionSummaries.summaryOf does: sequence-bounded spans, fixes in
+        // sequence order, the distance filter of the row's algorithm version, the correction layer for the distance.
+        val timed = events.map { TimedEvent(EventType.valueOf(it["type"] as String), it["utc_ms"] as Long, it["seq"] as Long) }
+        val spans = activeSpans(timed)
+        val active = spans.map { it.interval }
         val hr = tables.getValue("hr_sample").map { HrPoint(it["utc_ms"] as Long, it["bpm"] as Int, contact = true) }
         faults.extraSessionId?.let { id ->
             tables.getValue("session") += mapOf(
@@ -232,14 +250,34 @@ object SyntheticBackup {
             )
         }
         val st = hrStats(hr, active)
-        val fixes = tables.getValue("location_fix").map { Fix(it["utc_ms"] as Long, it["latitude"] as Double, 13.0, 4.5f, 3f, 40.0) }
+        val fixes = storedFixes()
+        val filter = TrackFilterParams(version = faults.summaryVersion.coerceIn(1, TrackFilterParams.CURRENT_VERSION))
+        val track = TrackBuilder.fromStored(Sport.RUNNING, fixes, spans, filter).summary().distanceM
+        faults.corrections.forEachIndexed { i, c ->
+            tables.getValue("session_correction") += mapOf(
+                "id" to "c$i", "session_id" to SESSION, "field" to c.field.name, "value" to c.value, "created_utc_ms" to end + 2_000 + i,
+                "revoked_utc_ms" to (if (c.revoked) end + 3_000 + i else null),
+            )
+        }
+        val layer = CorrectionLayer(faults.corrections.mapIndexed { i, c -> Correction("c$i", c.field, c.value, end + 2_000 + i, if (c.revoked) end + 3_000 + i else null, i.toLong()) })
         tables.getValue("session_summary") += mapOf(
             "session_id" to SESSION, "algorithm_version" to faults.summaryVersion, "computed_utc_ms" to end + 1_000, "elapsed_ms" to end - T0,
-            "active_ms" to active.totalMs(), "distance_m" to TrackBuilder.fromStored(Sport.RUNNING, fixes, active, TrackFilterParams(version = 1)).summary().distanceM,
+            "active_ms" to active.totalMs(), "distance_m" to (faults.summaryDistanceM ?: layer.distanceM(track)),
             "avg_hr" to st.averageBpm, "max_hr" to st.maxBpm, "hr_valid_ms" to st.validMs,
         )
         return ecg
     }
+
+    private fun addFix(seq: Long, el: Long, utcMs: Long, lat: Double) {
+        tables.getValue("location_fix") += mapOf(
+            "session_id" to SESSION, "seq" to seq, "utc_ms" to utcMs, "elapsed_ns" to el, "fix_time_utc_ms" to utcMs,
+            "latitude" to lat, "longitude" to 13.0, "altitude_m" to 80.0, "msl_altitude_m" to 40.0, "horizontal_accuracy_m" to 4.5f,
+            "vertical_accuracy_m" to 3f, "speed_mps" to 3f, "speed_accuracy_mps" to 0.5f, "bearing_deg" to 0f, "provider" to "gps",
+        )
+    }
+
+    /** The stored fixes as the app maps them (`LocationFixEntity.toFix`), sequence number included. */
+    fun storedFixes(): List<Fix> = tables.getValue("location_fix").map { Fix(it["utc_ms"] as Long, it["latitude"] as Double, 13.0, 4.5f, 3f, 40.0, it["seq"] as Long) }
 
     private fun buildMorning() {
         val start = T0 - 3_600_000

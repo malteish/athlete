@@ -71,12 +71,15 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
     }
 
     /**
-     * The stored track rebuilt from stored rows, the way the app rebuilds it. The single place that turns rows into a
-     * track: when core/recording replays fixes in sequence order with sequence-bounded active spans (distance filter
-     * work in PR 27), only this function changes.
+     * The stored track rebuilt from stored rows exactly as the app's `SessionSummaries.trackOf` does: the core replay
+     * [TrackBuilder.fromStored] in delivery (sequence) order against the sequence-bounded active spans. A late fix
+     * taken during a pause is ignored without breaking the open segment, as in the live recorder.
      */
     private fun storedTrack(params: TrackFilterParams): TrackSummary =
-        TrackBuilder.fromStored(s.sport, s.fixes.map { it.fix() }, s.active, params).summary()
+        TrackBuilder.fromStored(s.sport, s.fixes.map { it.fix() }, s.spans, params).summary()
+
+    /** Fixes in the order [TrackBuilder.fromStored] replays them: by sequence number when all have one, else by time. */
+    private val replayOrder: List<FixRow> by lazy { if (s.fixes.all { it.seq >= 0 }) s.fixes.sortedBy { it.seq } else s.fixes.sortedBy { it.utcMs } }
 
     private fun add(sev: Severity, area: Area, code: String, utcMs: Long?, message: String, causes: List<String> = emptyList()) =
         f.add(sev, area, code, s.id, utcMs, message, causes)
@@ -526,22 +529,18 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         val out = LinkedHashMap<String, Any?>()
         val params = filter
         val sorted = s.fixes.sortedBy { it.utcMs }
-        // Replays TrackBuilder.fromStored fix by fix, so each fix's fate can be told from the builder's state.
+        // Replays TrackBuilder.fromStored fix by fix (same order, same add(fix, spans)), so each fix's fate can be
+        // told from the builder's state. "paused": outside every active span, including a fix delivered late.
         val builder = TrackBuilder(s.sport, params)
-        var current: Interval? = null
         val decisions = ArrayList<Pair<FixRow, String>>(sorted.size)
-        for (row in sorted) {
+        for (row in replayOrder) {
             val fix = row.fix()
-            val interval = s.active.firstOrNull { fix.utcMs in it }
-            if (interval != current) {
-                builder.breakSegment()
-                current = interval
-            }
+            val span = s.spans.firstOrNull { it.contains(fix.utcMs, fix.seq) }
             val before = builder.lastAccepted
-            builder.add(fix, active = interval != null)
+            builder.add(fix, s.spans)
             decisions += row to when {
                 builder.lastAccepted === fix -> "accepted"
-                interval == null -> "paused"
+                span == null -> "paused"
                 fix.horizontalAccuracyM == null || fix.horizontalAccuracyM!! > params.maxAccuracyM -> "accuracy"
                 before != null && fix.utcMs <= before.utcMs -> "duplicate"
                 else -> "speed"
@@ -579,8 +578,9 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         // Reception gaps inside active time, including the edges of each active interval.
         val gaps = mutableListOf<Map<String, Any?>>()
         val bridging = params.version >= 2
-        for (iv in s.active) {
-            val inside = sorted.filter { it.utcMs in iv }
+        for (span in s.spans) {
+            val iv = span.interval
+            val inside = sorted.filter { span.contains(it.utcMs, it.seq.takeIf { q -> q >= 0 }) }
             val bounds = listOf<FixRow?>(null) + inside + listOf<FixRow?>(null)
             for ((a, b) in bounds.zipWithNext()) {
                 val from = a?.utcMs ?: iv.startMs
@@ -965,6 +965,23 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
         val version = row.long("algorithm_version")
         val params = TrackVersions.forSummary(version)
         val computedAt = row.long("computed_utc_ms")
+        val corrections = CorrectionLayer(s.corrections)
+        if (version == 0L) {
+            // Every distance correction sets version 0 in its own transaction; the app recomputes the row on view and
+            // at the next start. Its figures are stale by design, so they are not compared.
+            add(Severity.INFO, Area.SESSION, "SUMMARY_INVALIDATED", computedAt, "Stored summary is invalidated (algorithm version 0) and waits to be recalculated by the app; not compared.")
+            return linkedMapOf("stored" to true, "algorithmVersion" to version, "computed" to iso(computedAt), "comparison" to "not evaluated (invalidated, being recalculated)")
+        }
+        // The app's SummaryWriter.keepsDistance: a recorded outdoor session without any stored fix keeps its non-zero
+        // stored distance (row untouched, at its old version) while no distance correction is in force.
+        val keptDistance = s.outdoor && !s.manual && s.fixes.isEmpty() && version != null && version >= 1 &&
+            (row.double("distance_m") ?: 0.0) > 0.0 && corrections.active(CorrectionField.DISTANCE_M) == null
+        if (keptDistance) {
+            add(
+                Severity.INFO, Area.SESSION, "SUMMARY_DISTANCE_KEPT", computedAt,
+                "Outdoor session without stored fixes keeps the distance of its stored summary (${fmt(row.double("distance_m"))} m, algorithm v$version); the app does not recompute it, so the distance is not compared.",
+            )
+        }
         if (params == null) {
             val why = if (version !in TrackVersions.summaryFilter) "this tool does not know summary algorithm version $version"
                 else "summary version $version uses distance filter v${TrackVersions.summaryFilter[version]}, which this build does not implement"
@@ -972,7 +989,6 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
             return linkedMapOf("stored" to true, "algorithmVersion" to version, "computed" to iso(computedAt), "comparison" to "not evaluated ($why)")
         }
         val st = hrStats(s.hr.map { it.point() }, s.active)
-        val corrections = CorrectionLayer(s.corrections)
         val track = if (s.outdoor || s.fixes.isNotEmpty()) storedTrack(params) else null
         // Same formula as the app's SessionSummaries.store, with the filter of the stored algorithm version.
         val recomputed = linkedMapOf<String, Any?>(
@@ -987,6 +1003,7 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
             "elapsed_ms" to row.long("elapsed_ms"), "active_ms" to row.long("active_ms"), "distance_m" to row.double("distance_m"),
             "avg_hr" to row.double("avg_hr"), "max_hr" to row.long("max_hr"), "hr_valid_ms" to row.long("hr_valid_ms"),
         )
+        if (keptDistance) recomputed["distance_m"] = stored["distance_m"]
         val diffs = recomputed.keys.filter { k -> !same(stored[k], recomputed[k]) }
         if (diffs.isNotEmpty()) {
             val laterCorrection = s.corrections.any { computedAt != null && (it.createdUtcMs > computedAt || (it.revokedUtcMs ?: 0) > computedAt) }
@@ -1009,6 +1026,8 @@ class SessionInspector(private val s: SessionData, private val f: Findings) {
             "computed" to iso(computedAt),
             "comparison" to recomputed.keys.map { k -> linkedMapOf("field" to k, "stored" to stored[k], "recomputed" to recomputed[k], "equal" to (k !in diffs)) },
             "distanceCorrected" to corrections.isCorrected(CorrectionField.DISTANCE_M),
+            "distanceKept" to keptDistance,
+            "recordedDistanceKept" to corrections.history.lastOrNull { it.field == CorrectionField.RECORDED_DISTANCE_M }?.value,
         )
     }
 

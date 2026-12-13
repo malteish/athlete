@@ -12,7 +12,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import malteish.athlete.backup.BackupException
+import kotlin.math.abs
+import malteish.athlete.recording.CorrectionField
 import malteish.athlete.recording.Fix
+import malteish.athlete.recording.Sport
+import malteish.athlete.recording.TrackBuilder
+import malteish.athlete.recording.TrackFilterParams
 import org.junit.Test
 
 class InspectorTest {
@@ -216,18 +221,64 @@ class InspectorTest {
     }
 
     @Test
-    fun summaryV2IsEvaluatedOnlyWhenFilterV2Exists() {
-        val r = inspect(Faults(summaryVersion = 2))
-        if (TrackVersions.current >= 2) {
-            assertTrue("SUMMARY_NOT_EVALUATED" !in r.codes(Severity.INFO), r.describe())
-            assertEquals(2, r.sessions.single().filterVersion)
-        } else {
-            assertTrue("SUMMARY_NOT_EVALUATED" in r.codes(Severity.INFO), r.describe())
-            assertEquals(TrackVersions.default.version, r.sessions.single().filterVersion)
-        }
+    fun summaryV2IsComparedWithFilterV2() {
+        val r = inspect(Faults(summaryVersion = 2, gpsGap = true))
+        assertTrue("SUMMARY_NOT_EVALUATED" !in r.codes(Severity.INFO), r.describe())
+        assertEquals(2, r.sessions.single().filterVersion)
         assertTrue("SUMMARY_MISMATCH" !in r.codes(Severity.WARNING), r.describe())
         val unknown = inspect(Faults(summaryVersion = 99))
         assertTrue("SUMMARY_NOT_EVALUATED" in unknown.codes(Severity.INFO), unknown.describe())
+    }
+
+    /**
+     * Parity with the app's replay (SessionSummaries.trackOf): a fix taken before the PAUSE but delivered after it is
+     * not in the track, one sharing the PAUSE millisecond and delivered before it is. Rows of both algorithm versions,
+     * computed the app's way, must match; a timestamp-only replay would not.
+     */
+    @Test
+    fun lateFixesReplayLikeTheAppForV1AndV2Rows() {
+        for (version in 1..2) {
+            val r = inspect(Faults(lateFix = true, summaryVersion = version))
+            assertTrue("SUMMARY_MISMATCH" !in r.codes(Severity.WARNING), "v$version: " + r.describe())
+            val data = r.sessions.single().data
+            val stored = data.summary!!.double("distance_m")!!
+            val timeOnly = TrackBuilder.fromStored(
+                Sport.RUNNING, data.fixes.map { it.fix().copy(seq = null) }, data.active, TrackFilterParams(version = version),
+            ).summary().distanceM
+            assertTrue(abs(timeOnly - stored) > 0.5, "v$version: the fixture must tell a timestamp-only replay apart ($timeOnly vs $stored)")
+            val decisions = r.sessions.single().fixDecisions
+            val pause = data.events.single { it.type == "PAUSE" }
+            val late = decisions.filter { (row, _) -> row.seq > pause.seq && row.utcMs < pause.utcMs }
+            assertEquals(listOf("paused", "paused", "paused"), late.map { it.second }, "late fixes are outside every span")
+            val atClose = decisions.single { (row, _) -> row.utcMs == pause.utcMs }
+            assertEquals("accepted", atClose.second, "the fix in the closing millisecond counts")
+        }
+    }
+
+    @Test
+    fun invalidatedSummaryIsANoteNotAMismatch() {
+        val r = inspect(Faults(summaryVersion = 0, summaryDistanceM = 4321.0))
+        assertTrue("SUMMARY_INVALIDATED" in r.codes(Severity.INFO), r.describe())
+        assertTrue("SUMMARY_MISMATCH" !in r.codes(Severity.WARNING), r.describe())
+    }
+
+    @Test
+    fun fixlessOutdoorSessionKeepsItsOldDistance() {
+        val r = inspect(Faults(noFixes = true, summaryVersion = 1, summaryDistanceM = 1234.5))
+        assertTrue("SUMMARY_DISTANCE_KEPT" in r.codes(Severity.INFO), r.describe())
+        assertTrue("SUMMARY_MISMATCH" !in r.codes(Severity.WARNING), r.describe())
+        // A distance correction in force replaces the kept figure; the recomputation then uses the correction.
+        val kept = SynthCorrection(CorrectionField.RECORDED_DISTANCE_M, "1234.5")
+        val corrected = inspect(Faults(noFixes = true, summaryVersion = 2, corrections = listOf(kept, SynthCorrection(CorrectionField.DISTANCE_M, "2000"))))
+        assertTrue("SUMMARY_DISTANCE_KEPT" !in corrected.codes(Severity.INFO), corrected.describe())
+        assertTrue("SUMMARY_MISMATCH" !in corrected.codes(Severity.WARNING), corrected.describe())
+        // Revoked: the kept recorded distance is the fallback, as CorrectionLayer.distanceM gives it.
+        val revoked = inspect(Faults(noFixes = true, summaryVersion = 2, corrections = listOf(kept, SynthCorrection(CorrectionField.DISTANCE_M, "2000", revoked = true))))
+        assertTrue("SUMMARY_MISMATCH" !in revoked.codes(Severity.WARNING), revoked.describe())
+        assertEquals(1234.5, revoked.sessions.single().data.summary!!.double("distance_m"))
+        // A wrong stored distance without any of these reasons is still a mismatch.
+        val wrong = inspect(Faults(summaryVersion = 2, summaryDistanceM = 1.0))
+        assertTrue("SUMMARY_MISMATCH" in wrong.codes(Severity.WARNING), wrong.describe())
     }
 
     // ------------------------------------------------------------ 4.–7.
@@ -265,9 +316,9 @@ class InspectorTest {
         assertTrue(HrRow(1, 0, 0, 60, IntArray(0), null).point().valid)
         assertFalse(HrRow(1, 0, 0, 60, IntArray(0), false).point().valid)
         assertFalse(HrRow(1, 0, 0, 0, IntArray(0), true).point().valid)
-        // toFix: (utc, lat, lon, horizontal accuracy, speed, MSL altitude).
+        // toFix: (utc, lat, lon, horizontal accuracy, speed, MSL altitude, seq).
         val fix = FixRow(1, 10, 0, 9, 52.0, 13.0, 4.5f, 3f, 40.0, "gps").fix()
-        assertEquals(Fix(10, 52.0, 13.0, 4.5f, 3f, 40.0), fix)
+        assertEquals(Fix(10, 52.0, 13.0, 4.5f, 3f, 40.0, 1), fix)
     }
 
     // ------------------------------------------------------------ re-check: output setup and cleanup
