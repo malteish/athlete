@@ -153,7 +153,7 @@
     <string name="origin_calculated_gps">calculated from GPS fixes</string>
     <string name="explain_active">Sum of the recorded intervals between start, pause, resume and finish. Paused time and the gap after an interruption are not counted.</string>
     <string name="explain_elapsed">From start to finish, including pauses and gaps.</string>
-    <string name="explain_distance">Distance filter version %1$d: fixes with an accuracy worse than %2$d m and implausible jumps are dropped; distance only grows after %3$d m of movement, which ignores jitter while standing; pauses and interruptions are never bridged; across a reception gap longer than 15 s while recording, the straight line between the last GPS fix before and the first after it counts, if that speed is plausible. No individual error is known; GPS distance is usually a few percent off.</string>
+    <string name="explain_distance">Distance filter version %1$d: fixes with an accuracy worse than %2$d m and implausible jumps are dropped; distance only grows after %3$d m of movement, which ignores jitter while standing; pauses and gaps longer than 15 s are never bridged. No individual error is known; GPS distance is usually a few percent off.</string>
     <string name="explain_avg_pace">Moving time divided by distance.</string>
     <string name="explain_avg_hr">Arithmetic mean of all valid values received during moving time (about one per second). Values without skin contact are left out.</string>
     <string name="explain_hr_valid">Moving time covered by valid values that are at most 5 s apart.</string>
@@ -781,5 +781,6 @@
     <string name="strength_workout_note">Note on the workout</string>
     <string name="strength_workout_notes">Workout</string>
     <string name="strength_workout_title">Strength workout</string>
-    <string name="explain_distance_bridged">Of this, %1$d m across %2$d reception gaps are estimated as the straight line between GPS fixes. That is an estimate: the true path is usually longer, and GPS error can also add a little. The track keeps these gaps as separate segments, so a GPX viewer that adds up the line may show a shorter total.</string>
+    <string name="explain_distance_bridged">Of this, %1$d m across %2$d reception gaps are estimated as the straight line between accepted GPS fixes. That is an estimate: the true path is usually longer, and GPS error can also add a little. The track keeps these gaps as separate segments, so a GPX viewer that adds up the line may show a shorter total.</string>
+    <string name="explain_distance_v2">Distance filter version %1$d: fixes with an accuracy worse than %2$d m and implausible jumps are dropped; distance only grows after %3$d m of movement from the last counted point, which ignores most jitter while standing (drift of more than %3$d m can still count); pauses and interruptions are never bridged; across a reception gap longer than 15 s while recording, the straight line between the last accepted fix before the gap and the first accepted fix after it counts, if that speed is plausible for the sport. No individual error is known; GPS distance is usually a few percent off.</string>
 </resources>

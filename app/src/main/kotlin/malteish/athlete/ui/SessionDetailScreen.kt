@@ -102,7 +102,7 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
                 MetricRow(
                     stringResource(R.string.metric_distance), Format.distanceKm(t.distanceM, locale) + " km",
                     stringResource(R.string.origin_calculated_gps),
-                    stringResource(R.string.explain_distance, t.filterVersion, TrackFilterParams().maxAccuracyM.toInt(), TrackFilterParams().minStepM.toInt()) +
+                    stringResource(if (t.filterVersion >= 2) R.string.explain_distance_v2 else R.string.explain_distance, t.filterVersion, TrackFilterParams().maxAccuracyM.toInt(), TrackFilterParams().minStepM.toInt()) +
                         if (t.bridgedGapCount > 0) {
                             " " + stringResource(R.string.explain_distance_bridged, t.bridgedDistanceM.roundToInt(), t.bridgedGapCount)
                         } else {

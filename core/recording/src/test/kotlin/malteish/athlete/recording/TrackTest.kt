@@ -259,6 +259,86 @@ class TrackTest {
     }
 
     @Test
+    fun gapIsBridgedFromTheLastAcceptedFixAcrossAccuracyRejects() {
+        val b = TrackBuilder(Sport.RUNNING, v2)
+        for (t in 0..10) b.add(fix(t, t * 3.0), true)
+        // Inside the tunnel only poor fixes arrive; they are rejected and do not end the gap.
+        for (t in 12..40) b.add(fix(t, 100.0, accuracy = 80f), true)
+        b.add(fix(41, 230.0), true)
+        val s = b.summary()
+        assertEquals(29, s.rejectedAccuracy)
+        assertNear(200.0, s.bridgedDistanceM, 0.01)
+        assertNear(230.0, b.distanceM, 0.01)
+    }
+
+    /** One stored row in delivery order: an event or a fix, numbered like the recorder's session-wide sequence. */
+    private sealed interface Row
+    private data class Ev(val type: EventType, val t: Int) : Row
+    private data class Fx(val t: Int, val northM: Double) : Row
+
+    /**
+     * Feeds [rows] as the live recorder does (each fix against the spans known at its delivery, the open span
+     * unbounded) and rebuilds the same rows as after the session (final spans). Returns both summaries.
+     */
+    private fun liveAndReplay(rows: List<Row>): Pair<TrackSummary, TrackSummary> {
+        val events = mutableListOf<TimedEvent>()
+        val fixes = mutableListOf<Fix>()
+        val live = TrackBuilder(Sport.RUNNING, v2)
+        rows.forEachIndexed { i, row ->
+            val seq = i + 1L
+            when (row) {
+                is Ev -> events += TimedEvent(row.type, row.t * 1000L, seq)
+                is Fx -> {
+                    val f = fix(row.t, row.northM).copy(seq = seq)
+                    fixes += f
+                    live.add(f, activeSpans(events, openEndMs = Long.MAX_VALUE))
+                }
+            }
+        }
+        val replay = TrackBuilder.fromStored(Sport.RUNNING, fixes.shuffled(java.util.Random(5)), activeSpans(events), v2)
+        return live.summary() to replay.summary()
+    }
+
+    @Test
+    fun fixTakenDuringAPauseButDeliveredAfterTheResumeStaysPaused() {
+        val rows = listOf(Ev(EventType.START, 0)) + (0..14).map { Fx(it, it * 3.0) } +
+            Ev(EventType.PAUSE, 15) + Ev(EventType.RESUME, 35) +
+            Fx(20, 60.0) + // taken at 20 s (paused), delivered late
+            Fx(37, 160.0) + Ev(EventType.STOP, 40)
+        val (live, replay) = liveAndReplay(rows)
+        assertEquals(replay, live)
+        assertEquals(0, live.bridgedGapCount, "the late fix must not let the pause be bridged")
+        assertNear(42.0, live.distanceM, 0.01)
+    }
+
+    @Test
+    fun outOfOrderDeliveryGivesTheSameResultLiveAndReplayed() {
+        val rows = listOf(Ev(EventType.START, 0), Fx(0, 0.0), Fx(20, 50.0), Fx(10, 25.0), Ev(EventType.STOP, 30))
+        val (live, replay) = liveAndReplay(rows)
+        assertEquals(replay, live)
+        // The fix at 10 s comes after the one at 20 s and is dropped as out of order in both.
+        assertEquals(1, live.bridgedGapCount)
+        assertNear(50.0, live.distanceM, 0.01)
+    }
+
+    @Test
+    fun continuationAfterAClockRollbackIsNotBridged() {
+        // The process died; its last saved time was 100 s. After a clock rollback the continuation starts at 50 s.
+        val rows = listOf(Ev(EventType.START, 0)) + (0..10).map { Fx(it, it * 3.0) } +
+            Ev(EventType.INTERRUPTED, 100) + Ev(EventType.CONTINUE, 50) +
+            (51..60).map { Fx(it, 230.0 + (it - 51) * 3.0) } + Ev(EventType.STOP, 61)
+        val (live, replay) = liveAndReplay(rows)
+        assertEquals(replay, live)
+        assertEquals(0, replay.bridgedGapCount)
+        assertNear(30.0 + 24.0, replay.distanceM, 0.01)
+        // By wall time alone the fix at 51 s would fall into the old interval and the death would be bridged.
+        val events = rows.filterIsInstance<Ev>().map { TimedEvent(it.type, it.t * 1000L) }
+        val fixes = rows.filterIsInstance<Fx>().map { fix(it.t, it.northM) }
+        val byTime = TrackBuilder.fromStored(Sport.RUNNING, fixes, activeIntervals(events), v2).summary()
+        assertEquals(1, byTime.bridgedGapCount)
+    }
+
+    @Test
     fun currentSpeedPrefersDopplerAndGoesStale() {
         val b = TrackBuilder(Sport.RUNNING)
         for (t in 0..20) b.add(fix(t, t * 3.0, speed = 3.2f), true)

@@ -14,6 +14,8 @@ data class Fix(
     val horizontalAccuracyM: Float? = null,
     val speedMps: Float? = null,
     val altitudeMslM: Double? = null,
+    /** Session-wide sequence number in delivery order (spec 5.2); null where unknown. */
+    val seq: Long? = null,
 )
 
 enum class Sport(val maxPlausibleSpeedMps: Double) {
@@ -78,6 +80,7 @@ class TrackBuilder(private val sport: Sport, private val params: TrackFilterPara
     private var anchor: Fix? = null
     private var breakPending = true
     private var speedRejectsInRow = 0
+    private var spanKey: Pair<Long, Long?>? = null
 
     var distanceM: Double = 0.0
         private set
@@ -94,6 +97,21 @@ class TrackBuilder(private val sport: Sport, private val params: TrackFilterPara
     /** Ends the current segment; the next accepted fix starts a new one (pause, interruption). */
     fun breakSegment() {
         breakPending = true
+    }
+
+    /**
+     * Adds a fix with its activity decided from the fix itself: its own time and sequence number against [spans]
+     * (see [ActiveSpan]), never the recorder state at delivery. Entering another span is an explicit break. The live
+     * recorder and [fromStored] both use this, in delivery (sequence) order, so they agree.
+     */
+    fun add(fix: Fix, spans: List<ActiveSpan>) {
+        val span = spans.firstOrNull { it.contains(fix.utcMs, fix.seq) }
+        val key = span?.let { it.interval.startMs to it.startSeq }
+        if (key != spanKey) {
+            breakSegment()
+            spanKey = key
+        }
+        add(fix, active = span != null)
     }
 
     fun add(fix: Fix, active: Boolean) {
@@ -200,25 +218,31 @@ class TrackBuilder(private val sport: Sport, private val params: TrackFilterPara
     )
 
     companion object {
-        /** Rebuilds the track of a stored session; fixes outside [active] intervals count as paused. */
+        /**
+         * Rebuilds the track of a stored session; fixes outside [spans] count as paused. Fixes are processed in
+         * delivery order (sequence number) when every fix has one, as the live recorder saw them; otherwise by time.
+         * A fix older than the last accepted one in the same segment is dropped as out of order.
+         */
+        fun fromStored(
+            sport: Sport,
+            fixes: List<Fix>,
+            spans: List<ActiveSpan>,
+            params: TrackFilterParams = TrackFilterParams(),
+        ): TrackBuilder {
+            val builder = TrackBuilder(sport, params)
+            val ordered = if (fixes.all { it.seq != null }) fixes.sortedBy { it.seq } else fixes.sortedBy { it.utcMs }
+            for (fix in ordered) builder.add(fix, spans)
+            return builder
+        }
+
+        /** As above with plain intervals: membership by time only. */
+        @JvmName("fromStoredIntervals")
         fun fromStored(
             sport: Sport,
             fixes: List<Fix>,
             active: List<Interval>,
             params: TrackFilterParams = TrackFilterParams(),
-        ): TrackBuilder {
-            val builder = TrackBuilder(sport, params)
-            var currentInterval: Interval? = null
-            for (fix in fixes.sortedBy { it.utcMs }) {
-                val interval = active.firstOrNull { fix.utcMs in it }
-                if (interval != currentInterval) {
-                    builder.breakSegment()
-                    currentInterval = interval
-                }
-                builder.add(fix, active = interval != null)
-            }
-            return builder
-        }
+        ): TrackBuilder = fromStored(sport, fixes, active.asSpans(), params)
     }
 }
 

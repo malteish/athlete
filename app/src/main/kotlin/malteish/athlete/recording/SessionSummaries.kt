@@ -5,14 +5,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import malteish.athlete.data.HrSampleEntity
 import malteish.athlete.data.LocationFixEntity
 import malteish.athlete.data.RawStreamEntity
@@ -65,11 +62,11 @@ class SessionSummaries @Inject constructor(
     suspend fun details(id: String, nowUtcMs: Long = System.currentTimeMillis()): SessionDetails? {
         val session = dao.session(id) ?: return null
         val events = dao.events(id)
-        val (end, active) = timeline(session, events, nowUtcMs)
+        val (end, active, spans) = timeline(session, events, nowUtcMs)
         val hrRows = dao.hrSamples(id)
         val hr = hrRows.map { it.toPoint() }
         val fixes = dao.locationFixes(id)
-        val track = trackOf(session, fixes, active)
+        val track = trackOf(session, fixes, spans)
         return SessionDetails(
             session = session,
             events = events,
@@ -96,16 +93,9 @@ class SessionSummaries @Inject constructor(
      */
     suspend fun light(id: String, withTrack: Boolean = false, nowUtcMs: Long = System.currentTimeMillis()): LightDetails? {
         val session = dao.session(id) ?: return null
-        val timed = dao.events(id).mapNotNull { e -> runCatching { TimedEvent(EventType.valueOf(e.type), e.utcMs) }.getOrNull() }
-        val state = SessionState.valueOf(session.state)
-        val end = session.endUtcMs ?: if (SessionStateMachine.isLive(state)) nowUtcMs else (session.lastPersistedUtcMs ?: session.startUtcMs)
-        val active = activeIntervals(timed, openEndMs = if (SessionStateMachine.isLive(state)) end else null)
+        val (_, active, spans) = timeline(session, dao.events(id), nowUtcMs)
         val hr = dao.hrSamples(id).map { it.toPoint() }
-        val track = if (withTrack && session.outdoor) {
-            TrackBuilder.fromStored(Sport.valueOf(session.sport), dao.locationFixes(id).map { it.toFix() }, active).summary()
-        } else {
-            null
-        }
+        val track = if (withTrack && session.outdoor) trackOf(session, dao.locationFixes(id), spans) else null
         return LightDetails(session, active, hr, track)
     }
 
@@ -123,42 +113,18 @@ class SessionSummaries @Inject constructor(
         }
     }
 
-    /** Serialises [store], so the last write always reflects the newest corrections. */
-    private val storeLock = Mutex()
+    private val writer = SummaryWriter(DaoSummaryStore(dao), logError = { msg, e -> Log.e(TAG, msg, e) })
 
     /**
      * Stores the derived figures used by the session list and the plan; called when a session is finished, after a
-     * correction and by [refreshStale]. Reads everything inside the lock, so a concurrent call cannot overwrite a
-     * newer correction with an older state.
+     * correction, on view of an outdated summary and by [refreshStale]. See [SummaryWriter.store].
      */
-    suspend fun store(id: String) = storeLock.withLock {
-        val session = dao.session(id) ?: return@withLock
-        dao.upsertSummary(
-            summaryOf(session, dao.events(id), dao.hrSamples(id), dao.locationFixes(id), dao.corrections(id), System.currentTimeMillis()),
-        )
+    suspend fun store(id: String) {
+        writer.store(id)
     }
 
-    /**
-     * Recomputes the summaries of finished sessions that are missing or older than [ALGORITHM_VERSION], so history
-     * and plan views do not mix figures of different filter versions. Idempotent and safe to interrupt: each
-     * session is one upsert, and what was not done is still stale at the next start. Sessions still recording,
-     * paused or interrupted are not finished and are left alone. Returns the number of refreshed sessions.
-     */
-    suspend fun refreshStale(): Int {
-        var n = 0
-        for (id in dao.staleFinishedSummaries(SessionState.FINISHED.name, ALGORITHM_VERSION)) {
-            try {
-                store(id)
-                n++
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // One broken session must not block the others; it stays stale and is tried again next start.
-                Log.e(TAG, "summary refresh $id", e)
-            }
-        }
-        return n
-    }
+    /** See [SummaryWriter.refreshStale]. */
+    suspend fun refreshStale(): Int = writer.refreshStale()
 
     private fun hrvOf(rows: List<HrSampleEntity>, active: List<Interval>): HrvResult? {
         val notifications = rows.mapNotNull { r -> r.rr1024?.let { RrNotification(r.utcMs, decodeRr(it), r.contact) } }
@@ -187,8 +153,8 @@ class SessionSummaries @Inject constructor(
             corrections: List<StoredCorrection>,
             computedUtcMs: Long,
         ): SessionSummaryEntity {
-            val (end, active) = timeline(session, events, computedUtcMs)
-            val track = trackOf(session, fixes, active)
+            val (end, active, spans) = timeline(session, events, computedUtcMs)
+            val track = trackOf(session, fixes, spans)
             val hr = hrStats(hrRows.map { it.toPoint() }, active)
             val layer = CorrectionLayer(corrections.mapNotNull { it.toCorrection() })
             return SessionSummaryEntity(
@@ -204,26 +170,31 @@ class SessionSummaries @Inject constructor(
             )
         }
 
-        /** End time and active intervals; a live session runs until [nowUtcMs]. */
-        internal fun timeline(session: SessionEntity, events: List<SessionEventEntity>, nowUtcMs: Long): Pair<Long, List<Interval>> {
-            val timed = events.mapNotNull { e -> runCatching { TimedEvent(EventType.valueOf(e.type), e.utcMs) }.getOrNull() }
+        /** End time, active intervals and spans; a live session runs until [nowUtcMs]. */
+        internal fun timeline(session: SessionEntity, events: List<SessionEventEntity>, nowUtcMs: Long): Timeline {
+            val timed = events.mapNotNull { it.toTimed() }
             val live = SessionStateMachine.isLive(SessionState.valueOf(session.state))
             val end = session.endUtcMs ?: if (live) nowUtcMs else (session.lastPersistedUtcMs ?: session.startUtcMs)
-            return end to activeIntervals(timed, openEndMs = if (live) end else null)
+            val spans = activeSpans(timed, openEndMs = if (live) end else null)
+            return Timeline(end, spans.map { it.interval }, spans)
         }
 
-        internal fun trackOf(session: SessionEntity, fixes: List<LocationFixEntity>, active: List<Interval>): TrackSummary? =
+        internal fun trackOf(session: SessionEntity, fixes: List<LocationFixEntity>, spans: List<ActiveSpan>): TrackSummary? =
             if (session.outdoor || fixes.isNotEmpty()) {
-                TrackBuilder.fromStored(Sport.valueOf(session.sport), fixes.map { it.toFix() }, active).summary()
+                TrackBuilder.fromStored(Sport.valueOf(session.sport), fixes.map { it.toFix() }, spans).summary()
             } else {
                 null
             }
     }
 }
 
+internal data class Timeline(val endUtcMs: Long, val active: List<Interval>, val spans: List<ActiveSpan>)
+
+fun SessionEventEntity.toTimed(): TimedEvent? = runCatching { TimedEvent(EventType.valueOf(type), utcMs, seq) }.getOrNull()
+
 fun HrSampleEntity.toPoint() = HrPoint(utcMs, bpm, valid = bpm > 0 && contact != false, contact = contact)
 
-fun LocationFixEntity.toFix() = Fix(utcMs, latitude, longitude, horizontalAccuracyM, speedMps, mslAltitudeM)
+fun LocationFixEntity.toFix() = Fix(utcMs, latitude, longitude, horizontalAccuracyM, speedMps, mslAltitudeM, seq)
 
 /** RR intervals in 1/1024 s as unsigned 16-bit little-endian values. */
 fun encodeRr(values: IntArray): ByteArray? {

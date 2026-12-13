@@ -96,13 +96,13 @@ class SessionEditing @Inject constructor(
 
     /** Adds a correction of [field]; [storedValue] must come from [CorrectionField.validate] or be null to clear. */
     suspend fun correct(sessionId: String, field: CorrectionField, storedValue: String?, nowUtcMs: Long) {
-        dao.insertCorrections(listOf(SessionCorrectionEntity(Uuid7.generate(nowUtcMs), sessionId, field.name, storedValue, nowUtcMs, null)))
+        dao.insertCorrectionsInvalidating(listOf(SessionCorrectionEntity(Uuid7.generate(nowUtcMs), sessionId, field.name, storedValue, nowUtcMs, null)))
         refreshSummary(sessionId)
     }
 
     /** Takes a correction back; the previous value applies again. */
     suspend fun revoke(sessionId: String, correctionId: String, nowUtcMs: Long) {
-        dao.revokeCorrection(correctionId, nowUtcMs)
+        dao.revokeCorrectionInvalidating(sessionId, correctionId, nowUtcMs)
         refreshSummary(sessionId)
     }
 

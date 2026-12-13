@@ -1,118 +1,305 @@
 package malteish.athlete.recording
 
 import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import malteish.athlete.data.AppDatabase
+import malteish.athlete.data.HrSampleEntity
+import malteish.athlete.data.INVALIDATE_SUMMARY_SQL
 import malteish.athlete.data.LocationFixEntity
+import malteish.athlete.data.REVOKE_CORRECTION_SQL
 import malteish.athlete.data.STALE_SUMMARIES_SQL
 import malteish.athlete.data.SessionCorrectionEntity
 import malteish.athlete.data.SessionEntity
 import malteish.athlete.data.SessionEventEntity
+import malteish.athlete.data.SessionSummaryEntity
 import malteish.athlete.data.StoredCorrection
+import malteish.athlete.data.WRITE_SUMMARY_IF_CURRENT_SQL
 import org.junit.Test
 
 /**
- * A database upgraded from summary algorithm 1 (distance filter v1): which finished sessions are refreshed, and what
- * their stored distance becomes with untouched, manually entered, corrected and correction-revoked distances.
+ * Runs [SummaryWriter.refreshStale] and [SummaryWriter.store] against an SQLite database created from the exported
+ * current schema, through the production SQL ([STALE_SUMMARIES_SQL], [WRITE_SUMMARY_IF_CURRENT_SQL],
+ * [INVALIDATE_SUMMARY_SQL], [REVOKE_CORRECTION_SQL]). The database starts as an upgraded one: summaries written by
+ * algorithm 1 (distance filter v1).
  */
 class SummaryRefreshTest {
     private val mPerDeg = Math.PI / 180 * 6_371_008.8
     private val start = 1_765_000_000_000L
 
-    private fun session(id: String, state: SessionState = SessionState.FINISHED, manual: Boolean = false) = SessionEntity(
-        id = id, sport = Sport.RUNNING.name, outdoor = !manual, state = state.name, startUtcMs = start,
-        endUtcMs = start + 51_000, timeZone = "Europe/Berlin", localDate = "2025-12-06", lastSeq = 0,
-        lastPersistedUtcMs = start + 51_000, sensorId = null, sensorName = null, manual = manual,
-    )
-
-    private fun events(id: String) = listOf(
-        SessionEventEntity(id, 1, EventType.START.name, start, -1, null),
-        SessionEventEntity(id, 2, EventType.STOP.name, start + 51_000, -1, null),
-    )
-
-    /** The tunnel of TrackTest: 30 m, a 31 s gap with 200 m, then 27 m. */
-    private fun tunnel(id: String): List<LocationFixEntity> {
-        val seconds = (0..10).map { it to it * 3.0 } + (41..50).map { it to 230.0 + (it - 41) * 3.0 }
-        return seconds.mapIndexed { i, (t, north) ->
-            val utc = start + t * 1000L
-            LocationFixEntity(id, i + 1L, utc, -1, utc, 48.0 + north / mPerDeg, 11.0, null, null, 5f, null, null, null, null, "gps")
-        }
-    }
-
-    private fun correction(id: String, value: String, seq: Long, revoked: Boolean = false) = StoredCorrection(
-        SessionCorrectionEntity("c$seq", id, CorrectionField.DISTANCE_M.name, value, start + seq, if (revoked) start + 100 + seq else null),
-        seq,
-    )
+    /** Filter v1 result for [tunnel]: 30 m + 24 m; v2 adds the 200 m line across the gap. */
+    private val v1Gps = 54.0
+    private val v2Gps = 254.0
 
     @Test
-    fun staleFinishedSummariesAreRecomputedRespectingCorrections() = withConnection { db ->
-        createFromSchema(db, AppDatabase.VERSION)
-        val v1Gps = 54.0 // what filter v1 stored for the tunnel
-        insertSession(db, "gps", SessionState.FINISHED, summaryVersion = 1, distance = v1Gps)
-        insertSession(db, "manual", SessionState.FINISHED, summaryVersion = 1, distance = 5000.0, manual = true)
-        insertSession(db, "corrected", SessionState.FINISHED, summaryVersion = 1, distance = 1000.0)
-        insertSession(db, "revoked", SessionState.FINISHED, summaryVersion = 1, distance = v1Gps)
-        insertSession(db, "current", SessionState.FINISHED, summaryVersion = SessionSummaries.ALGORITHM_VERSION, distance = 1.0)
-        insertSession(db, "missing", SessionState.FINISHED, summaryVersion = null, distance = null)
-        insertSession(db, "recording", SessionState.RECORDING, summaryVersion = 1, distance = 1.0)
-        insertSession(db, "interrupted", SessionState.INTERRUPTED, summaryVersion = 1, distance = 1.0)
+    fun upgradedDatabaseIsRefreshedOnceRespectingEntriesAndCorrections() = withDb { db, store ->
+        recorded(db, "gps", summaryVersion = 1, summaryDistance = v1Gps)
+        manual(db, "manual", summaryVersion = 1, summaryDistance = 5000.0, enteredDistance = "5000")
+        recorded(db, "corrected", summaryVersion = 1, summaryDistance = 1000.0)
+        correction(db, "corrected", "c1", "1000")
+        recorded(db, "revoked", summaryVersion = 1, summaryDistance = v1Gps)
+        correction(db, "revoked", "c2", "1000", revoked = true)
+        recorded(db, "current", summaryVersion = SessionSummaries.ALGORITHM_VERSION, summaryDistance = 1.0)
+        recorded(db, "missing", summaryVersion = null, summaryDistance = null)
+        recorded(db, "recording", state = SessionState.RECORDING, summaryVersion = 1, summaryDistance = 1.0)
+        recorded(db, "paused", state = SessionState.PAUSED, summaryVersion = 1, summaryDistance = 1.0)
+        recorded(db, "interrupted", state = SessionState.INTERRUPTED, summaryVersion = 1, summaryDistance = 1.0)
 
-        val stale = db.prepare(STALE_SUMMARIES_SQL).use { st ->
-            st.bindText(1, SessionState.FINISHED.name)
-            st.bindLong(2, SessionSummaries.ALGORITHM_VERSION.toLong())
-            buildList { while (st.step()) add(st.getText(0)) }
-        }
-        assertEquals(setOf("gps", "manual", "corrected", "revoked", "missing"), stale.toSet())
+        val writer = SummaryWriter(store, { start + 60_000 })
+        assertEquals(5, writer.refreshStale())
+        val current = SessionSummaries.ALGORITHM_VERSION
+        assertSummary(db, "gps", current, v2Gps)
+        assertSummary(db, "manual", current, 5000.0)
+        assertSummary(db, "corrected", current, 1000.0)
+        assertSummary(db, "revoked", current, v2Gps)
+        assertSummary(db, "missing", current, v2Gps)
+        assertSummary(db, "current", current, 1.0)
+        for (id in listOf("recording", "paused", "interrupted")) assertSummary(db, id, 1, 1.0)
 
-        fun distance(s: SessionEntity, fixes: List<LocationFixEntity>, corrections: List<StoredCorrection>): Double? {
-            val row = SessionSummaries.summaryOf(s, events(s.id), emptyList(), fixes, corrections, start + 60_000)
-            assertEquals(SessionSummaries.ALGORITHM_VERSION, row.algorithmVersion)
-            assertEquals(51_000, row.activeMs)
-            return row.distanceM
-        }
-        val v2Gps = 30.0 + 200.0 + 24.0
-        // Untouched: the gap now counts its straight line.
-        assertNear(v2Gps, distance(session("gps"), tunnel("gps"), emptyList())!!)
-        // Entered by hand: stays as entered.
-        assertEquals(5000.0, distance(session("manual", manual = true), emptyList(), listOf(correction("manual", "5000", 1))))
-        // Corrected: the correction stays in force.
-        assertEquals(1000.0, distance(session("corrected"), tunnel("corrected"), listOf(correction("corrected", "1000", 2))))
-        // Correction revoked: the recorded distance applies again, now from filter v2 (not the cached v1 value).
-        assertNear(v2Gps, distance(session("revoked"), tunnel("revoked"), listOf(correction("revoked", "1000", 3, revoked = true)))!!)
-        // A later correction over a revoked one wins.
-        assertEquals(800.0, distance(session("x"), tunnel("x"), listOf(correction("x", "1000", 4, revoked = true), correction("x", "800", 5))))
+        // A second start finds nothing to do.
+        assertEquals(0, writer.refreshStale())
+        assertEquals(emptyList<String>(), store.staleFinished(current))
     }
 
-    private fun assertNear(expected: Double, actual: Double) =
-        assertTrue(abs(expected - actual) <= 0.01, "expected $expected, was $actual")
+    @Test
+    fun deletionBetweenReadAndWriteLeavesNoOrphan() = withDb { db, store ->
+        recorded(db, "gone", summaryVersion = 1, summaryDistance = v1Gps)
+        store.beforeWrite = {
+            // What SessionDao.deleteSession does, committed while the summary is being computed.
+            listOf("session_event", "location_fix", "session_summary", "session_correction").forEach { t -> db.execSQL("DELETE FROM $t WHERE session_id = 'gone'") }
+            db.execSQL("DELETE FROM session WHERE id = 'gone'")
+        }
+        SummaryWriter(store, { start + 60_000 }).refreshStale()
+        assertNull(summary(db, "gone"))
+    }
 
-    private fun insertSession(db: SQLiteConnection, id: String, state: SessionState, summaryVersion: Int?, distance: Double?, manual: Boolean = false) {
+    @Test
+    fun revocationBetweenReadAndWriteIsNotOverwritten() = withDb { db, store ->
+        recorded(db, "s", summaryVersion = 1, summaryDistance = 1000.0)
+        correction(db, "s", "c", "1000")
+        // The editor's transaction: revoke and invalidate, committed after the refresh read the corrections.
+        store.beforeWrite = {
+            store.beforeWrite = {}
+            revokeAndInvalidate(db, "s", "c")
+        }
+        val writer = SummaryWriter(store, { start + 60_000 })
+        writer.refreshStale()
+        // The refresh did not write its outdated result; the row is invalidated, as after a crash before the
+        // editor's own recomputation.
+        assertSummary(db, "s", 0, 1000.0)
+        assertEquals(listOf("s"), store.staleFinished(SessionSummaries.ALGORITHM_VERSION))
+        // The next start repairs it.
+        writer.refreshStale()
+        assertSummary(db, "s", SessionSummaries.ALGORITHM_VERSION, v2Gps)
+    }
+
+    @Test
+    fun revocationAfterTheWriteInvalidatesTheFreshRow() = withDb { db, store ->
+        recorded(db, "s", summaryVersion = 1, summaryDistance = 1000.0)
+        correction(db, "s", "c", "1000")
+        val writer = SummaryWriter(store, { start + 60_000 })
+        writer.refreshStale()
+        assertSummary(db, "s", SessionSummaries.ALGORITHM_VERSION, 1000.0)
+        revokeAndInvalidate(db, "s", "c")
+        assertSummary(db, "s", 0, 1000.0)
+        writer.refreshStale()
+        assertSummary(db, "s", SessionSummaries.ALGORITHM_VERSION, v2Gps)
+    }
+
+    @Test
+    fun outdoorSessionWithoutFixesKeepsItsStoredDistanceCheaply() = withDb { db, store ->
+        recorded(db, "nofix", summaryVersion = 1, summaryDistance = 3000.0, withFixes = false)
+        val writer = SummaryWriter(store, { start + 60_000 })
+        repeat(2) {
+            assertEquals(0, writer.refreshStale())
+            assertSummary(db, "nofix", 1, 3000.0)
+        }
+        assertEquals(0, store.fixLoads, "the kept session is checked by counts only, its fixes are never loaded")
+        // A distance correction is honoured as usual.
+        correction(db, "nofix", "c", "2500")
+        writer.refreshStale()
+        assertSummary(db, "nofix", SessionSummaries.ALGORITHM_VERSION, 2500.0)
+    }
+
+    // --- fixtures
+
+    /** The tunnel: 3 m/s for 10 s, 31 s without fix, 200 m further, 9 s more. One active interval of 51 s. */
+    private fun recorded(
+        db: SQLiteConnection,
+        id: String,
+        state: SessionState = SessionState.FINISHED,
+        summaryVersion: Int?,
+        summaryDistance: Double?,
+        withFixes: Boolean = true,
+    ) {
+        session(db, id, state, manual = false)
+        val seconds = if (withFixes) (0..10).map { it to it * 3.0 } + (41..50).map { it to 230.0 + (it - 41) * 3.0 } else emptyList()
+        db.execSQL("INSERT INTO session_event (session_id, seq, type, utc_ms, elapsed_ns, detail) VALUES ('$id', 1, 'START', $start, 0, NULL)")
+        seconds.forEachIndexed { i, (t, north) ->
+            val utc = start + t * 1000L
+            db.execSQL(
+                "INSERT INTO location_fix (session_id, seq, utc_ms, elapsed_ns, fix_time_utc_ms, latitude, longitude, altitude_m, msl_altitude_m, " +
+                    "horizontal_accuracy_m, vertical_accuracy_m, speed_mps, speed_accuracy_mps, bearing_deg, provider) " +
+                    "VALUES ('$id', ${i + 2}, $utc, 0, $utc, ${48.0 + north / mPerDeg}, 11.0, NULL, NULL, 5.0, NULL, NULL, NULL, NULL, 'gps')",
+            )
+        }
+        if (state == SessionState.FINISHED) {
+            db.execSQL("INSERT INTO session_event (session_id, seq, type, utc_ms, elapsed_ns, detail) VALUES ('$id', 100, 'STOP', ${start + 51_000}, 0, NULL)")
+        }
+        summaryRow(db, id, summaryVersion, summaryDistance)
+    }
+
+    private fun manual(db: SQLiteConnection, id: String, summaryVersion: Int, summaryDistance: Double, enteredDistance: String) {
+        session(db, id, SessionState.FINISHED, manual = true)
+        db.execSQL("INSERT INTO session_event (session_id, seq, type, utc_ms, elapsed_ns, detail) VALUES ('$id', 1, 'START', $start, -1, 'manual')")
+        db.execSQL("INSERT INTO session_event (session_id, seq, type, utc_ms, elapsed_ns, detail) VALUES ('$id', 2, 'STOP', ${start + 51_000}, -1, 'manual')")
+        correction(db, id, "m-$id", enteredDistance)
+        summaryRow(db, id, summaryVersion, summaryDistance)
+    }
+
+    private fun session(db: SQLiteConnection, id: String, state: SessionState, manual: Boolean) {
+        val end = if (state == SessionState.FINISHED) "${start + 51_000}" else "NULL"
         db.execSQL(
             "INSERT INTO session (id, sport, outdoor, state, start_utc_ms, end_utc_ms, time_zone, local_date, last_seq, " +
-                "last_persisted_utc_ms, sensor_id, sensor_name, manual, program) VALUES ('$id', 'RUNNING', ${if (manual) 0 else 1}, " +
-                "'${state.name}', $start, ${start + 51_000}, 'Europe/Berlin', '2025-12-06', 0, NULL, NULL, NULL, ${if (manual) 1 else 0}, NULL)",
+                "last_persisted_utc_ms, sensor_id, sensor_name, manual, program) VALUES ('$id', 'RUNNING', 1, '${state.name}', $start, $end, " +
+                "'Europe/Berlin', '2025-12-06', 100, ${start + 51_000}, NULL, NULL, ${if (manual) 1 else 0}, NULL)",
         )
-        if (summaryVersion != null) {
-            db.execSQL(
-                "INSERT INTO session_summary (session_id, algorithm_version, computed_utc_ms, elapsed_ms, active_ms, distance_m, avg_hr, " +
-                    "max_hr, hr_valid_ms) VALUES ('$id', $summaryVersion, $start, 51000, 51000, ${distance ?: "NULL"}, NULL, NULL, 0)",
+    }
+
+    private fun summaryRow(db: SQLiteConnection, id: String, version: Int?, distance: Double?) {
+        if (version == null) return
+        db.execSQL(
+            "INSERT INTO session_summary (session_id, algorithm_version, computed_utc_ms, elapsed_ms, active_ms, distance_m, avg_hr, max_hr, hr_valid_ms) " +
+                "VALUES ('$id', $version, $start, 51000, 51000, ${distance ?: "NULL"}, NULL, NULL, 0)",
+        )
+    }
+
+    private fun correction(db: SQLiteConnection, sessionId: String, id: String, value: String, revoked: Boolean = false) {
+        db.execSQL(
+            "INSERT INTO session_correction (id, session_id, field, value, created_utc_ms, revoked_utc_ms) " +
+                "VALUES ('$id', '$sessionId', 'DISTANCE_M', '$value', $start, ${if (revoked) start + 1 else "NULL"})",
+        )
+        // As SessionDao.insertCorrectionsInvalidating does.
+        db.exec(INVALIDATE_SUMMARY_SQL, mapOf("sessionId" to sessionId))
+    }
+
+    /** As SessionDao.revokeCorrectionInvalidating does, in one transaction. */
+    private fun revokeAndInvalidate(db: SQLiteConnection, sessionId: String, correctionId: String) {
+        db.execSQL("BEGIN IMMEDIATE")
+        db.exec(REVOKE_CORRECTION_SQL, mapOf("utcMs" to start + 2, "correctionId" to correctionId))
+        db.exec(INVALIDATE_SUMMARY_SQL, mapOf("sessionId" to sessionId))
+        db.execSQL("COMMIT")
+    }
+
+    private fun assertSummary(db: SQLiteConnection, id: String, version: Int, distance: Double) {
+        val row = summary(db, id) ?: error("no summary for $id")
+        assertEquals(version, row.algorithmVersion, "version of $id")
+        assertTrue(abs(distance - (row.distanceM ?: Double.NaN)) <= 0.01, "distance of $id: expected $distance, was ${row.distanceM}")
+    }
+
+    private fun summary(db: SQLiteConnection, id: String): SessionSummaryEntity? = SqlStore(db).summaryNow(id)
+
+    // --- the SQL-backed store
+
+    private class SqlStore(private val db: SQLiteConnection) : SummaryStore {
+        var beforeWrite: () -> Unit = {}
+        var fixLoads = 0
+
+        override suspend fun staleFinished(version: Int): List<String> =
+            db.query(STALE_SUMMARIES_SQL, mapOf("finishedState" to SessionState.FINISHED.name, "version" to version)) { it.getText(0) }
+
+        override suspend fun session(id: String): SessionEntity? = db.query(
+            "SELECT id, sport, outdoor, state, start_utc_ms, end_utc_ms, time_zone, local_date, last_seq, last_persisted_utc_ms, " +
+                "sensor_id, sensor_name, manual, program FROM session WHERE id = :id",
+            mapOf("id" to id),
+        ) {
+            SessionEntity(
+                it.getText(0), it.getText(1), it.getLong(2) != 0L, it.getText(3), it.getLong(4), it.longOrNull(5), it.getText(6),
+                it.getText(7), it.getLong(8), it.longOrNull(9), it.textOrNull(10), it.textOrNull(11), it.getLong(12) != 0L, it.textOrNull(13),
+            )
+        }.firstOrNull()
+
+        override suspend fun events(id: String): List<SessionEventEntity> = db.query(
+            "SELECT session_id, seq, type, utc_ms, elapsed_ns, detail FROM session_event WHERE session_id = :id ORDER BY seq",
+            mapOf("id" to id),
+        ) { SessionEventEntity(it.getText(0), it.getLong(1), it.getText(2), it.getLong(3), it.getLong(4), it.textOrNull(5)) }
+
+        override suspend fun hrSamples(id: String): List<HrSampleEntity> = db.query(
+            "SELECT session_id, seq, utc_ms, elapsed_ns, bpm, rr_1024, contact FROM hr_sample WHERE session_id = :id ORDER BY seq",
+            mapOf("id" to id),
+        ) {
+            HrSampleEntity(
+                it.getText(0), it.getLong(1), it.getLong(2), it.getLong(3), it.getLong(4).toInt(),
+                if (it.isNull(5)) null else it.getBlob(5), if (it.isNull(6)) null else it.getLong(6) != 0L,
+            )
+        }
+
+        override suspend fun locationFixes(id: String): List<LocationFixEntity> {
+            fixLoads++
+            return db.query(
+                "SELECT session_id, seq, utc_ms, elapsed_ns, fix_time_utc_ms, latitude, longitude, horizontal_accuracy_m " +
+                    "FROM location_fix WHERE session_id = :id ORDER BY seq",
+                mapOf("id" to id),
+            ) {
+                LocationFixEntity(
+                    it.getText(0), it.getLong(1), it.getLong(2), it.getLong(3), it.getLong(4), it.getDouble(5), it.getDouble(6),
+                    null, null, it.getDouble(7).toFloat(), null, null, null, null, "gps",
+                )
+            }
+        }
+
+        override suspend fun locationFixCount(id: String): Long =
+            db.query("SELECT COUNT(*) FROM location_fix WHERE session_id = :id", mapOf("id" to id)) { it.getLong(0) }.single()
+
+        override suspend fun corrections(id: String): List<StoredCorrection> = db.query(
+            "SELECT id, session_id, field, value, created_utc_ms, revoked_utc_ms, rowid FROM session_correction WHERE session_id = :id ORDER BY rowid",
+            mapOf("id" to id),
+        ) { StoredCorrection(SessionCorrectionEntity(it.getText(0), it.getText(1), it.getText(2), it.textOrNull(3), it.getLong(4), it.longOrNull(5)), it.getLong(6)) }
+
+        override suspend fun summary(id: String): SessionSummaryEntity? = summaryNow(id)
+
+        fun summaryNow(id: String): SessionSummaryEntity? = db.query(
+            "SELECT session_id, algorithm_version, computed_utc_ms, elapsed_ms, active_ms, distance_m, avg_hr, max_hr, hr_valid_ms " +
+                "FROM session_summary WHERE session_id = :id",
+            mapOf("id" to id),
+        ) {
+            SessionSummaryEntity(
+                it.getText(0), it.getLong(1).toInt(), it.getLong(2), it.getLong(3), it.getLong(4),
+                if (it.isNull(5)) null else it.getDouble(5), if (it.isNull(6)) null else it.getDouble(6), it.longOrNull(7)?.toInt(), it.getLong(8),
+            )
+        }.firstOrNull()
+
+        override suspend fun writeIfCurrent(row: SessionSummaryEntity, correctionCount: Int, revokedCount: Int) {
+            beforeWrite()
+            db.exec(
+                WRITE_SUMMARY_IF_CURRENT_SQL,
+                mapOf(
+                    "sessionId" to row.sessionId, "algorithmVersion" to row.algorithmVersion, "computedUtcMs" to row.computedUtcMs,
+                    "elapsedMs" to row.elapsedMs, "activeMs" to row.activeMs, "distanceM" to row.distanceM, "avgHr" to row.avgHr,
+                    "maxHr" to row.maxHr, "hrValidMs" to row.hrValidMs, "correctionCount" to correctionCount, "revokedCount" to revokedCount,
+                ),
             )
         }
     }
 
-    private fun withConnection(block: suspend (SQLiteConnection) -> Unit) = kotlinx.coroutines.test.runTest {
+    // --- SQLite helpers
+
+    private fun withDb(block: suspend (SQLiteConnection, SqlStore) -> Unit) = runTest {
         val connection = BundledSQLiteDriver().open(":memory:")
         try {
-            block(connection)
+            createFromSchema(connection, AppDatabase.VERSION)
+            block(connection, SqlStore(connection))
         } finally {
             connection.close()
         }
@@ -129,3 +316,35 @@ class SummaryRefreshTest {
             }
     }
 }
+
+/** SQLite numbers named parameters in order of first appearance; Room binds the same names. */
+private fun SQLiteStatement.bindNamed(sql: String, params: Map<String, Any?>) {
+    val names = Regex(":([A-Za-z_]+)").findAll(sql).map { it.groupValues[1] }.distinct().toList()
+    names.forEachIndexed { i, name ->
+        require(name in params) { "missing parameter $name" }
+        when (val v = params[name]) {
+            null -> bindNull(i + 1)
+            is String -> bindText(i + 1, v)
+            is Int -> bindLong(i + 1, v.toLong())
+            is Long -> bindLong(i + 1, v)
+            is Double -> bindDouble(i + 1, v)
+            else -> error("unsupported $v")
+        }
+    }
+}
+
+private fun SQLiteConnection.exec(sql: String, params: Map<String, Any?>) {
+    prepare(sql).use { st ->
+        st.bindNamed(sql, params)
+        st.step()
+    }
+}
+
+private fun <T> SQLiteConnection.query(sql: String, params: Map<String, Any?>, row: (SQLiteStatement) -> T): List<T> =
+    prepare(sql).use { st ->
+        st.bindNamed(sql, params)
+        buildList { while (st.step()) add(row(st)) }
+    }
+
+private fun SQLiteStatement.longOrNull(i: Int): Long? = if (isNull(i)) null else getLong(i)
+private fun SQLiteStatement.textOrNull(i: Int): String? = if (isNull(i)) null else getText(i)

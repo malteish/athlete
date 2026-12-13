@@ -90,7 +90,8 @@ enum class EventType {
     RECOVERY_START,
 }
 
-data class TimedEvent(val type: EventType, val utcMs: Long)
+/** [seq] is the session-wide sequence number shared with stored fixes; null where it is not known (tests, old callers). */
+data class TimedEvent(val type: EventType, val utcMs: Long, val seq: Long? = null)
 
 data class Interval(val startMs: Long, val endMs: Long) {
     val lengthMs: Long get() = endMs - startMs
@@ -98,26 +99,45 @@ data class Interval(val startMs: Long, val endMs: Long) {
 }
 
 /**
- * Intervals in which the session was actively recording, from its events in order.
- * An interval still open at the end is closed at [openEndMs] (now, for a running session) or dropped when null.
- * Negative intervals (clock anomalies across restarts) are dropped instead of being counted.
+ * An active interval with the sequence numbers of the events that opened and closed it (null: unknown or still
+ * open). A value belongs to it only if its time lies in [interval] and its sequence number lies between the two
+ * events. The sequence keeps an interruption boundary even when the wall clock went back across a process death, and
+ * the time keeps a late-delivered fix taken during a pause out of the following interval.
  */
-fun activeIntervals(events: List<TimedEvent>, openEndMs: Long? = null): List<Interval> {
-    val result = mutableListOf<Interval>()
-    var openStart: Long? = null
+data class ActiveSpan(val interval: Interval, val startSeq: Long? = null, val endSeq: Long? = null) {
+    fun contains(utcMs: Long, seq: Long?): Boolean =
+        utcMs in interval && (seq == null || ((startSeq == null || seq > startSeq) && (endSeq == null || seq < endSeq)))
+}
+
+/**
+ * Active spans of the session, from its events in order (see [activeIntervals]).
+ */
+fun activeSpans(events: List<TimedEvent>, openEndMs: Long? = null): List<ActiveSpan> {
+    val result = mutableListOf<ActiveSpan>()
+    var open: TimedEvent? = null
     for (event in events) {
         when (event.type) {
-            EventType.START, EventType.RESUME, EventType.CONTINUE -> if (openStart == null) openStart = event.utcMs
+            EventType.START, EventType.RESUME, EventType.CONTINUE -> if (open == null) open = event
             EventType.PAUSE, EventType.RECOVERY_START, EventType.STOP, EventType.INTERRUPTED -> {
-                openStart?.let { if (event.utcMs > it) result += Interval(it, event.utcMs) }
-                openStart = null
+                open?.let { if (event.utcMs > it.utcMs) result += ActiveSpan(Interval(it.utcMs, event.utcMs), it.seq, event.seq) }
+                open = null
             }
             else -> Unit
         }
     }
-    if (openStart != null && openEndMs != null && openEndMs > openStart) result += Interval(openStart, openEndMs)
+    open?.let { if (openEndMs != null && openEndMs > it.utcMs) result += ActiveSpan(Interval(it.utcMs, openEndMs), it.seq, null) }
     return result
 }
+
+/**
+ * Intervals in which the session was actively recording, from its events in order.
+ * An interval still open at the end is closed at [openEndMs] (now, for a running session) or dropped when null.
+ * Negative intervals (clock anomalies across restarts) are dropped instead of being counted.
+ */
+fun activeIntervals(events: List<TimedEvent>, openEndMs: Long? = null): List<Interval> = activeSpans(events, openEndMs).map { it.interval }
+
+/** Spans without sequence numbers: membership by time only. */
+fun List<Interval>.asSpans(): List<ActiveSpan> = map { ActiveSpan(it) }
 
 fun List<Interval>.totalMs(): Long = sumOf { it.lengthMs }
 

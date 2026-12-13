@@ -38,6 +38,26 @@ const val STALE_SUMMARIES_SQL = """
     ORDER BY s.start_utc_ms
 """
 
+/**
+ * Writes a summary row in one statement, only while the session exists and its corrections are unchanged since they
+ * were read (row count and revoked count; corrections are only appended or revoked). A deletion or a correction that
+ * commits between reading and writing therefore makes the write a no-op instead of leaving an orphan or stale row.
+ */
+const val WRITE_SUMMARY_IF_CURRENT_SQL = """
+    INSERT OR REPLACE INTO session_summary
+        (session_id, algorithm_version, computed_utc_ms, elapsed_ms, active_ms, distance_m, avg_hr, max_hr, hr_valid_ms)
+    SELECT :sessionId, :algorithmVersion, :computedUtcMs, :elapsedMs, :activeMs, :distanceM, :avgHr, :maxHr, :hrValidMs
+    WHERE EXISTS (SELECT 1 FROM session WHERE id = :sessionId)
+      AND (SELECT COUNT(*) FROM session_correction WHERE session_id = :sessionId) = :correctionCount
+      AND (SELECT COUNT(revoked_utc_ms) FROM session_correction WHERE session_id = :sessionId) = :revokedCount
+"""
+
+/** Marks a cached summary as outdated (version 0), so it is recomputed; used in every correction transaction. */
+const val INVALIDATE_SUMMARY_SQL = "UPDATE session_summary SET algorithm_version = 0 WHERE session_id = :sessionId"
+
+const val REVOKE_CORRECTION_SQL =
+    "UPDATE session_correction SET revoked_utc_ms = :utcMs WHERE id = :correctionId AND revoked_utc_ms IS NULL"
+
 @Dao
 interface SessionDao {
     @Insert
@@ -107,6 +127,25 @@ interface SessionDao {
     @Query(STALE_SUMMARIES_SQL)
     suspend fun staleFinishedSummaries(finishedState: String, version: Int): List<String>
 
+    /** See [WRITE_SUMMARY_IF_CURRENT_SQL]. */
+    @Query(WRITE_SUMMARY_IF_CURRENT_SQL)
+    suspend fun writeSummaryIfCurrent(
+        sessionId: String,
+        algorithmVersion: Int,
+        computedUtcMs: Long,
+        elapsedMs: Long,
+        activeMs: Long,
+        distanceM: Double?,
+        avgHr: Double?,
+        maxHr: Int?,
+        hrValidMs: Long,
+        correctionCount: Int,
+        revokedCount: Int,
+    )
+
+    @Query(INVALIDATE_SUMMARY_SQL)
+    suspend fun invalidateSummary(sessionId: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEvents(events: List<SessionEventEntity>)
 
@@ -171,8 +210,23 @@ interface SessionDao {
     @Query("SELECT *, rowid AS seq FROM session_correction WHERE session_id = :id ORDER BY rowid")
     fun observeCorrections(id: String): Flow<List<StoredCorrection>>
 
-    @Query("UPDATE session_correction SET revoked_utc_ms = :utcMs WHERE id = :correctionId AND revoked_utc_ms IS NULL")
+    @Query(REVOKE_CORRECTION_SQL)
     suspend fun revokeCorrection(correctionId: String, utcMs: Long): Int
+
+    /** Adds corrections and invalidates the cached summaries of their sessions in the same transaction. */
+    @Transaction
+    suspend fun insertCorrectionsInvalidating(rows: List<SessionCorrectionEntity>) {
+        insertCorrections(rows)
+        rows.map { it.sessionId }.distinct().forEach { invalidateSummary(it) }
+    }
+
+    /** Revokes a correction of [sessionId] and invalidates its cached summary in the same transaction. */
+    @Transaction
+    suspend fun revokeCorrectionInvalidating(sessionId: String, correctionId: String, utcMs: Long): Int {
+        val n = revokeCorrection(correctionId, utcMs)
+        if (n > 0) invalidateSummary(sessionId)
+        return n
+    }
 
     /** Sessions whose time span overlaps [startUtcMs, endUtcMs), for the duplicate hint of a manual entry. */
     @Query(
