@@ -846,4 +846,8 @@
     <string name="blind_reveal_blocked">Eine Notiz konnte nicht gespeichert werden, deshalb bleiben die Werte verborgen. Öffne die Notiz und speichere sie erneut oder verwirf den ungespeicherten Text.</string>
     <string name="blind_note_unsaved">Noch nicht gespeichert.</string>
     <string name="blind_note_discard">Ungespeicherten Text verwerfen</string>
+    <string name="explain_distance_bridged">Davon sind %1$d m über %2$d Empfangslücken als gerade Linie zwischen akzeptierten GPS-Fixen geschätzt. Das ist eine Schätzung: Der echte Weg ist meist länger, GPS-Fehler können auch etwas hinzufügen. Die Strecke behält diese Lücken als getrennte Abschnitte, darum kann ein GPX-Programm, das die Linie nachmisst, eine kürzere Summe zeigen.</string>
+    <string name="explain_distance_v2">Distanzfilter Version %1$d: Fixes mit schlechterer Genauigkeit als %2$d m und unplausible Sprünge werden verworfen; die Distanz wächst erst nach %3$d m Bewegung seit dem zuletzt gezählten Punkt, so zählt das meiste Zittern im Stand nicht (Abdriften um mehr als %3$d m kann trotzdem zählen); Pausen und Unterbrechungen werden nie überbrückt; über eine Empfangslücke von mehr als 15 s während der Aufzeichnung zählt die gerade Linie zwischen dem letzten akzeptierten Fix vor der Lücke und dem ersten akzeptierten danach, wenn das Tempo dafür für die Sportart plausibel ist. Ein individueller Fehler ist nicht bekannt; GPS-Distanzen weichen üblicherweise um einige Prozent ab.</string>
+    <string name="edit_recorded_distance">Aufgezeichnete Distanz (von der App bewahrt)</string>
+    <string name="edit_history_recorded_kept">Von der App bewahrt, weil die GPS-Daten sie nicht mehr ergeben; das Zurücknehmen einer Distanzkorrektur stellt sie wieder her.</string>
 </resources>

@@ -137,8 +137,9 @@ class RecordingEngine @Inject constructor(
 
         fun event(type: EventType, detail: String? = null, utcMs: Long = clock.nowUtcMs()) {
             val elapsed = clock.nowElapsedNanos()
-            events += TimedEvent(type, utcMs)
-            journal.append(Item.Event(SessionEventEntity(id, nextSeq(), type.name, utcMs, elapsed, detail)), elapsed)
+            val seq = nextSeq()
+            events += TimedEvent(type, utcMs, seq)
+            journal.append(Item.Event(SessionEventEntity(id, seq, type.name, utcMs, elapsed, detail)), elapsed)
         }
 
         fun onHealth(health: FlushHealth) {
@@ -261,9 +262,9 @@ class RecordingEngine @Inject constructor(
         val s = dao.session(id) ?: return@withSessionStart false
         val state = SessionState.valueOf(s.state)
         val next = SessionStateMachine.next(state, SessionCommand.CONTINUE) ?: return@withSessionStart false
-        val events = dao.events(id).mapNotNull { e -> runCatching { TimedEvent(EventType.valueOf(e.type), e.utcMs) }.getOrNull() }
+        val events = dao.events(id).mapNotNull { it.toTimed() }
         val sport = Sport.valueOf(s.sport)
-        val track = TrackBuilder.fromStored(sport, dao.locationFixes(id).map { it.toFix() }, activeIntervals(events))
+        val track = TrackBuilder.fromStored(sport, dao.locationFixes(id).map { it.toFix() }, activeSpans(events))
         track.breakSegment()
         val seq = maxOf(s.lastSeq, rawStore.maxSeq(id))
         val program = s.program?.let { runCatching { IntervalProgram.decode(it) }.getOrNull() }
@@ -453,7 +454,9 @@ class RecordingEngine @Inject constructor(
                     provider = l.provider ?: "gps",
                 )
                 a.journal.append(Item.Location(row), received)
-                a.track.add(row.toFix(), active = a.state == SessionState.RECORDING)
+                // Activity follows the fix's own time and sequence, not the state at delivery: a fix taken during a
+                // pause but delivered after the resume stays paused, exactly as when the track is rebuilt later.
+                a.track.add(row.toFix(), activeSpans(a.events, openEndMs = Long.MAX_VALUE))
                 if (a.gpsState != GpsState.OK) a.event(EventType.GPS_FIX, row.horizontalAccuracyM?.let { "accuracyM=$it" })
                 a.gpsState = GpsState.OK
                 _live.update {

@@ -5,6 +5,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import malteish.athlete.recording.Correction
 import malteish.athlete.recording.CorrectionField
 import malteish.athlete.recording.CorrectionLayer
@@ -96,13 +98,14 @@ class SessionEditing @Inject constructor(
 
     /** Adds a correction of [field]; [storedValue] must come from [CorrectionField.validate] or be null to clear. */
     suspend fun correct(sessionId: String, field: CorrectionField, storedValue: String?, nowUtcMs: Long) {
-        dao.insertCorrections(listOf(SessionCorrectionEntity(Uuid7.generate(nowUtcMs), sessionId, field.name, storedValue, nowUtcMs, null)))
+        val row = SessionCorrectionEntity(Uuid7.generate(nowUtcMs), sessionId, field.name, storedValue, nowUtcMs, null)
+        if (field == CorrectionField.DISTANCE_M) dao.insertDistanceCorrection(row, Uuid7.generate(nowUtcMs)) else dao.insertCorrectionsInvalidating(listOf(row))
         refreshSummary(sessionId)
     }
 
     /** Takes a correction back; the previous value applies again. */
     suspend fun revoke(sessionId: String, correctionId: String, nowUtcMs: Long) {
-        dao.revokeCorrection(correctionId, nowUtcMs)
+        dao.revokeCorrectionInvalidating(sessionId, correctionId, nowUtcMs)
         refreshSummary(sessionId)
     }
 
@@ -111,8 +114,12 @@ class SessionEditing @Inject constructor(
     /** Sessions overlapping the given time, offered as possible duplicates before saving (spec 3.3). */
     suspend fun overlapping(startUtcMs: Long, endUtcMs: Long): List<SessionEntity> = dao.overlapping(startUtcMs, endUtcMs)
 
-    private suspend fun refreshSummary(sessionId: String) {
-        val s = dao.session(sessionId) ?: return
+    /**
+     * Recomputes the summary right after the correction committed. Not cancellable, so leaving the screen cannot stop
+     * it halfway; should the process die first, the invalidated row shows no distance until the next start recomputes it.
+     */
+    private suspend fun refreshSummary(sessionId: String) = withContext(NonCancellable) {
+        val s = dao.session(sessionId) ?: return@withContext
         if (s.state == SessionState.FINISHED.name) summaries.store(sessionId)
     }
 }
