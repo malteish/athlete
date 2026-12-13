@@ -239,8 +239,15 @@ as `2`. A backup of an older version is
 migrated as usual, `formatVersion` stays 1.
 
 Schema version 12 (weekly quotas, decided 2026-12-13) added `plan_link.target_type` (`session` or `quota`; links of
-an older backup become `session`) and the table `plan_week`: one row per finished week of a plan, with its days and
-the weekly quotas it asked for (`content`, JSON). The workouts that counted in a finished week are rows of
-`plan_link`, also the automatic counts, which are stored when the week is stored. A backup is the only way this
-history travels: a plan export carries the current plan only. The reference check also requires every `plan_week`
-row to belong to a plan with revisions. `formatVersion` stays 1.
+an older backup become `session`) and the table `plan_week`: one row per finished week of a plan. Its `content`
+(JSON) is the read-only record of that week: `planId`, `start`, `end`, the quotas it asked for with their wording and
+template name, `counts` (each workout that counted: `kind`, `id`, `localDate`, the quota's internal ID and
+`countedBy`), `pausedDays`, and `notOwed` (quotas a workout was assigned to that no longer applied that week).
+Automatic counts live only in `content`; `plan_link` holds what the user started from or assigned, and revoked rows
+for "do not count". Before writing a backup the app stores every week that has ended. A backup is the only way this
+history travels: a plan export carries the current plan only. The migration from version 11 to 12 also removes
+`plan_link` rows whose workout no longer exists. A restore refuses a backup where a `plan_week` row does not belong to
+a plan with revisions, where weeks of one plan overlap, where `content` cannot be read or names another plan, start
+or end than its row, where a week is longer than seven days or a count or paused day lies outside it, where a count
+names a quota the week does not have or a workout is counted twice, where a `plan_link` names a workout that does not
+exist, or where a workout has more than one link in force. `formatVersion` stays 1.

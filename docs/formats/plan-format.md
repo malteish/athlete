@@ -150,7 +150,12 @@ Clear matches, counted automatically:
 
 A workout counts once. When it matches several quotas, a quota that still needs workouts that week goes
 first, and among those a quota with a template or sport goes before one without; then the plan, then
-list position.
+list position. So a full quota with a template never blocks an open one without, and when all are full
+the extra workout goes to the quota with a template or sport.
+
+A finished week is stored in the app as it was (its quotas, what counted and its paused days). A
+later import of the plan never changes it; only the user's own actions on that week's workouts or
+days do (spec 3.4). A quota added in the app always gets a key that the plan never used before.
 
 | Field | Required | Type | Meaning |
 |---|---|---|---|
