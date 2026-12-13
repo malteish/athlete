@@ -5,6 +5,8 @@ import java.time.ZoneId
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import malteish.athlete.data.MorningListRow
+import malteish.athlete.morning.NoteFields
+import malteish.athlete.morning.NoteHistory
 import malteish.athlete.plan.TableCsv
 import org.junit.Test
 
@@ -94,6 +96,28 @@ class BlindComparisonTest {
         // Not taken blind: its note is an ordinary note; a formula-like note is guarded.
         // Its rating likewise, with the time it was given.
         assertEquals("2027-03-01,08:00,1,valid,false,52,54.6,4,not_enough_data,false,,,'=formula?,,,,3,2027-03-01 08:10", lines[9])
+    }
+
+    @Test
+    fun aNoteChangedBackOrClearedLaterIsALaterChangeByItsTime() {
+        val rows = listOf(
+            // Written "A" blind, changed to "B" and back to "A" after the values could be seen.
+            row("back", 0, 7, blind = true, blindNote = "A", note = "A", blindNoteUtcMs = ms(0, 7, 4), noteEditedUtcMs = ms(3, 9)),
+            // Written "A" blind, cleared afterwards.
+            row("cleared", 1, 7, blind = true, blindNote = "A", note = null, blindNoteUtcMs = ms(1, 7, 4), noteEditedUtcMs = ms(4, 9)),
+            // Written "A" blind, unchanged.
+            row("kept", 2, 7, blind = true, blindNote = "A", note = "A", blindNoteUtcMs = ms(2, 7, 4)),
+        )
+        val table = BlindComparison.table(rows, today = day0.plusDays(5), zone = zone)
+        fun col(name: String) = table.columns.indexOfFirst { it.name == name }
+        val cells = listOf("note_written_blind", "note_later", "note_later_at")
+        // Changed back: the later note is given with its time, so it does not read as unchanged …
+        assertEquals(listOf("A", "A", "2027-03-04 09:00"), cells.map { table.rows[0][col(it)] })
+        // … cleared: an empty later note with a time …
+        assertEquals(listOf("A", null, "2027-03-05 09:00"), cells.map { table.rows[1][col(it)] })
+        // … unchanged: neither.
+        assertEquals(listOf("A", null, null), cells.map { table.rows[2][col(it)] })
+        assertEquals(NoteHistory.BlindThenChanged("A", ms(0, 7, 4), "A", ms(3, 9)), NoteHistory.of(NoteFields("A", "A", ms(0, 7, 4), ms(3, 9)), blindMeasurement = true))
     }
 
     @Test

@@ -53,7 +53,13 @@ week_start,run [min],walk [min],aerobic [min],endurance_sessions [count],strengt
 
 The `morning-notes` view (morning measurement, blind mode) has one row per measurement attempt, oldest first;
 figures that are not valid are empty. `note_written_blind` is the note as written while the values were hidden;
-`note_later` is the note as changed afterwards (for a measurement not taken blind: its note). The `feeling_*`
+`note_later` is the note as changed afterwards (for a measurement not taken blind: its note). Whether the note was
+changed later is decided by its time: with a `note_later_at`, `note_later` is the note from then on – also when it was
+changed back to the blind note – and empty only when the note was cleared then; without one, nothing changed after
+the values could be seen. For a measurement not taken blind, `note_later_at` is when its note was last changed, if
+known. In files written by v0.7.0, an empty `note_later` with a `note_later_at` can mean either that the note was
+cleared then or that it was changed back to the blind note (v0.7.0 left the cell empty for both); a fresh export
+resolves it. The `feeling_*`
 columns do the same for the 5-point feeling rating (1 very bad, 2 bad, 3 okay, 4 good, 5 very good); an empty
 cell means no rating, never the middle point. Whether the rating was changed later is decided by its time: with a
 `feeling_later_at`, `feeling_later` is the rating from then on – also when it was changed back to the blind rating –

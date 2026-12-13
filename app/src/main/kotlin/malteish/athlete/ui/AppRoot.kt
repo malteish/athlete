@@ -39,9 +39,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
+import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.hidesValues
 import malteish.athlete.ui.morning.MorningMeasureScreen
 import malteish.athlete.ui.morning.MorningNotesScreen
@@ -270,7 +272,12 @@ fun rememberNavigator(): Navigator {
 fun AppRoot(app: AppViewModel, navigator: Navigator, openLiveRequests: Int, openMorningRequests: Int = 0) {
     // HRV blind mode (spec 3.11): one value for the whole app; hidden while the setting loads.
     val blind by app.hrvBlind.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalHrvHidden provides blind.hidesValues) {
+    // A setting that could not be read yet is read again whenever the app comes to the front (besides its own retries).
+    LifecycleStartEffect(blind) {
+        if (blind == BlindMode.Loading) app.readBlindAgain()
+        onStopOrDispose { }
+    }
+    CompositionLocalProvider(LocalHrvHidden provides blind.hidesValues, LocalBlindMode provides blind) {
         AppContent(app, navigator, openLiveRequests, openMorningRequests)
     }
 }
@@ -383,7 +390,8 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route) 
                 Route.Data -> DataScreen(app)
                 Route.Live -> Unit
                 Route.Morning -> MorningMeasureScreen(viewModel(), navigator)
-                is Route.MorningResult -> MorningResultScreen(route.id, viewModel(), onDeleted = { navigator.back() })
+                // Closed once, whether deleted here (the button) or noticed as gone (also deleted elsewhere).
+                is Route.MorningResult -> MorningResultScreen(route.id, viewModel(), onDeleted = { if (navigator.current == route) navigator.back() })
                 Route.MorningTrend -> MorningTrendScreen(viewModel(), navigator)
                 Route.MorningProtocol -> MorningProtocolScreen(viewModel(), onDone = { navigator.back() })
                 Route.MorningNotes -> MorningNotesScreen(viewModel(), viewModel())

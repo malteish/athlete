@@ -57,6 +57,9 @@ class MorningService : Service() {
             return START_NOT_STICKY
         }
         when (intent?.action) {
+            // Started only by MorningEngine.requestStart, which refuses while the blind-mode setting is unread; Android
+            // still needs the foreground call once the service is started, so engine.start() refuses again at once
+            // (never waiting for the read) and the service stops.
             ACTION_START -> if (!running) {
                 if (enterForeground()) {
                     running = true

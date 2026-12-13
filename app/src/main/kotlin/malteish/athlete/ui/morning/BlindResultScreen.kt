@@ -21,7 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -29,16 +30,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 import malteish.athlete.R
 import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.BlindNotes
 import malteish.athlete.morning.BlindReason
 import malteish.athlete.morning.BlindResultView
 import malteish.athlete.morning.MeasurementState
+import malteish.athlete.morning.NoteEditorView
 import malteish.athlete.morning.NoteStatus
-import malteish.athlete.morning.NoteWrite
 import malteish.athlete.morning.hidesValues
-import malteish.athlete.morning.noteStatus
 import malteish.athlete.ui.BlindPlaceholder
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.LocalNavigator
@@ -54,14 +55,18 @@ import malteish.athlete.ui.rememberKeepAboveKeyboard
 @Composable
 fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
     val view by produceState<BlindResultView?>(null, id) { value = vm.blindView(id) }
+    // The row as stored now, so the editor and picker compare with what was saved since the screen opened.
+    val row by remember(id) { vm.observedRow(id) }.collectAsStateWithLifecycle(ObservedRow.Pending)
+    if (row == ObservedRow.Deleted) {
+        DeletedMeanwhile(onDeleted)
+        return
+    }
     val v = view
     if (v == null) {
         Muted("…", Modifier.padding(16.dp))
         return
     }
-    // The row as stored now, so the editor and picker compare with what was saved since the screen opened.
-    val row by remember(id) { vm.measurement(id) }.collectAsStateWithLifecycle(null)
-    val m = row ?: v.measurement
+    val m = (row as? ObservedRow.Present)?.row ?: v.measurement
     val zone = runCatching { ZoneId.of(m.timeZone) }.getOrDefault(ZoneId.systemDefault())
     val navigator = LocalNavigator.current
     val mode by vm.blind.collectAsStateWithLifecycle()
@@ -91,17 +96,18 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
             when {
                 // A reveal is storing what was given; nothing more is taken until the values show (or it fails).
                 revealing -> Text(stringResource(R.string.blind_revealing), style = MaterialTheme.typography.bodyMedium)
-                mode == BlindMode.Loading -> Unit
+                mode == BlindMode.Loading || mode == BlindMode.Unreadable -> Unit
                 BlindNotes.stillBlind(m.blindPeriod, mode) -> Muted(stringResource(R.string.blind_note_hint))
                 else -> Muted(stringResource(R.string.blind_note_hint_not_blind))
             }
             // This screen hides the values, so what it hands over is always tagged as given under hidden values; in a
-            // frame where the setting already reads "off" (just before the normal screen replaces this one) that tag
-            // no longer matches and the writer declines it.
+            // frame where the setting already reads "off" (just before the normal screen replaces this one) it is
+            // tagged as "not known", which the writer never takes.
             val under = if (mode.hidesValues) mode else BlindMode.Loading
-            val readOnly = revealing || !mode.hidesValues
+            // Nothing is typed or tapped while the setting is not known (it lasts a moment at a cold start).
+            val readOnly = revealing || mode == BlindMode.Loading || !mode.hidesValues
             FeelingPicker(id, m.feeling, vm, under = under, readOnly = readOnly)
-            NoteEditor(id, m.note, vm, under = under, saveOnLeave = true, readOnly = readOnly, minLines = 3)
+            NoteEditor(id, m.note, vm, under = under, readOnly = readOnly, minLines = 3, onDeleted = onDeleted)
         }
         SectionCard(stringResource(R.string.morning_figures)) { BlindPlaceholder() }
         v.protocol?.let { p ->
@@ -130,18 +136,16 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
 }
 
 /**
- * The note field with an explicit save. The field holds what the user typed; only the user changes it (on first
- * composition it starts from the latest submission still known to the writer, else the stored note), except
- * "discard", which puts the stored note [stored] back. The status line comes from the writer's outcome of this
- * editor's latest submission ([noteStatus]): saving, saved, or failed with "save" (retry) and "discard unsaved
- * text". The draft survives rotation and process death (saved state); a write still running when the process ends is
- * lost (documented limit). Notes are handed over with the mode the screen shows ([under]), which decides whether they
- * count as blind.
- *
- * With [saveOnLeave] (the blind screen) the field is handed to the writer as the user types ([BlindNoteWriter.draft]),
- * so a reveal stores it as blind before any value shows; input the writer does not take (admission closed by a
- * reveal, or a screen left over) is not put into the field. Text not handed over yet is saved when the screen is
- * left. [readOnly]: shown, but takes no input (while the values are about to be shown).
+ * The note field with an explicit save, drawn from a [NoteEditorView]: a view of the writer's one note session of
+ * this measurement, which holds the text and the rules (so a rotation or a second screen shows the same text). The
+ * status line comes from that session: saving, saved, not saved, or failed with "save" (retry) and "discard unsaved
+ * text", which sets the text back to the stored note only once the writer has dropped the failed write. Saved state
+ * keeps the field text for one purpose: after the app was restarted, text that is not stored is offered to the writer
+ * again (shown as not saved until it is taken). A write still running when the process ends is lost (documented
+ * limit). Input is handed over with the mode the screen shows ([under]), which decides whether it counts as blind;
+ * typed under hidden values it is handed over by a reveal, and when the screen is left, without a tap on save. Input
+ * the writer does not take (admission closed by a reveal, a screen left over, or the setting not read yet) is not
+ * put into the field. [readOnly]: shown, but takes no input. [onDeleted]: the measurement no longer exists.
  */
 @Composable
 fun NoteEditor(
@@ -149,75 +153,65 @@ fun NoteEditor(
     stored: String?,
     vm: MorningViewModel,
     under: BlindMode,
-    saveOnLeave: Boolean,
     readOnly: Boolean = false,
     minLines: Int = 1,
+    onDeleted: () -> Unit = {},
 ) {
-    val writes by vm.noteWrites.collectAsStateWithLifecycle()
-    val write = writes[id]
-    // Only a submission that is not stored yet (still saving, or failed) is taken up again; a stored one is in [stored],
-    // in the form storage keeps it (trimmed, empty as none).
-    val open = write?.takeIf { it.status == NoteWrite.Status.SAVING || it.status == NoteWrite.Status.FAILED }
-    var note by rememberSaveable(id) { mutableStateOf(if (open != null) open.text.orEmpty() else stored.orEmpty()) }
-    // The last text handed to the writer: what the field is compared with to know whether anything is new.
-    var submitted by rememberSaveable(id) { mutableStateOf(note) }
-    var latest by remember(id) { mutableStateOf(open?.seq) }
-    val shownUnder by rememberUpdatedState(under)
-    val storedNow by rememberUpdatedState(stored.orEmpty())
-    if (saveOnLeave) {
-        DisposableEffect(id) {
-            // The writer knows the field from the start (also text restored after the app was restarted).
-            vm.noteDraft(id, note, submitted, shownUnder)
-            onDispose { vm.closeNoteDraft(id) }
-        }
+    // Only the field text goes into saved state, and it is read only when the writer has no session (process ended).
+    val editor = rememberSaveable(
+        id,
+        saver = Saver<NoteEditorView, String>(
+            save = { it.saved },
+            restore = { vm.openNoteEditor(id, stored = stored, restored = it) },
+        ),
+    ) { vm.openNoteEditor(id, stored = stored, restored = null) }
+    DisposableEffect(editor) { onDispose { editor.close() } }
+    // Restored text not taken yet is offered again whenever the mode shown or the admission changes.
+    val admission by vm.noteAdmission.collectAsStateWithLifecycle()
+    LaunchedEffect(editor, under, admission) { editor.show(under) }
+    if (editor.deleted) {
+        LaunchedEffect(editor) { onDeleted() }
+        Muted(stringResource(R.string.morning_deleted_meanwhile))
+        return
     }
-    // A draft the writer handed over itself (at a reveal) counts as this editor's latest submission.
-    LaunchedEffect(write) {
-        val w = write ?: return@LaunchedEffect
-        val mine = latest
-        if ((mine == null || w.seq > mine) && w.status != NoteWrite.Status.DISCARDED && w.text.orEmpty() == note) {
-            latest = w.seq
-            submitted = note
-        }
-    }
-    fun save() {
-        val seq = vm.saveNote(id, note, shownUnder) ?: return
-        submitted = note
-        latest = seq
-    }
+    val scope = rememberCoroutineScope()
+    val locked = readOnly || editor.discarding
     OutlinedTextField(
-        value = note,
-        onValueChange = { if (!saveOnLeave || vm.noteDraft(id, it, submitted, shownUnder)) note = it },
+        value = editor.field,
+        onValueChange = { editor.type(it, under) },
         modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard(below = 56.dp)),
         placeholder = { Text(stringResource(R.string.morning_note_hint)) },
         minLines = minLines,
-        readOnly = readOnly,
+        readOnly = locked,
     )
-    when (noteStatus(note, stored.orEmpty(), latest, write)) {
+    when (editor.status) {
         NoteStatus.FAILED -> {
             Text(stringResource(R.string.blind_note_failed), color = MaterialTheme.colorScheme.error)
             // Wraps, so both buttons fit with large fonts on a narrow screen.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { save() }, enabled = !readOnly) { Text(stringResource(R.string.morning_note_save)) }
+                Button(onClick = { editor.save(under) }, enabled = !locked) { Text(stringResource(R.string.morning_note_save)) }
                 TextButton(
-                    onClick = {
-                        // Really discarded: the field shows the stored note again and nothing of the text is saved later.
-                        vm.discardNote(id, storedNow)
-                        note = storedNow
-                        submitted = storedNow
-                    },
-                    enabled = !readOnly,
+                    // Really discarded only when the writer says so; otherwise the field stays and shows the outcome.
+                    onClick = { scope.launch { editor.discard() } },
+                    enabled = !locked,
                 ) { Text(stringResource(R.string.blind_note_discard)) }
             }
         }
         NoteStatus.SAVING -> Muted(stringResource(R.string.blind_note_saving))
         NoteStatus.UNSAVED -> {
             Muted(stringResource(R.string.blind_note_unsaved))
-            Button(onClick = { save() }, enabled = !readOnly) { Text(stringResource(R.string.morning_note_save)) }
+            Button(onClick = { editor.save(under) }, enabled = !locked) { Text(stringResource(R.string.morning_note_save)) }
         }
         NoteStatus.SAVED -> Muted(stringResource(R.string.blind_note_saved))
         NoteStatus.NONE -> Unit
     }
+}
+
+/** The measurement shown was deleted meanwhile (here or elsewhere): says so and closes the screen. */
+@Composable
+fun DeletedMeanwhile(onDeleted: () -> Unit) {
+    LaunchedEffect(Unit) { onDeleted() }
+    Muted(stringResource(R.string.morning_deleted_meanwhile), Modifier.padding(16.dp))
 }
 
 fun blindReasonText(reason: BlindReason?): Int = when (reason) {

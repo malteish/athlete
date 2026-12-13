@@ -73,7 +73,7 @@ fun MorningTodayCard(navigator: Navigator, vm: MorningViewModel = viewModel()) {
             Button(onClick = { navigator.push(Route.Morning) }) { Text(stringResource(R.string.morning_measure)) }
             OutlinedButton(onClick = { navigator.push(Route.MorningTrend) }) { Text(stringResource(R.string.morning_trend_title)) }
         }
-        BlindModeSwitch(hidden, vm::setBlind, withHint = false)
+        BlindModeSwitch(vm::setBlind, withHint = false)
     }
 }
 

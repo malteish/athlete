@@ -38,6 +38,7 @@ import malteish.athlete.hrv.RrCorrectionParams
 import malteish.athlete.morning.BlindMode
 import malteish.athlete.morning.MeasurementState
 import malteish.athlete.morning.MorningDetails
+import malteish.athlete.morning.NoteHistory
 import malteish.athlete.ui.ChoiceChip
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.LocalHrvHidden
@@ -65,7 +66,11 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
     var details by remember(id) { mutableStateOf<MorningDetails?>(null) }
     LaunchedEffect(id) { details = vm.details(id) }
     // The note and rating lines follow the row as stored, whatever wrote it and whichever submission it was.
-    val row by remember(id) { vm.measurement(id) }.collectAsStateWithLifecycle(null)
+    val row by remember(id) { vm.observedRow(id) }.collectAsStateWithLifecycle(ObservedRow.Pending)
+    if (row == ObservedRow.Deleted) {
+        DeletedMeanwhile(onDeleted)
+        return
+    }
     val d = details
     if (d == null) {
         Muted("…", Modifier.padding(16.dp))
@@ -157,7 +162,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
                 OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
             }
         }
-        val notes = row ?: d.measurement
+        val notes = (row as? ObservedRow.Present)?.row ?: d.measurement
         // This screen shows the values, so what is given here is an ordinary note or rating (under Off).
         SectionCard(stringResource(R.string.blind_note_title)) {
             BlindFeelingLines(notes, zone)
@@ -165,7 +170,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
         }
         SectionCard(stringResource(R.string.morning_note)) {
             BlindNoteLines(notes, zone)
-            NoteEditor(id, notes.note, vm, under = BlindMode.Off, saveOnLeave = false)
+            NoteEditor(id, notes.note, vm, under = BlindMode.Off, onDeleted = onDeleted)
         }
         Muted(stringResource(R.string.morning_versions, RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION, BaselineParams.VERSION))
         OutlinedButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.morning_delete)) }
@@ -186,17 +191,30 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
     }
 }
 
-/** For a measurement taken blind: the note as written blind and, if it changed since, when (spec 3.11). */
+/**
+ * For a measurement taken blind: the note as written blind and whether and when it was changed or cleared after the
+ * values could be seen, or written only then (spec 3.11). Decided by the edit time, like the rating ([NoteHistory]).
+ */
 @Composable
 private fun BlindNoteLines(m: malteish.athlete.data.MorningMeasurementEntity, zone: ZoneId) {
     if (m.blindPeriod == null) return
     Muted(stringResource(R.string.blind_taken))
-    val at = m.blindNoteUtcMs ?: return
-    if (m.note != m.blindNote) {
-        Text(stringResource(R.string.blind_note_original, Format.dateTime(at, zone), m.blindNote ?: "–"), style = MaterialTheme.typography.bodyMedium)
-        m.noteEditedUtcMs?.let { Muted(stringResource(R.string.blind_note_edited, Format.dateTime(it, zone))) }
-    } else {
-        Muted(stringResource(R.string.blind_note_unchanged, Format.dateTime(at, zone)))
+    when (val h = NoteHistory.of(m)) {
+        NoteHistory.None, is NoteHistory.Plain -> Unit
+        is NoteHistory.BlindOnly -> Muted(stringResource(R.string.blind_note_unchanged, Format.dateTime(h.blindUtcMs, zone)))
+        is NoteHistory.BlindThenChanged -> {
+            Text(stringResource(R.string.blind_note_original, Format.dateTime(h.blindUtcMs, zone), h.blind), style = MaterialTheme.typography.bodyMedium)
+            Muted(stringResource(R.string.blind_note_edited, Format.dateTime(h.editedUtcMs, zone)))
+        }
+        is NoteHistory.BlindThenCleared -> {
+            Text(stringResource(R.string.blind_note_original, Format.dateTime(h.blindUtcMs, zone), h.blind), style = MaterialTheme.typography.bodyMedium)
+            Muted(stringResource(R.string.blind_note_cleared, Format.dateTime(h.clearedUtcMs, zone)))
+        }
+        is NoteHistory.AfterReveal -> Muted(
+            h.editedUtcMs?.let { stringResource(R.string.blind_note_after_at, Format.dateTime(it, zone)) }
+                ?: stringResource(R.string.blind_note_after),
+        )
+        is NoteHistory.ClearedAfterReveal -> Muted(stringResource(R.string.blind_note_cleared_after, Format.dateTime(h.clearedUtcMs, zone)))
     }
 }
 

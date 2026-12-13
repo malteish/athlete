@@ -786,6 +786,9 @@
     <string name="blind_mode">Hide HRV values (blind mode)</string>
     <string name="blind_mode_hint">Hides every value from the morning measurement and the heart-rate variability of sessions, so the numbers do not shape how you feel. Measurements are still taken and saved as usual. Values you applied to your zones earlier stay visible; no new value from the morning measurement is offered while blind mode is on. Exports of morning values are only offered while blind mode is off. Backups contain all values.</string>
     <string name="blind_hidden">Hidden – blind mode is on</string>
+    <string name="blind_hidden_loading">Hidden – the blind-mode setting is still loading</string>
+    <string name="morning_wait_for_setting">Start is possible once the blind-mode setting has been read.</string>
+    <string name="morning_deleted_meanwhile">This measurement was deleted. Nothing more was saved for it.</string>
     <string name="blind_off_title">Show values again?</string>
     <string name="blind_off_text">This reveals all values at once, also those of measurements taken blind. Notes already saved stay as written; later changes are marked as such.</string>
     <string name="blind_off_confirm">Show values</string>
@@ -812,6 +815,11 @@
     <string name="blind_note_unchanged">Written blind (%1$s), unchanged since.</string>
     <string name="blind_table_note">Written blind: %1$s</string>
     <string name="blind_table_later">Changed later: %1$s</string>
+    <string name="blind_note_cleared">Cleared later, on %1$s, after the values could be seen.</string>
+    <string name="blind_note_after">Written after the values could be seen.</string>
+    <string name="blind_note_after_at">Written after the values could be seen; last changed on %1$s.</string>
+    <string name="blind_note_cleared_after">Written after the values could be seen, then cleared on %1$s.</string>
+    <string name="blind_table_cleared">Note cleared later.</string>
     <string name="blind_compare_title">Measurements and notes</string>
     <string name="blind_compare_open">Compare with notes</string>
     <string name="blind_compare_intro">Every measurement attempt beside the note and the feeling rating you gave. What you gave in blind mode is shown as given; later changes appear separately.</string>
@@ -874,7 +882,7 @@
     <string name="feeling_blind_changed">Changed on %1$s, after the blind period of this measurement had ended, to: %2$s</string>
     <string name="feeling_blind_cleared">Cleared on %1$s, after the blind period of this measurement had ended.</string>
     <string name="feeling_given_after">Given after the blind period of this measurement had ended.</string>
-    <string name="feeling_given_after_at">Given on %1$s, after the blind period of this measurement had ended.</string>
+    <string name="feeling_given_after_at">Given after the blind period of this measurement had ended; last changed on %1$s.</string>
     <string name="feeling_table_cleared">Feeling, cleared later.</string>
     <string name="feeling_table_after">Feeling, given after the blind period: %1$s</string>
     <string name="blind_note_hint_not_blind">This measurement is not part of the blind period that is running now (it was taken before it, or restored from a backup). A rating or note given now is saved as an ordinary, later one, not as given blind.</string>

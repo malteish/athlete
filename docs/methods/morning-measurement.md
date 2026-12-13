@@ -63,7 +63,11 @@ carries its words, so nothing depends on colour, and the selected point is annou
 
 ## Procedure
 
-1. The measurement can start when the strap sends heart rate and no training session is recording. The app keeps
+1. The measurement can start when the strap sends heart rate, no training session is recording and the blind-mode
+   setting has been read (a measurement belongs to the blind period it is taken in; until the setting is read, Start
+   is disabled with a reason, and the engine's start entry point refuses at once – before the foreground service
+   starts, the shared recording-start lock is taken or the app is marked as recording; the start never waits for the
+   read). Start and window times are taken only after everything the start waited for. The app keeps
    the strap connected while it runs; ECG and accelerometer are not streamed.
 2. Settling: everything received is stored but not analysed. If more than 10 % of the intervals judged so far
    need correcting (`STRAP_CHECK_PERCENT`), the screen suggests checking the strap.
@@ -103,8 +107,12 @@ Today. Switching it off asks first, because it shows every value at once.
   same short reasons appear on the Today card and in the trend table. Below the result "How do you feel?": the
   5-point feeling rating (saved at each tap) and the note; note text not yet saved is also saved when the screen is
   left.
-- **Until the setting has been read** (cold start, also when opened from the notification), values are hidden.
-  Each view model hands the screens stripped data while values are hidden (`withoutValues`), and every screen goes
+- **Until the setting has been read** (cold start, also when opened from the notification), values are hidden,
+  the switch and the Start button are disabled and the rating scale and note field take no input: nothing is accepted
+  that could not be classified yet. The placeholder then says the setting is still loading, not that blind mode is on. A read that fails is not taken as a value: it is retried after a short wait that grows (0.25 s,
+  doubling, at most 30 s) and whenever the app comes to the front, and until it succeeds the same holds. A value
+  that was read but is not one the app knows ("unreadable") also hides values; there is no blind period then, notes
+  and ratings are ordinary ones, and the switch works. Each view model hands the screens stripped data while values are hidden (`withoutValues`), and every screen goes
   through one gate (`HrvValues`), so a forgotten gate has no figure to show.
 - **Zones.** A resting heart rate taken over into a zone set earlier was seen and chosen then; it is an ordinary
   profile value and stays visible (zones, the TRIMP explanation). While blind mode is on the zone editor offers no
@@ -116,40 +124,61 @@ Today. Switching it off asks first, because it shows every value at once.
   unseen again.
 - **Notes and ratings given blind are kept.** While a measurement is unseen, every saved note is also its *blind
   note*, with the time – adding to it or clearing it included. From the moment its values could be seen the blind
-  note is frozen; editing changes only the current note and records when. The feeling rating follows the same rule
+  note is frozen; editing changes only the current note and records when. Whether a note or rating was changed later
+  is decided by that time, not the content: changed back to the blind note is still a later change (detail, list and
+  comparison say so). The feeling rating follows the same rule
   (*blind rating*, its time, a later change with its time; one shared implementation in `BlindNotes`).
 - **Saving notes and ratings.** Note and rating writes go through one ordered queue (ratings are written
   separately from notes, by the same rules): writes finish in the order they were made, and "saved" appears only
   after the note is stored (a failure says so and keeps the text). Whether a note or rating counts as blind is decided
   when the screen hands it over, from what that screen showed, never from the mode when the write runs. Given on a
-  screen hiding the values, it is taken only while the blind period that screen showed is still running and no reveal
-  is under way; it is then blind if the measurement belongs to that period. A measurement of an earlier period (or a
+  screen hiding the values, it is taken only while the mode that screen showed (the blind period, or the unreadable
+  setting) is still current and no reveal is under way; it is then blind if the measurement belongs to that period. A measurement of an earlier period (or a
   restored one) gets an ordinary, later note or rating even while values are hidden, and with an unreadable setting
   there is no running period, so what is given is stored as an ordinary note. A note or rating from a screen left
   over from before a reveal or from an earlier period is declined: nothing is stored and the screen shows what is
-  stored. Given on a screen showing the values, it is an ordinary, later one. The blind note editor hands its text to
-  the writer as it is typed (in memory only), so the writer always knows what is on screen; input it does not take is
-  not put into the field. Leaving the screen saves text not handed over yet. Saving the same text or rating again
+  stored. Given on a screen showing the values, it is an ordinary, later one. Each measurement has exactly
+  one note editing session, held by the writer (`NoteSession`), not by a screen: its text, what is stored or in
+  flight, whether it is unsaved, failed or being discarded. Every note field of that measurement – also one
+  recreated after rotation – is a view of it (`NoteEditorView`): it shows the session's text and status and sends
+  typing, save, retry and discard to it, so two views always show the same text and there are no per-editor drafts.
+  Typing is taken into the session only if the writer admits it; input it does not take is not put into the field.
+  Text typed under hidden values is a blind draft: a reveal stores it, and so does leaving the last view of the
+  measurement. A failed write is kept per session (and per rating) until something newer of that note is stored or
+  it is discarded; it blocks a reveal until then. Saved instance state is used only after the app process ended,
+  when the writer has no session: restored text that differs from the stored note is offered to the new session as
+  an unsaved draft. While the writer does not admit it (setting not read yet, a reveal under way) the view keeps it,
+  shows it as not saved, and offers it again at every change of the mode shown and of admission (a counter that
+  grows at every change, `admission`), also after a reveal failed; a view closed before that parks it for the next
+  view of the measurement in the same process, and a reveal hands parked text over itself (stored before any value
+  shows; a failure blocks the reveal). While a discard runs, the field text is not put into saved instance state, so a
+  screen recreated after the discard finished shows the stored note. A write to a measurement that no longer exists stores nothing, is
+  not reported as stored (status "deleted", for notes and ratings), drops the session, does not block a reveal, and
+  the result screen says the measurement was deleted and closes. Saving the same text or rating again
   after a failure is a retry and keeps the classification and time of the failed attempt. The editor shows the
-  writer's state of its note, also when opened again: saving, saved, or failed with "save" to retry and "discard
-  unsaved text", which puts the stored note back into the field, so nothing of the discarded text is saved later. A
+  session's state, also when opened again: saving, saved, or failed with "save" to retry and "discard
+  unsaved text". The writer refuses a discard while a reveal is under way or a write of that note is still running
+  (it may yet store the text; the editor then shows its outcome); otherwise it drops the failed write and only then sets the session's text to the note as then
+  stored – what every view, also one recreated meanwhile, shows – so nothing of the discarded text is saved later. A
   rating that could not be saved says so under the scale, with "save rating again" and "discard unsaved rating". The
   scale keeps no unsaved pick across a restart of the app: it then shows the rating as stored, as it does after
-  "discard". A second quick tap is compared with the first tap, not with what was drawn before it. The detail's
+  "discard". Whether a tap changes anything is decided by the writer, at once and against its own latest state (also a
+  rating it has just stored), so a quick second tap is compared with the first one, not with what was drawn or read
+  before it. The detail's
   "rated blind / changed later" lines follow the stored row.
 - **Showing the values (the reveal).** Switching blind mode off is one ordered operation, bound to the blind period
-  (or the unreadable setting) it was asked for: (1) it closes admission – the blind screen says the values are about
-  to be shown and takes no more input; (2) text in the blind note editor not saved yet is handed over, as given
-  blind; (3) it waits until everything taken is stored, retrying failed writes – if one still fails, the values stay
+  (or the unreadable setting) shown when the confirmation was opened: (1) it closes admission – the blind screen says
+  the values are about to be shown and takes no more input; (2) every note session holding text typed under hidden values and not saved yet
+  hands it over, as given blind; (3) it waits until everything taken is stored, retrying failed writes – if one still fails, the values stay
   hidden, input is possible again and a message says a note or rating could not be saved; (4) only then is `off`
   stored, once, and the values shown – if that fails, they stay hidden and the message says the setting could not be
   saved. Nothing is written back afterwards, so `off` is never stored while something taken under hidden values is
-  neither stored nor discarded: after an app restart at any point before (4) blind mode is still on. A reveal asked
-  for a period that is no longer current (blind mode switched on again meanwhile, or an earlier reveal already showed
-  the values) does nothing; one asked for before the setting was read at app start applies to the setting as read;
-  switching on while a reveal runs waits for it. The one loss: a write still pending, or
-  editor text, when the app process ends is not kept (only the editor's draft, where Android restores it) – blind
-  mode is then still on after the restart. A backup copies the database as committed, so it holds `off` only after
+  neither stored nor discarded: after an app restart at any point before (4) blind mode is still on. Every switch
+  request carries the mode shown when the user asked (for switching off: when the confirmation was opened); one whose
+  mode is no longer current (blind mode switched on again meanwhile, or an earlier reveal already showed the values)
+  does nothing, and a confirmation left open across such a change is closed. No request is taken before the setting
+  has been read. Switching on while a reveal runs waits for it. The one loss: a write still pending, or note text
+  Android does not restore, when the app process ends – blind mode is then still on after the restart. A backup copies the database as committed, so it holds `off` only after
   everything taken was stored.
 - **Restore.** Decided when the restore is switched in at the next app start, from the database being replaced
   (not when the backup was checked, so switching blind mode in between still counts): if blind mode is on there, or
