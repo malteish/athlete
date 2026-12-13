@@ -21,6 +21,7 @@ class BlindComparisonTest {
         hour: Int,
         validity: String = "VALID",
         ln: Double? = 4.0,
+        protocol: Int = 1,
         note: String? = null,
         blind: Boolean = false,
         blindNote: String? = null,
@@ -28,7 +29,7 @@ class BlindComparisonTest {
         noteEditedUtcMs: Long? = null,
     ) = MorningListRow(
         id = id,
-        protocolVersion = 1,
+        protocolVersion = protocol,
         posture = "LYING",
         state = "COMPLETE",
         startUtcMs = ms(day, hour),
@@ -90,5 +91,18 @@ class BlindComparisonTest {
         assertEquals("not_enough_data", table.rows.first()[position])
         assertEquals("below", table.rows.last()[position])
         assertTrue(table.rows.all { it[table.columns.indexOfFirst { c -> c.name == "counted_for_baseline" }] == "true" })
+    }
+
+    @Test
+    fun onAProtocolChangeDayTheOldProtocolAttemptIsNotCounted() {
+        val rows = listOf(
+            row("d0", 0, 7),
+            row("old", 1, 6, protocol = 1), // first valid attempt of the day …
+            row("new", 1, 8, protocol = 2), // … but this one switches the protocol: the baseline of day 1 uses protocol 2
+            row("d2", 2, 7, protocol = 2),
+        )
+        val table = BlindComparison.table(rows, today = day0.plusDays(2), zone = zone)
+        val counted = table.columns.indexOfFirst { it.name == "counted_for_baseline" }
+        assertEquals(listOf("true", "false", "false", "true"), table.rows.map { it[counted] })
     }
 }

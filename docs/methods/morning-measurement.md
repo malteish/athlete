@@ -92,22 +92,39 @@ Today. Switching it off asks first, because it shows every value at once.
 - **What stays:** the measurement runs and is stored as always; while measuring, the countdown, the phase, whether
   beats arrive, lost skin contact and the "check the strap" hint (no figure). The notification shows phase and
   countdown only, in either mode.
-- **Result:** at once whether the measurement is usable, with a plain reason (lost contact, too many irregular
-  beats, too little undisturbed recording, interrupted, no beat-to-beat data) and "Measure again". Below it the note
-  "How do you feel?"; typed text is saved when the screen is left, too.
+- **Result:** at once whether the measurement is usable, with a plain reason (lost skin contact, signal too
+  disturbed, too little undisturbed recording, interrupted, no beat-to-beat data) and "Measure again". Corrected
+  intervals are reported as a disturbed signal, not as irregular beats: most come from the strap or movement. The
+  same short reasons appear on the Today card and in the trend table. Below the result the note "How do you
+  feel?"; text not yet saved is also saved when the screen is left.
 - **Until the setting has been read** (cold start, also when opened from the notification), values are hidden.
   Each view model hands the screens stripped data while values are hidden (`withoutValues`), and every screen goes
   through one gate (`HrvValues`), so a forgotten gate has no figure to show.
-- **Notes written blind are kept.** A measurement records whether it was taken blind. While its values have not been
-  shown – blind mode has been on without a break since before it started – a saved note is also its *blind note*,
-  with the time. After that, editing the note changes only the current note and records when; the blind note stays
-  as written. Switching blind mode off and on again starts a new blind period: earlier measurements are no longer
-  "unseen".
+- **Zones.** A resting heart rate taken over into a zone set earlier was seen and chosen then; it is an ordinary
+  profile value and stays visible (zones, the TRIMP explanation). While blind mode is on the zone editor offers no
+  resting heart rate from the morning measurement (text and Apply button hidden, and the offer is not computed), and
+  nothing in the app ever writes a morning value into a zone set by itself.
+- **Blind periods, not clock times.** Every switch-on starts a new blind period with a random id; a measurement stores
+  the period it was taken in (`blind_period`, null when not blind). Its values count as unseen exactly while that
+  same period is on, so switching off and on again, or changing the phone's clock, can never make a seen measurement
+  unseen again.
+- **Notes written blind are kept.** While a measurement is unseen, every saved note is also its *blind note*, with
+  the time – adding to it or clearing it included. From the moment its values could be seen the blind note is frozen;
+  editing changes only the current note and records when.
+- **Saving notes.** Note writes and blind-mode switches go through one ordered queue: writes finish in the order
+  they were made, "saved" appears only after the note is stored (a failure says so and keeps the text), a note is
+  classified by the mode at the moment it was saved, and switching blind mode off waits until every note saved
+  before it is stored. The draft survives rotation and process death.
+- **Restore.** If blind mode is on (or not readable) when a backup is restored, it stays on afterwards; otherwise
+  the backup's own setting applies. Either way "on" after a restore is a new blind period, so restored measurements
+  never collect blind notes again.
 - **Comparison** ("Compare with notes" on the trend screen, when blind mode is off): one row per attempt with local
-  date, start time, protocol, validity, whether it counted for that day's baseline (the first valid measurement of
-  the day), resting HR, RMSSD, ln RMSSD, the baseline position of that day (below, within or above the normal range,
+  date, start time, protocol, validity, whether it counted for that day's baseline (decided by the baseline's own
+  rule: the day's first valid measurement, if its protocol is the one in effect that day – on a day where a later
+  measurement changed the protocol, none), resting HR, RMSSD, ln RMSSD, the baseline position of that day (below, within or above the normal range,
   or not enough data yet), whether it was taken blind, the blind note with its time and any later note with its time.
-  CSV export as view `morning-notes` ([table-csv.md](../formats/table-csv.md)). No judgement column.
+  CSV export as view `morning-notes` ([table-csv.md](../formats/table-csv.md)); on screen headers and status words
+  are in the app's language, the file keeps the documented English names. No judgement column.
 - **Exports and backups always contain all values.** The comparison can also be exported while blind mode is on,
   after a warning that the file shows them.
 
@@ -118,13 +135,13 @@ covers them: it dumps every table of the database. Restoring a backup made befor
 empty through the migration. The restore check also requires every sample and result to belong to a stored
 measurement, and every measurement to a stored protocol. The screen options (vibration, tone, keep the screen on)
 are stored in the `setting` table and travel with the backup as well, like blind mode (`hrv_blind_mode`: `off` or
-`on:<UTC ms when switched on>`). Schema version 10 (migration 9 → 10) adds the blind-mode columns to
+`on:<blind period id>`). Schema version 10 (migration 9 → 10) adds the blind-mode columns to
 `morning_measurement`; measurements from before count as not taken blind and keep their notes.
 
 | Table | Content |
 |---|---|
 | `morning_protocol` | one row per protocol version, never changed |
-| `morning_measurement` | protocol version, state (recording, complete, interrupted), start, window, end, time zone, local date, strap, note; since schema 10: taken blind, note as written blind and when, time of the last later edit |
+| `morning_measurement` | protocol version, state (recording, complete, interrupted), start, window, end, time zone, local date, strap, note; since schema 10: blind period, note as written blind and when, time of the last later edit |
 | `morning_hr_sample` | every heart-rate notification as received: receipt time, bpm, RR in 1/1024 s, contact |
 | `morning_result` | derived figures with the three method versions they were computed with, the HRV validity and whether the resting heart rate is valid |
 

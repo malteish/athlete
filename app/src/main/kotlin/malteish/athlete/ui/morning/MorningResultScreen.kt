@@ -11,7 +11,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,7 +52,6 @@ import malteish.athlete.ui.chart.SeriesEmphasis
 import malteish.athlete.ui.chart.SeriesStyle
 import malteish.athlete.ui.chart.TimeSeriesChart
 import malteish.athlete.ui.chart.rememberChartViewport
-import malteish.athlete.ui.rememberKeepAboveKeyboard
 
 /** The result of one morning measurement: figures with their origin, validity, corrections and the RR chart. */
 @Composable
@@ -156,16 +154,7 @@ fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit)
         }
         SectionCard(stringResource(R.string.morning_note)) {
             BlindNoteLines(d.measurement, zone)
-            var note by rememberSaveable(id) { mutableStateOf(d.measurement.note.orEmpty()) }
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard(below = 56.dp)),
-                placeholder = { Text(stringResource(R.string.morning_note_hint)) },
-            )
-            if (note != d.measurement.note.orEmpty()) {
-                TextButton(onClick = { vm.setNote(id, note) }) { Text(stringResource(R.string.morning_note_save)) }
-            }
+            NoteEditor(id, d.measurement.note, vm, saveOnLeave = false)
         }
         Muted(stringResource(R.string.morning_versions, RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION, BaselineParams.VERSION))
         OutlinedButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.morning_delete)) }

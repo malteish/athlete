@@ -79,6 +79,6 @@ fun MorningTodayCard(navigator: Navigator, vm: MorningViewModel = viewModel()) {
 
 /** "Usable" or "not usable: reason" for a measurement row, without any figure. */
 internal fun blindSummary(res: android.content.res.Resources, row: malteish.athlete.data.MorningListRow): String {
-    val o = BlindOutcome.of(row.validity, 0)
-    return if (o.valid) res.getString(R.string.blind_valid) else res.getString(R.string.blind_not_valid_short, shortReasonText(res, row.validity))
+    val o = BlindOutcome.of(row.validity, row.noContactCount)
+    return if (o.valid) res.getString(R.string.blind_valid) else res.getString(R.string.blind_not_valid_short, res.getString(blindShortReason(o.reason)))
 }

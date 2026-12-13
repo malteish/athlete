@@ -48,7 +48,7 @@ class MorningDetails(
 )
 
 @Singleton
-class MorningRepository @Inject constructor(private val dao: MorningDao, private val blindMode: HrvBlindMode) {
+class MorningRepository @Inject constructor(private val dao: MorningDao) {
     /** The protocol for the next measurement; version 1 is the default and is created on first use. */
     suspend fun currentProtocol(): VersionedProtocol = withContext(Dispatchers.IO) {
         dao.latestProtocol()?.toVersioned() ?: run {
@@ -91,22 +91,11 @@ class MorningRepository @Inject constructor(private val dao: MorningDao, private
         dao.outdated(RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION).forEach { computeAndStore(it) }
     }
 
-    /**
-     * Saves the note. While the measurement's values have not been shown (blind mode, spec 3.11) it is also kept as the
-     * blind note; a later edit leaves that untouched and records when it was made.
-     */
-    suspend fun setNote(id: String, note: String?, nowUtcMs: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
-        val m = dao.measurement(id) ?: return@withContext
-        val current = NoteFields(m.note, m.blindNote, m.blindNoteUtcMs, m.noteEditedUtcMs)
-        val next = BlindNotes.update(current, note, BlindNotes.stillBlind(m.blind, m.startUtcMs, blindMode.current()), nowUtcMs)
-        if (next != current) dao.setNote(id, next.note, next.blindNote, next.blindNoteUtcMs, next.noteEditedUtcMs)
-    }
-
     /** The validity of a measurement without any figure, for blind mode; null if it does not exist. */
     suspend fun blindView(id: String): BlindResultView? = withContext(Dispatchers.IO) {
         val m = dao.measurement(id) ?: return@withContext null
         val r = dao.result(id)
-        BlindResultView(m, dao.protocol(m.protocolVersion)?.toVersioned(), BlindOutcome.of(r?.validity, r?.noContactCount ?: 0))
+        BlindResultView(m, dao.protocol(m.protocolVersion)?.toVersioned(), BlindOutcome.of(r?.validity, r?.noContactCount))
     }
 
     /** Every ended measurement with its figures and notes, whatever is shown on screen (for an explicit export). */

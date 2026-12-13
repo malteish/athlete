@@ -33,6 +33,7 @@ import malteish.athlete.data.AppDatabase
 import malteish.athlete.data.SessionDao
 import malteish.athlete.data.StrengthDao
 import malteish.athlete.recording.RawStreamCodec
+import malteish.athlete.morning.HrvBlindMode
 import malteish.athlete.recording.MorningGate
 import malteish.athlete.recording.RecordingEngine
 
@@ -117,6 +118,7 @@ class BackupManager @Inject constructor(
     private val strengthDao: StrengthDao,
     private val engine: RecordingEngine,
     private val morning: MorningGate,
+    private val blindMode: HrvBlindMode,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val mutex = Mutex()
@@ -426,6 +428,9 @@ class BackupManager @Inject constructor(
                 }
                 File(archive, "db").deleteRecursively()
                 migrate(dbFile)
+                // Blind mode on now stays on after the restore, always in a new blind period (spec 3.11).
+                val phoneHides = runCatching { blindMode.current().hidesValues }.getOrDefault(true)
+                BundledSQLiteDriver().open(dbFile.path).use { BlindRestore.apply(it, phoneHides) }
                 File(staged, READY).writeText(preview.manifest.createdUtcMs.toString())
             } catch (e: Throwable) {
                 staged.deleteRecursively()

@@ -19,12 +19,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
 import malteish.athlete.R
+import malteish.athlete.morning.BlindOutcome
 import malteish.athlete.ui.BlindPlaceholder
 import malteish.athlete.ui.HrvValues
 import malteish.athlete.ui.LocalHrvHidden
@@ -60,8 +62,15 @@ fun MorningNotesScreen(vm: MorningViewModel, plan: PlanViewModel) {
         }
         val zone = remember { ZoneId.systemDefault() }
         val table = remember(rows) { BlindComparison.table(rows, LocalDate.now(zone), zone) }
+        val ordered = remember(rows) { rows.sortedBy { it.startUtcMs } } // the table's row order
+        val res = LocalResources.current
+        val headers = BlindComparison.columns.map { stringResource(columnLabel(it.name)) }
         HrvValues {
-            TableCard(stringResource(R.string.blind_compare_table), table, "morning-notes.csv", plan)
+            TableCard(
+                stringResource(R.string.blind_compare_table), table, "morning-notes.csv", plan,
+                headers = headers,
+                cell = { r, c, v -> v?.let { displayValue(res, BlindComparison.columns[c].name, it, ordered.getOrNull(r)?.noContactCount) } ?: "–" },
+            )
         }
         Muted(stringResource(R.string.blind_compare_legend))
     }
@@ -92,4 +101,39 @@ fun BlindExportButton(vm: MorningViewModel) {
             dismissButton = { TextButton(onClick = { warn = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+}
+
+private fun columnLabel(name: String): Int = when (name) {
+    "local_date" -> R.string.blind_col_date
+    "start_time" -> R.string.blind_col_time
+    "protocol" -> R.string.blind_col_protocol
+    "validity" -> R.string.blind_col_validity
+    "counted_for_baseline" -> R.string.blind_col_counted
+    "resting_hr" -> R.string.blind_col_resting
+    "rmssd" -> R.string.blind_col_rmssd
+    "ln_rmssd" -> R.string.blind_col_ln
+    "baseline_position" -> R.string.blind_col_position
+    "taken_blind" -> R.string.blind_col_blind
+    "note_written_blind" -> R.string.blind_col_note_blind
+    "note_written_blind_at" -> R.string.blind_col_note_blind_at
+    "note_later" -> R.string.blind_col_note_later
+    else -> R.string.blind_col_note_later_at
+}
+
+/** Status codes of the CSV in the app's language; dates, numbers and notes unchanged. */
+private fun displayValue(res: android.content.res.Resources, column: String, value: String, noContactCount: Int?): String = when (column) {
+    "validity" -> {
+        val o = BlindOutcome.of(value.uppercase(), noContactCount)
+        if (o.valid) res.getString(R.string.blind_valid) else res.getString(blindShortReason(o.reason))
+    }
+    "counted_for_baseline", "taken_blind" -> res.getString(if (value == "true") R.string.blind_yes else R.string.blind_no)
+    "baseline_position" -> res.getString(
+        when (value) {
+            "below" -> R.string.blind_position_below
+            "within" -> R.string.blind_position_within
+            "above" -> R.string.blind_position_above
+            else -> R.string.blind_position_not_enough
+        },
+    )
+    else -> value
 }

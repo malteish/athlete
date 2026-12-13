@@ -92,7 +92,7 @@ class DatabaseDumpTest {
                 "INSERT INTO morning_measurement VALUES ('$mid', 1, 'COMPLETE', 1765090000000, 1765090060000, 1765090180000, 1765090180000, " +
                     "'Europe/Berlin', '2026-12-07', 1, 1765090180000, NULL, 'Polar H10', 'woken by alarm'" +
                     // Version 10: taken blind, the note as written blind and when, the later edit.
-                    (if (withBlind) ", 1, 'slept badly', 1765090300000, 1765190000000" else "") + ")",
+                    (if (withBlind) ", 'period-1', 'slept badly', 1765090300000, 1765190000000" else "") + ")",
             )
             c.execSQL("INSERT INTO morning_hr_sample VALUES ('$mid', 1, 1765090061000, 5, 58, x'0004', 1)")
             c.execSQL(
@@ -470,11 +470,10 @@ class DatabaseDumpTest {
         val target = open("staged9.db")
         DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
         AppDatabase.MIGRATIONS.filter { it.startVersion >= 9 }.forEach { it.migrate(target) }
-        target.prepare("SELECT note, blind, blind_note FROM morning_measurement").use {
+        target.prepare("SELECT note, blind_period, blind_note FROM morning_measurement").use {
             check(it.step())
             assertEquals("woken by alarm", it.getText(0))
-            assertEquals(0, it.getLong(1))
-            check(it.isNull(2))
+            check(it.isNull(1) && it.isNull(2))
         }
         assertNull(DatabaseDump.referenceProblem(target))
         source.close()
@@ -491,16 +490,51 @@ class DatabaseDumpTest {
         val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
         val target = open("blind-target.db")
         DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
-        target.prepare("SELECT note, blind, blind_note, blind_note_utc_ms, note_edited_utc_ms FROM morning_measurement").use {
+        target.prepare("SELECT note, blind_period, blind_note, blind_note_utc_ms, note_edited_utc_ms FROM morning_measurement").use {
             check(it.step())
             assertEquals("woken by alarm", it.getText(0))
-            assertEquals(1, it.getLong(1))
+            assertEquals("period-1", it.getText(1))
             assertEquals("slept badly", it.getText(2))
             assertEquals(1765090300000, it.getLong(3))
             assertEquals(1765190000000, it.getLong(4))
         }
         source.close()
         target.close()
+    }
+
+    private fun blindSetting(c: SQLiteConnection): String? =
+        c.prepare("SELECT value FROM setting WHERE `key` = 'hrv_blind_mode'").use { if (it.step()) it.getText(0) else null }
+
+    @Test
+    fun restoreKeepsBlindModeOnAndAlwaysStartsANewPeriod() = runTest {
+        for ((phoneHides, inBackup, expected) in listOf(
+            // Blind on the phone: stays on, whatever the backup says (also "off" or no setting at all).
+            Triple(true, "off", "on:new"),
+            Triple(true, null, "on:new"),
+            Triple(true, "on:period-1", "on:new"),
+            // Not blind on the phone: the backup's setting applies, "on" in a new period.
+            Triple(false, "on:period-1", "on:new"),
+            Triple(false, "off", "off"),
+            Triple(false, null, "off"),
+        )) {
+            File(tmp, "restore.db").delete()
+            val source = open("restore.db")
+            createFromSchema(source, AppDatabase.VERSION)
+            fill(source, withV4 = true)
+            if (inBackup != null) source.execSQL("INSERT INTO setting VALUES ('hrv_blind_mode', '$inBackup')")
+            val bytes = backup(source, null)
+            val extracted = File(tmp, "xr").apply { deleteRecursively() }
+            val summary = BackupArchiveReader.read(ByteArrayInputStream(bytes), null, extractTo = extracted)
+            File(tmp, "restore-target.db").delete()
+            val target = open("restore-target.db")
+            DatabaseDump.load(target, summary.manifest.database, extracted, schema(summary.manifest.database.schemaVersion))
+            BlindRestore.apply(target, phoneHidesValues = phoneHides, newPeriod = "new")
+            assertEquals(expected, blindSetting(target), "phone blind: $phoneHides, backup: $inBackup")
+            // The restored measurement (taken in period-1) can never be unseen again.
+            assertEquals(false, malteish.athlete.morning.BlindNotes.stillBlind("period-1", malteish.athlete.morning.HrvBlindMode.decode(blindSetting(target))))
+            source.close()
+            target.close()
+        }
     }
 
     @Test

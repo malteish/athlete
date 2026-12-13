@@ -123,8 +123,8 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * Version 10 adds HRV blind mode to the morning measurement: whether it was taken blind, and the note as written
-         * blind beside later edits. Existing measurements count as not blind; their notes stay as they are.
+         * Version 10 adds HRV blind mode to the morning measurement: the blind period it was taken in, and the note as
+         * written blind beside later edits. Existing measurements count as not blind; their notes stay as they are.
          */
         val MIGRATION_9_10 = object : Migration(9, 10) {
             override suspend fun migrate(connection: SQLiteConnection) {
@@ -220,7 +220,7 @@ internal val MIGRATION_8_9_SQL = listOf(
 
 /** Blind mode of the morning measurement; must match `schemas/…/10.json` (MigrationTest checks that). */
 internal val MIGRATION_9_10_SQL = listOf(
-    "ALTER TABLE `morning_measurement` ADD COLUMN `blind` INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE `morning_measurement` ADD COLUMN `blind_period` TEXT",
     "ALTER TABLE `morning_measurement` ADD COLUMN `blind_note` TEXT",
     "ALTER TABLE `morning_measurement` ADD COLUMN `blind_note_utc_ms` INTEGER",
     "ALTER TABLE `morning_measurement` ADD COLUMN `note_edited_utc_ms` INTEGER",

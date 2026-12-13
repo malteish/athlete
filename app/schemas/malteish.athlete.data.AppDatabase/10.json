@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "87844dde9b98164cb2927307a6cd304e",
+    "identityHash": "2b7de7ed85f3049a3257722f4fa9e7cf",
     "entities": [
       {
         "tableName": "install_record",
@@ -632,7 +632,7 @@
       },
       {
         "tableName": "morning_measurement",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `protocol_version` INTEGER NOT NULL, `state` TEXT NOT NULL, `start_utc_ms` INTEGER NOT NULL, `window_start_utc_ms` INTEGER NOT NULL, `window_end_utc_ms` INTEGER NOT NULL, `end_utc_ms` INTEGER, `time_zone` TEXT NOT NULL, `local_date` TEXT NOT NULL, `last_seq` INTEGER NOT NULL DEFAULT 0, `last_persisted_utc_ms` INTEGER, `sensor_id` TEXT, `sensor_name` TEXT, `note` TEXT, `blind` INTEGER NOT NULL DEFAULT 0, `blind_note` TEXT, `blind_note_utc_ms` INTEGER, `note_edited_utc_ms` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `protocol_version` INTEGER NOT NULL, `state` TEXT NOT NULL, `start_utc_ms` INTEGER NOT NULL, `window_start_utc_ms` INTEGER NOT NULL, `window_end_utc_ms` INTEGER NOT NULL, `end_utc_ms` INTEGER, `time_zone` TEXT NOT NULL, `local_date` TEXT NOT NULL, `last_seq` INTEGER NOT NULL DEFAULT 0, `last_persisted_utc_ms` INTEGER, `sensor_id` TEXT, `sensor_name` TEXT, `note` TEXT, `blind_period` TEXT, `blind_note` TEXT, `blind_note_utc_ms` INTEGER, `note_edited_utc_ms` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -715,11 +715,9 @@
             "affinity": "TEXT"
           },
           {
-            "fieldPath": "blind",
-            "columnName": "blind",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
+            "fieldPath": "blindPeriod",
+            "columnName": "blind_period",
+            "affinity": "TEXT"
           },
           {
             "fieldPath": "blindNote",
@@ -2316,7 +2314,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '87844dde9b98164cb2927307a6cd304e')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2b7de7ed85f3049a3257722f4fa9e7cf')"
     ]
   }
 }

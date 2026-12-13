@@ -51,6 +51,9 @@ fun MorningListRow.value(metric: TrendMetric): Double? = when (metric) {
     TrendMetric.RMSSD -> rmssdMs.takeIf { isValid() }
 }
 
+/** The measurement as the baseline sees it: ln RMSSD when valid. */
+fun MorningListRow.dayMeasurement() = DayMeasurement(LocalDate.parse(localDate), startUtcMs, protocolVersion, lnRmssd.takeIf { isValid() })
+
 private const val DAY_MS = 86_400_000L
 
 /** Day values are placed at noon, so they sit in the middle of their calendar day on the axis. */
@@ -70,7 +73,7 @@ fun buildTrend(
         val start = d.atStartOfDay(zone).toInstant().toEpochMilli()
         ChartBand(start, d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
     }
-    val days = sorted.map { DayMeasurement(LocalDate.parse(it.localDate), it.startUtcMs, it.protocolVersion, it.lnRmssd.takeIf { _ -> it.isValid() }) }
+    val days = sorted.map { it.dayMeasurement() }
     val changes = protocolChanges(days).map { it.startUtcMs }
     val base = if (metric == TrendMetric.LN_RMSSD) {
         val daily = firstValidPerDay(days)

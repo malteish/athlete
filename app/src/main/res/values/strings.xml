@@ -784,7 +784,7 @@
     <!-- HRV blind mode (spec 3.11) -->
     <string name="blind_mode_title">HRV blind mode</string>
     <string name="blind_mode">Hide HRV values (blind mode)</string>
-    <string name="blind_mode_hint">Hides every value from the morning measurement and the heart-rate variability of sessions, so the numbers do not shape how you feel. Measurements are still taken and saved as usual. Backups and CSV exports always contain all values.</string>
+    <string name="blind_mode_hint">Hides every value from the morning measurement and the heart-rate variability of sessions, so the numbers do not shape how you feel. Measurements are still taken and saved as usual. Values you applied to your zones earlier stay visible; no new value from the morning measurement is offered while blind mode is on. Backups and CSV exports always contain all values.</string>
     <string name="blind_hidden">Hidden – blind mode is on</string>
     <string name="blind_off_title">Show values again?</string>
     <string name="blind_off_text">This reveals all values at once, also those of measurements taken blind. Notes already saved stay as written; later changes are marked as such.</string>
@@ -797,7 +797,7 @@
     <string name="blind_not_valid_short">not usable: %1$s</string>
     <string name="blind_retry">Measure again</string>
     <string name="blind_reason_contact">The strap lost skin contact. Moisten the electrodes, check the fit and measure again.</string>
-    <string name="blind_reason_irregular">Too many beats were irregular or disturbed. Lie still, check the strap and measure again.</string>
+    <string name="blind_reason_signal">The signal was too disturbed, for example by a loose strap or movement. Check the strap, lie still and measure again.</string>
     <string name="blind_reason_short">There was too little undisturbed recording. Measure again and stay still for the whole time.</string>
     <string name="blind_reason_interrupted">The measurement was interrupted before the end.</string>
     <string name="blind_reason_no_beats">No beat-to-beat data arrived from the strap. Check the strap and measure again.</string>
@@ -816,9 +816,37 @@
     <string name="blind_compare_open">Compare with notes</string>
     <string name="blind_compare_intro">Every measurement attempt beside the note you wrote. Notes written in blind mode are shown as written; later changes appear separately.</string>
     <string name="blind_compare_table">Attempts</string>
-    <string name="blind_compare_legend">counted_for_baseline: the first valid measurement of a day is the one the baseline uses. baseline_position: where the recent mean lies against your normal range on that day – below, within or above; not_enough_data means there are not yet enough days with the same protocol to tell.</string>
+    <string name="blind_compare_legend">Counted for baseline: the measurement the baseline uses for that day – the first valid one, if it was taken with the protocol in effect that day. Baseline position: where the recent mean lies against your normal range on that day; “not enough data yet” means there are not enough days with the same protocol to tell. The CSV file uses the English column names of the table format.</string>
     <string name="blind_export">Export values and notes (CSV)</string>
     <string name="blind_export_title">Export with all values?</string>
     <string name="blind_export_text">The file contains every value, also while blind mode is on. Opening it will show them.</string>
     <string name="blind_export_confirm">Export</string>
+    <string name="blind_note_saving">Saving…</string>
+    <string name="blind_note_failed">Could not save the note. Try again.</string>
+    <string name="blind_short_contact">lost skin contact</string>
+    <string name="blind_short_signal">signal too disturbed</string>
+    <string name="blind_short_short">too little undisturbed recording</string>
+    <string name="blind_short_interrupted">interrupted</string>
+    <string name="blind_short_no_beats">no beat-to-beat data</string>
+    <string name="blind_short_pending">still being checked</string>
+    <string name="blind_col_date">Date</string>
+    <string name="blind_col_time">Time</string>
+    <string name="blind_col_protocol">Protocol</string>
+    <string name="blind_col_validity">Check</string>
+    <string name="blind_col_counted">Counted for baseline</string>
+    <string name="blind_col_resting">Resting HR [bpm]</string>
+    <string name="blind_col_rmssd">RMSSD [ms]</string>
+    <string name="blind_col_ln">ln RMSSD</string>
+    <string name="blind_col_position">Baseline position</string>
+    <string name="blind_col_blind">Taken blind</string>
+    <string name="blind_col_note_blind">Note written blind</string>
+    <string name="blind_col_note_blind_at">Written at</string>
+    <string name="blind_col_note_later">Changed later</string>
+    <string name="blind_col_note_later_at">Changed at</string>
+    <string name="blind_yes">yes</string>
+    <string name="blind_no">no</string>
+    <string name="blind_position_below">below the normal range</string>
+    <string name="blind_position_within">within the normal range</string>
+    <string name="blind_position_above">above the normal range</string>
+    <string name="blind_position_not_enough">not enough data yet</string>
 </resources>

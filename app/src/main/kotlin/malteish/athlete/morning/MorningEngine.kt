@@ -180,7 +180,8 @@ class MorningEngine @Inject constructor(
         val windowStart = now + protocol.protocol.stabilisationS * 1000L
         val windowEnd = windowStart + protocol.protocol.measurementS * 1000L
         val device = sensor.status.value.device
-        val blind = blindMode.current().hidesValues
+        // The blind period the measurement belongs to; its values stay unseen while that period is on.
+        val blindPeriod = (blindMode.current() as? BlindMode.On)?.period
         withContext(Dispatchers.IO) {
             dao.insertMeasurement(
                 MorningMeasurementEntity(
@@ -198,7 +199,7 @@ class MorningEngine @Inject constructor(
                     sensorId = device?.id,
                     sensorName = device?.name,
                     note = null,
-                    blind = blind,
+                    blindPeriod = blindPeriod,
                 ),
             )
         }

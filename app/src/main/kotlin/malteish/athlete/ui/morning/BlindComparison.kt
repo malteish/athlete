@@ -6,6 +6,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import malteish.athlete.data.MorningListRow
 import malteish.athlete.hrv.BaselinePosition
+import malteish.athlete.hrv.countedForBaseline
 import malteish.athlete.morning.BlindNotes
 import malteish.athlete.morning.NoteFields
 import malteish.athlete.plan.DataTable
@@ -44,8 +45,10 @@ object BlindComparison {
     /** One attempt per row, oldest first. [today] closes the baseline days. */
     fun table(rows: List<MorningListRow>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): DataTable {
         val sorted = rows.sortedBy { it.startUtcMs }
-        val counted = sorted.filter { it.isValid() && it.lnRmssd != null }.groupBy { it.localDate }.mapValues { it.value.first().id }
-        val baseline = buildTrend(sorted, TrendMetric.LN_RMSSD, zone, today).baseline.associateBy { it.date.toString() }
+        val days = buildTrend(sorted, TrendMetric.LN_RMSSD, zone, today).baseline
+        val baseline = days.associateBy { it.date.toString() }
+        // Counted: decided by the baseline's own rule (core/hrv), also on a day where the protocol changed.
+        val counted = countedForBaseline(sorted.map { it.dayMeasurement() }, days).map { it.startUtcMs }.toSet()
         val body = sorted.map { r ->
             val rowZone = runCatching { ZoneId.of(r.timeZone) }.getOrDefault(zone)
             val notes = NoteFields(r.note, r.blindNote, r.blindNoteUtcMs, r.noteEditedUtcMs)
@@ -60,7 +63,7 @@ object BlindComparison {
                 time(r.startUtcMs, rowZone),
                 r.protocolVersion.toString(),
                 r.validity?.lowercase() ?: "pending",
-                (counted[r.localDate] == r.id).toString(),
+                (r.startUtcMs in counted).toString(),
                 TableCsv.number(r.restingHrBpm.takeIf { r.restingHrShown() }, 0),
                 TableCsv.number(r.rmssdMs.takeIf { r.isValid() }, 1),
                 TableCsv.number(r.lnRmssd.takeIf { r.isValid() }, 2),

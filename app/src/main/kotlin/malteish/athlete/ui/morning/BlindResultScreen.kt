@@ -18,6 +18,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -25,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 import malteish.athlete.R
 import malteish.athlete.morning.BlindReason
 import malteish.athlete.morning.BlindResultView
@@ -52,13 +55,7 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
     val m = v.measurement
     val zone = runCatching { ZoneId.of(m.timeZone) }.getOrDefault(ZoneId.systemDefault())
     val navigator = LocalNavigator.current
-    var note by rememberSaveable(id) { mutableStateOf(m.note.orEmpty()) }
-    var saved by rememberSaveable(id) { mutableStateOf(m.note.orEmpty()) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
-    // What was typed is saved when the screen is left, so the note never waits until values could be seen.
-    val typed by rememberUpdatedState(note)
-    val stored by rememberUpdatedState(saved)
-    DisposableEffect(id) { onDispose { if (typed != stored) vm.setNote(id, typed) } }
 
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -79,21 +76,7 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
         }
         SectionCard(stringResource(R.string.blind_note_title)) {
             Muted(stringResource(R.string.blind_note_hint))
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard(below = 56.dp)),
-                placeholder = { Text(stringResource(R.string.morning_note_hint)) },
-                minLines = 3,
-            )
-            if (note != saved) {
-                Button(onClick = {
-                    vm.setNote(id, note)
-                    saved = note
-                }) { Text(stringResource(R.string.morning_note_save)) }
-            } else if (saved.isNotBlank()) {
-                Muted(stringResource(R.string.blind_note_saved))
-            }
+            NoteEditor(id, m.note, vm, saveOnLeave = true, minLines = 3)
         }
         SectionCard(stringResource(R.string.morning_figures)) { BlindPlaceholder() }
         v.protocol?.let { p ->
@@ -113,7 +96,6 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    saved = note // nothing left to save
                     vm.delete(id, onDeleted)
                 }) { Text(stringResource(R.string.morning_delete)) }
             },
@@ -122,11 +104,65 @@ fun BlindResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
     }
 }
 
+/**
+ * The note field with an explicit save. "Saved" appears only once the write has been stored; a failed write says so
+ * and keeps the text. The draft survives rotation and process death (saved state). With [saveOnLeave], text not yet
+ * saved is saved when the screen is left; the write is queued app-wide and classified by the mode at that moment.
+ */
+@Composable
+fun NoteEditor(id: String, stored: String?, vm: MorningViewModel, saveOnLeave: Boolean, minLines: Int = 1) {
+    var note by rememberSaveable(id) { mutableStateOf(stored.orEmpty()) }
+    var saved by rememberSaveable(id) { mutableStateOf(stored.orEmpty()) }
+    var state by remember(id) { mutableStateOf(NoteState.IDLE) }
+    val scope = rememberCoroutineScope()
+    val typed by rememberUpdatedState(note)
+    val last by rememberUpdatedState(saved)
+    if (saveOnLeave) DisposableEffect(id) { onDispose { if (typed != last) vm.saveNote(id, typed) } }
+    OutlinedTextField(
+        value = note,
+        onValueChange = {
+            note = it
+            if (state != NoteState.SAVING) state = NoteState.IDLE
+        },
+        modifier = Modifier.fillMaxWidth().then(rememberKeepAboveKeyboard(below = 56.dp)),
+        placeholder = { Text(stringResource(R.string.morning_note_hint)) },
+        minLines = minLines,
+    )
+    when {
+        state == NoteState.SAVING -> Muted(stringResource(R.string.blind_note_saving))
+        note != saved -> {
+            if (state == NoteState.FAILED) Text(stringResource(R.string.blind_note_failed), color = MaterialTheme.colorScheme.error)
+            Button(onClick = {
+                val text = note
+                state = NoteState.SAVING
+                scope.launch {
+                    val ok = vm.saveNote(id, text).await().isSuccess
+                    if (ok) saved = text
+                    state = if (ok) NoteState.SAVED else NoteState.FAILED
+                }
+            }) { Text(stringResource(R.string.morning_note_save)) }
+        }
+        state == NoteState.SAVED -> Muted(stringResource(R.string.blind_note_saved))
+    }
+}
+
+enum class NoteState { IDLE, SAVING, SAVED, FAILED }
+
 fun blindReasonText(reason: BlindReason?): Int = when (reason) {
     BlindReason.POOR_CONTACT -> R.string.blind_reason_contact
-    BlindReason.IRREGULAR_BEATS -> R.string.blind_reason_irregular
+    BlindReason.SIGNAL_DISTURBED -> R.string.blind_reason_signal
     BlindReason.TOO_SHORT -> R.string.blind_reason_short
     BlindReason.INTERRUPTED -> R.string.blind_reason_interrupted
     BlindReason.NO_BEATS -> R.string.blind_reason_no_beats
     BlindReason.PENDING, null -> R.string.blind_reason_pending
+}
+
+/** The same reasons as [blindReasonText], short, for one line on Today and in the trend table. */
+fun blindShortReason(reason: BlindReason?): Int = when (reason) {
+    BlindReason.POOR_CONTACT -> R.string.blind_short_contact
+    BlindReason.SIGNAL_DISTURBED -> R.string.blind_short_signal
+    BlindReason.TOO_SHORT -> R.string.blind_short_short
+    BlindReason.INTERRUPTED -> R.string.blind_short_interrupted
+    BlindReason.NO_BEATS -> R.string.blind_short_no_beats
+    BlindReason.PENDING, null -> R.string.blind_short_pending
 }

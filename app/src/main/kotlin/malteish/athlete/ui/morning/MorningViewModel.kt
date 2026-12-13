@@ -11,7 +11,7 @@ import javax.inject.Inject
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,6 +25,7 @@ import malteish.athlete.data.MorningDao
 import malteish.athlete.data.MorningListRow
 import malteish.athlete.hrv.MorningProtocol
 import malteish.athlete.morning.BlindMode
+import malteish.athlete.morning.BlindNoteWriter
 import malteish.athlete.morning.BlindResultView
 import malteish.athlete.morning.HrvBlindMode
 import malteish.athlete.morning.MorningDetails
@@ -48,6 +49,7 @@ class MorningViewModel @Inject constructor(
     private val repository: MorningRepository,
     private val prefs: MorningPrefs,
     private val blindMode: HrvBlindMode,
+    private val blindWriter: BlindNoteWriter,
     dao: MorningDao,
     sensor: HeartRateSensor,
     recording: RecordingEngine,
@@ -112,13 +114,15 @@ class MorningViewModel @Inject constructor(
 
     suspend fun blindView(id: String): BlindResultView? = repository.blindView(id)
 
-    /** Saves the note; finishes even when the screen is left right after (the note must not be lost). */
-    fun setNote(id: String, note: String) {
-        viewModelScope.launch(NonCancellable) { runCatching { repository.setNote(id, note) } }
-    }
+    /**
+     * Saves the note in order with every other note write and blind-mode switch; classified by the mode now. The
+     * result completes once the note is stored and finishes even when the screen is left.
+     */
+    fun saveNote(id: String, note: String): Deferred<Result<Unit>> = blindWriter.save(id, note)
 
+    /** Switching off waits for notes still being saved, so they count as written blind. */
     fun setBlind(on: Boolean) {
-        viewModelScope.launch { runCatching { blindMode.set(on) } }
+        viewModelScope.launch { blindWriter.setBlind(on) }
     }
 
     /** Writes [comparisonCsv] to [uri] (storage access framework) and says whether it worked. */

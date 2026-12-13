@@ -61,12 +61,12 @@ class BlindLeakTest {
         )
     }
 
-    private val hidden = listOf(BlindMode.Loading, BlindMode.On(0))
+    private val hidden = listOf(BlindMode.Loading, BlindMode.On("p"))
 
     @Test
     fun everyModeButOffHidesValues() {
         assertTrue(BlindMode.Loading.hidesValues, "cold start: the setting is not loaded yet")
-        assertTrue(BlindMode.On(5).hidesValues)
+        assertTrue(BlindMode.On("p").hidesValues)
         assertFalse(BlindMode.Off.hidesValues)
     }
 
@@ -147,7 +147,8 @@ class BlindLeakTest {
     fun resultCheckSaysValidityWithoutFigures() {
         assertEquals(BlindOutcome(true, null), BlindOutcome.of("VALID", 0))
         assertEquals(BlindReason.POOR_CONTACT, BlindOutcome.of("TOO_MANY_ARTIFACTS", 3).reason)
-        assertEquals(BlindReason.IRREGULAR_BEATS, BlindOutcome.of("TOO_MANY_ARTIFACTS", 0).reason)
+        assertEquals(BlindReason.SIGNAL_DISTURBED, BlindOutcome.of("TOO_MANY_ARTIFACTS", 0).reason)
+        assertEquals(BlindReason.SIGNAL_DISTURBED, BlindOutcome.of("TOO_MANY_ARTIFACTS", null).reason)
         assertEquals(BlindReason.POOR_CONTACT, BlindOutcome.of("TOO_SHORT", 1).reason)
         assertEquals(BlindReason.TOO_SHORT, BlindOutcome.of("TOO_SHORT", 0).reason)
         assertEquals(BlindReason.INTERRUPTED, BlindOutcome.of("INTERRUPTED", 0).reason)

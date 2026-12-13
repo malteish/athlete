@@ -25,10 +25,13 @@ data class MorningListRow(
     val artifactPercent: Double?,
     /** Note projection (version 10), for the comparison of blind measurements with their notes. */
     val note: String? = null,
+    /** Taken in blind mode (it has a blind period). */
     val blind: Boolean = false,
     val blindNote: String? = null,
     val blindNoteUtcMs: Long? = null,
     val noteEditedUtcMs: Long? = null,
+    /** Intervals without skin contact in the window, to name lost contact as the reason in blind mode. */
+    val noContactCount: Int? = null,
 )
 
 /** Ended measurements with protocol, figures and notes, newest first. */
@@ -36,8 +39,8 @@ private const val LIST_SQL = """
         SELECT m.id AS id, m.protocol_version AS protocolVersion, p.posture AS posture, m.state AS state,
                m.start_utc_ms AS startUtcMs, m.time_zone AS timeZone, m.local_date AS localDate,
                r.validity AS validity, r.resting_hr_valid AS restingHrValid, r.resting_hr_bpm AS restingHrBpm, r.rmssd_ms AS rmssdMs, r.ln_rmssd AS lnRmssd,
-               r.artifact_percent AS artifactPercent, m.note AS note, m.blind AS blind, m.blind_note AS blindNote,
-               m.blind_note_utc_ms AS blindNoteUtcMs, m.note_edited_utc_ms AS noteEditedUtcMs
+               r.artifact_percent AS artifactPercent, m.note AS note, (m.blind_period IS NOT NULL) AS blind, m.blind_note AS blindNote,
+               m.blind_note_utc_ms AS blindNoteUtcMs, m.note_edited_utc_ms AS noteEditedUtcMs, r.no_contact_count AS noContactCount
         FROM morning_measurement m
         LEFT JOIN morning_protocol p ON p.version = m.protocol_version
         LEFT JOIN morning_result r ON r.measurement_id = m.id

@@ -2,19 +2,30 @@ package malteish.athlete.morning
 
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import malteish.athlete.data.SettingDao
 import malteish.athlete.data.SettingEntity
 import org.junit.Test
 
-/** The blind-mode setting (cold start, storage) and the rules for notes written blind. */
+/**
+ * The blind-mode setting (cold start, periods), the note rules and the ordered note writer. The writer tests run on
+ * real threads (runBlocking), since the writer's queue does.
+ */
 class BlindModeTest {
-    private class FakeSettings(initial: String?) : SettingDao {
+    private class FakeSettings(initial: String?, ready: Boolean = true) : SettingDao {
         val values = mutableMapOf<String, String>().apply { if (initial != null) put(HrvBlindMode.KEY, initial) }
-        val gate = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>().apply { if (ready) complete(Unit) }
 
         override suspend fun get(key: String): String? {
             gate.await()
@@ -26,82 +37,186 @@ class BlindModeTest {
         }
     }
 
+    /** Notes in memory; a write can be held back to make it slow, or made to fail. */
+    private class FakeNotes : NoteStorage {
+        val rows = mutableMapOf<String, Pair<NoteFields, String?>>()
+        val writes = mutableListOf<String?>()
+        var hold: CompletableDeferred<Unit>? = null
+        var fail = false
+
+        override suspend fun read(id: String) = rows[id]
+
+        override suspend fun write(id: String, fields: NoteFields) {
+            hold?.await()
+            if (fail) error("disk full")
+            writes += fields.note
+            rows[id] = fields to rows.getValue(id).second
+        }
+    }
+
+    private val empty = NoteFields(null, null, null, null)
+
     @Test
     fun valuesAreHiddenUntilTheSettingHasBeenRead() = runTest {
-        val settings = FakeSettings(null)
+        val settings = FakeSettings(null, ready = false)
         val mode = HrvBlindMode(settings)
         // Cold start: the setting has not been read; nothing may show values yet.
         assertEquals(BlindMode.Loading, mode.mode.value)
         assertTrue(mode.mode.value.hidesValues)
         settings.gate.complete(Unit)
-        // Default is off.
         assertEquals(BlindMode.Off, mode.current())
         assertFalse(mode.mode.value.hidesValues)
     }
 
     @Test
-    fun switchingStoresTheStartOfTheBlindPeriod() = runTest {
-        val settings = FakeSettings("off").apply { gate.complete(Unit) }
+    fun everySwitchOnStartsANewPeriod() = runTest {
+        val settings = FakeSettings("off")
         val mode = HrvBlindMode(settings)
-        mode.set(true, nowUtcMs = 1_000)
-        assertEquals(BlindMode.On(1_000), mode.current())
-        assertEquals("on:1000", settings.values[HrvBlindMode.KEY])
-        // Switching on again keeps the period's start.
-        mode.set(true, nowUtcMs = 2_000)
-        assertEquals(BlindMode.On(1_000), mode.current())
+        var n = 0
+        mode.set(true) { "p${++n}" }
+        assertEquals(BlindMode.On("p1"), mode.current())
+        assertEquals("on:p1", settings.values[HrvBlindMode.KEY])
+        // Staying on keeps the period.
+        mode.set(true) { "p${++n}" }
+        assertEquals(BlindMode.On("p1"), mode.current())
         mode.set(false)
-        assertEquals(BlindMode.Off, mode.current())
         assertEquals("off", settings.values[HrvBlindMode.KEY])
+        mode.set(true) { "p${++n}" }
+        assertEquals(BlindMode.On("p2"), mode.current())
+        // Random ids by default: two switch-ons never share a period.
+        assertNotEquals(HrvBlindMode.newPeriodId(), HrvBlindMode.newPeriodId())
     }
 
     @Test
-    fun storedOnSurvivesARestart() = runTest {
-        val settings = FakeSettings("on:42").apply { gate.complete(Unit) }
-        assertEquals(BlindMode.On(42), HrvBlindMode(settings).current())
-    }
-
-    @Test
-    fun unreadableValueHidesRatherThanShows() {
+    fun storedPeriodSurvivesARestartAndUnreadableValuesHide() = runTest {
+        assertEquals(BlindMode.On("abc"), HrvBlindMode(FakeSettings("on:abc")).current())
         assertEquals(BlindMode.Off, HrvBlindMode.decode(null))
-        assertEquals(BlindMode.Off, HrvBlindMode.decode("off"))
-        assertTrue(HrvBlindMode.decode("on:x").hidesValues)
+        assertTrue(HrvBlindMode.decode("on:").hidesValues)
         assertTrue(HrvBlindMode.decode("garbage").hidesValues)
-        assertEquals(BlindMode.On(7), HrvBlindMode.decode(HrvBlindMode.encode(BlindMode.On(7))))
+        assertEquals(BlindMode.On("x"), HrvBlindMode.decode(HrvBlindMode.encode(BlindMode.On("x"))))
     }
 
     @Test
-    fun aMeasurementIsStillBlindOnlyWithinTheSameBlindPeriod() {
-        assertTrue(BlindNotes.stillBlind(taken = true, startUtcMs = 500, mode = BlindMode.On(100)))
-        // Blind mode was switched off and on again after the measurement: its values could have been seen.
-        assertFalse(BlindNotes.stillBlind(taken = true, startUtcMs = 500, mode = BlindMode.On(900)))
-        assertFalse(BlindNotes.stillBlind(taken = true, startUtcMs = 500, mode = BlindMode.Off))
-        assertFalse(BlindNotes.stillBlind(taken = false, startUtcMs = 500, mode = BlindMode.On(100)))
-        assertFalse(BlindNotes.stillBlind(taken = true, startUtcMs = 500, mode = BlindMode.Loading))
+    fun unseenOnlyWithinTheSamePeriodWhateverTheClockSays() {
+        assertTrue(BlindNotes.stillBlind("p1", BlindMode.On("p1")))
+        // Off, revealed, clock rolled back, on again: a new period, so the measurement is no longer unseen.
+        assertFalse(BlindNotes.stillBlind("p1", BlindMode.On("p2")))
+        assertFalse(BlindNotes.stillBlind("p1", BlindMode.Off))
+        assertFalse(BlindNotes.stillBlind("p1", BlindMode.Loading))
+        assertFalse(BlindNotes.stillBlind(null, BlindMode.On("p1")), "not taken blind")
     }
 
     @Test
-    fun theNoteWrittenBlindIsKeptWhenEditedLater() {
-        val empty = NoteFields(null, null, null, null)
-        // Written blind, then corrected while still blind: both count as written blind.
+    fun blindNoteFollowsEditsWithinThePeriodAndIsFrozenAfter() {
         val first = BlindNotes.update(empty, " tired, slept badly ", stillBlind = true, nowUtcMs = 10)
         assertEquals(NoteFields("tired, slept badly", "tired, slept badly", 10, null), first)
-        val second = BlindNotes.update(first, "tired", stillBlind = true, nowUtcMs = 20)
-        assertEquals(NoteFields("tired", "tired", 20, null), second)
-        assertNull(BlindNotes.laterNote(second, blind = true))
+        // Adding a sentence within the same blind period updates the blind note …
+        val added = BlindNotes.update(first, "tired, slept badly. Legs heavy.", stillBlind = true, nowUtcMs = 20)
+        assertEquals(NoteFields("tired, slept badly. Legs heavy.", "tired, slept badly. Legs heavy.", 20, null), added)
+        // … and so does clearing it deliberately.
+        assertEquals(NoteFields(null, null, 25, null), BlindNotes.update(added, "  ", stillBlind = true, nowUtcMs = 25))
+        assertNull(BlindNotes.laterNote(added, blind = true))
 
-        // After the values could be seen: the original stays, the edit is recorded with its time.
-        val edited = BlindNotes.update(second, "tired – values were low", stillBlind = false, nowUtcMs = 30)
-        assertEquals(NoteFields("tired – values were low", "tired", 20, 30), edited)
-        assertEquals("tired – values were low", BlindNotes.laterNote(edited, blind = true))
-
+        // After the values could be seen: the blind note is frozen, the edit is recorded with its time.
+        val edited = BlindNotes.update(added, "values were low", stillBlind = false, nowUtcMs = 30)
+        assertEquals(NoteFields("values were low", "tired, slept badly. Legs heavy.", 20, 30), edited)
+        assertEquals("values were low", BlindNotes.laterNote(edited, blind = true))
         // Saving the same text again changes nothing (no false edit time).
-        assertEquals(edited, BlindNotes.update(edited, "tired – values were low ", stillBlind = false, nowUtcMs = 40))
+        assertEquals(edited, BlindNotes.update(edited, "values were low ", stillBlind = false, nowUtcMs = 40))
     }
 
     @Test
     fun notesOfMeasurementsNotTakenBlindAreOrdinaryNotes() {
-        val note = BlindNotes.update(NoteFields(null, null, null, null), "woken by alarm", stillBlind = false, nowUtcMs = 5)
+        val note = BlindNotes.update(empty, "woken by alarm", stillBlind = false, nowUtcMs = 5)
         assertEquals(NoteFields("woken by alarm", null, null, 5), note)
         assertEquals("woken by alarm", BlindNotes.laterNote(note, blind = false))
+    }
+
+    private suspend fun writer(notes: FakeNotes, mode: HrvBlindMode, scope: CoroutineScope): BlindNoteWriter {
+        mode.current()
+        var t = 100L
+        return BlindNoteWriter(notes, mode, scope, clock = { t++ })
+    }
+
+    @Test
+    fun revealWaitsForANoteStillBeingSavedAndTheNoteCountsAsBlind() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val settings = FakeSettings("on:p1")
+            val mode = HrvBlindMode(settings)
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.hold = CompletableDeferred()
+            val saved = w.save("m", "felt rested")
+            // The user reveals while the write is still pending.
+            val reveal = async(Dispatchers.Default) { w.setBlind(false) }
+            Thread.sleep(50)
+            assertEquals(BlindMode.On("p1"), mode.mode.value, "values stay hidden until the note is stored")
+            assertFalse(saved.isCompleted, "not 'saved' before the write finished")
+            notes.hold!!.complete(Unit)
+            withTimeout(5_000) { assertTrue(saved.await().isSuccess) }
+            withTimeout(5_000) { reveal.await() }
+            assertEquals(BlindMode.Off, mode.mode.value)
+            assertEquals(NoteFields("felt rested", "felt rested", 100, null), notes.rows.getValue("m").first)
+            // Saved after the reveal: frozen blind note, later edit recorded.
+            withTimeout(5_000) { w.save("m", "felt rested; values high").await() }
+            assertEquals(NoteFields("felt rested; values high", "felt rested", 100, 101), notes.rows.getValue("m").first)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun writesFinishInOrderAndTheLastOneWins() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val mode = HrvBlindMode(FakeSettings("on:p1"))
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.hold = CompletableDeferred()
+            val a = w.save("m", "a")
+            val b = w.save("m", "b") // e.g. the save on leaving the screen right after the button
+            val c = w.save("m", "c")
+            notes.hold!!.complete(Unit)
+            withTimeout(5_000) { listOf(a, b, c).forEach { it.await() } }
+            assertEquals(listOf<String?>("a", "b", "c"), notes.writes)
+            assertEquals("c", notes.rows.getValue("m").first.blindNote)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aFailedWriteIsReportedAndTheQueueGoesOn() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val mode = HrvBlindMode(FakeSettings("on:p1"))
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = writer(notes, mode, scope)
+            notes.fail = true
+            assertTrue(withTimeout(5_000) { w.save("m", "x").await() }.isFailure)
+            notes.fail = false
+            assertTrue(withTimeout(5_000) { w.save("m", "x").await() }.isSuccess)
+            assertEquals("x", notes.rows.getValue("m").first.note)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aNoteSavedWhileTheSettingLoadsWaitsForIt() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val settings = FakeSettings("on:p1", ready = false)
+            val mode = HrvBlindMode(settings)
+            val notes = FakeNotes().apply { rows["m"] = empty to "p1" }
+            val w = BlindNoteWriter(notes, mode, scope, clock = { 7 })
+            val saved = w.save("m", "early")
+            settings.gate.complete(Unit)
+            withTimeout(5_000) { saved.await() }
+            assertEquals(NoteFields("early", "early", 7, null), notes.rows.getValue("m").first)
+        } finally {
+            scope.cancel()
+        }
     }
 }
