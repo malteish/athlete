@@ -51,8 +51,12 @@ class SnapshotPlanRepository(
     keys: Map<Pair<String, EntityId>, String>,
     applied: Set<Pair<String, String>>,
     private val completions: List<Completion>,
-    private val quotaLinks: List<QuotaLink> = emptyList(),
+    quotaLinks: List<QuotaLink> = emptyList(),
+    private val linked: Set<ActivityRef> = emptySet(),
+    closed: List<ClosedWeek> = emptyList(),
 ) : PlanRepository {
+    private val quotaLinks = quotaLinks.associateBy { it.activity }.toMutableMap()
+    private val closed = closed.toMutableList()
     private val revisions = revisions.groupBy { it.planId }.mapValues { (_, list) -> list.sortedBy { it.number }.toMutableList() }.toMutableMap()
     private val keys = keys.toMutableMap()
     private val applied = applied.toMutableSet()
@@ -84,7 +88,17 @@ class SnapshotPlanRepository(
 
     override fun planIds(): List<String> = revisions.keys.sorted()
 
-    override fun quotaLinks(planId: String): List<QuotaLink> = quotaLinks.filter { it.target.planId == planId }
+    override fun quotaLinks(planId: String): List<QuotaLink> = quotaLinks.values.filter { it.target.planId == planId }
+
+    override fun linkedActivities(): Set<ActivityRef> = linked + quotaLinks.keys
+
+    override fun closedWeeks(planId: String): List<ClosedWeek> = closed.filter { it.planId == planId }
+
+    /** Takes facts the caller has just stored into this loaded state, so later evaluations see them. */
+    fun record(facts: QuotaFacts) {
+        closed += facts.weeks
+        for (link in facts.links) quotaLinks[link.activity] = link
+    }
 
     /** Every object of [planId] that was ever given an internal ID, with that ID. */
     fun keysOf(planId: String): Map<EntityId, String> = keys.filterKeys { it.first == planId }.mapKeys { it.key.second }

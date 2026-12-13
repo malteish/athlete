@@ -11,8 +11,8 @@ The examples in this document are the files the app's tests run against
 ## How the exchange works
 
 1. The app **exports** the current plan as a snapshot document. The export contains the plan, a
-   `baseRevision` string and a `catalog` section listing every exercise, ability, goal and strength
-   template that exists.
+   `baseRevision` string and a `catalog` section listing every exercise, ability and goal that exists,
+   and under `strengthTemplates` every strength template (left out when the app has none).
 2. The author changes the plan and returns either a complete **snapshot** or a **patch** with single
    operations. The `baseRevision` of the export is copied unchanged into the answer.
 3. The app shows a **preview** grouped by training day. Nothing is stored before the user confirms.
@@ -137,19 +137,29 @@ A session has `steps` or `sets`, never both. It may have neither (an event, a fr
 
 ### `quota`
 
-A weekly quota: do this a number of times per week, on any days. The app counts the workouts of each
-week against it: a workout started from the quota, one the user assigns to it afterwards, and one that
-clearly matches (a strength workout started from the quota's template, an endurance workout of the
-quota's sport). Extra workouts are shown as extra, never as an error.
+A weekly quota: do this a number of times per week, on any days. The app counts the finished workouts
+of each week against it: a workout started from the quota, one the user assigns to it afterwards, and
+one that clearly matches. Extra workouts are shown as extra, never as an error.
+
+Clear matches, counted automatically:
+
+- a strength quota with `strengthTemplateId`: strength workouts started from that template;
+  without it: any strength workout ("no template: any strength training");
+- an endurance quota with `sport`: endurance workouts of that sport; without it: any endurance workout;
+- a quota of kind `other` is never matched automatically; workouts are started from it or assigned.
+
+A workout counts once. When it matches several quotas, a quota that still needs workouts that week goes
+first, and among those a quota with a template or sport goes before one without; then the plan, then
+list position.
 
 | Field | Required | Type | Meaning |
 |---|---|---|---|
 | `key` | yes | key | |
 | `title` | yes | string | Shown on Today and in the plan week, e.g. "Strength A". |
 | `kind` | yes | `strength`, `endurance`, `other` | `other` is anything else, e.g. functional training. |
-| `timesPerWeek` | yes | integer 1 to 14 | How many times per week. |
-| `strengthTemplateId` | no | template `id` from `catalog.strengthTemplates` | Strength quotas only: the template that is done. |
-| `sport` | no | `run`, `walk`, `hike`, `bike`, `cardio`, `other` | Endurance quotas only. Workouts of this sport count automatically. |
+| `timesPerWeek` | yes | integer 1 to 99 | How many times per week. |
+| `strengthTemplateId` | no | template `id` from `catalog.strengthTemplates` | Strength quotas only: the template that is done. Without it any strength workout counts. |
+| `sport` | no | `run`, `walk`, `hike`, `bike`, `cardio`, `other` | Endurance quotas only. Workouts of this sport count automatically; without it any endurance workout does. |
 | `notes` | no | text | |
 | `validFrom` | no | date | First day the quota applies. Without it the quota applies from the week it was added to the plan. |
 | `validUntil` | no | date | Last day the quota applies. Without it: open end. Not before `validFrom`. |
@@ -157,8 +167,21 @@ quota's sport). Extra workouts are shown as extra, never as an error.
 The quota applies in every week that has at least one day between `validFrom` and `validUntil`; a
 week that is only partly inside still asks for the full number. List position is the display order.
 Do not describe loads, weekdays or rotations in a quota; weights and repetitions come from the
-template and from the user's last workout. Changing a quota changes the current and later weeks only:
-weeks that are over keep what the quota asked for then.
+template and from the user's last workout.
+
+**Weeks.** A quota counts per week of the plan: a plan `week` (seven days from its `startDate`; where
+two overlap, the later one wins), otherwise Monday to Sunday. A Monday-to-Sunday week that meets a plan
+week is cut short there, so every day belongs to exactly one week. A plan whose `weeks` do not start on
+Mondays therefore has short weeks before and after them; a quota still asks for its full number in a
+short week.
+
+**History.** Changing a quota changes the current and later weeks only. When a week is over (midnight
+after its last day in the plan's `timeZone`) the app stores what it asked for and which workouts
+counted; no later change to any plan, time zone or quota changes that week again. Removing a quota in
+the middle of a week keeps the workouts that already counted for it; the rest is no longer owed.
+A snapshot or patch carries only the current plan, never past weeks: these travel only with a full
+backup of the app. On a new installation, a plan asks for nothing in weeks that ended before it was
+first imported there, whatever `validFrom` says.
 
 If a referenced template is later deleted in the app, the quota stays and shows that its template is
 missing; a new import that still names it gets an `unknown_reference` error listing the templates
@@ -388,10 +411,6 @@ interval sessions, a custom exercise (`local:weighted-pull-up`) and one event wi
     ],
     "goals": [
       {"ref": "local:trail-event-2027", "title": "Finish the long trail event in autumn 2027"}
-    ],
-    "strengthTemplates": [
-      {"id": "upper-a", "name": "Upper body A"},
-      {"id": "lower-a", "name": "Lower body A"}
     ]
   }
 }

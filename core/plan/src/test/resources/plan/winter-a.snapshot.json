@@ -164,10 +164,6 @@
     ],
     "goals": [
       {"ref": "local:trail-event-2027", "title": "Finish the long trail event in autumn 2027"}
-    ],
-    "strengthTemplates": [
-      {"id": "upper-a", "name": "Upper body A"},
-      {"id": "lower-a", "name": "Lower body A"}
     ]
   }
 }

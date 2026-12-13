@@ -199,14 +199,24 @@ object PlanEdits {
         return EditResult.Ok(EditOperations(listOf(remove(EntityKind.QUOTA, quotaKey))))
     }
 
-    /** Copies a quota under a new key and [title]; the copy goes to the end. */
-    fun copyQuota(state: PlanState, quotaKey: String, title: String): EditResult {
+    /**
+     * Copies a quota under a new key and [title]; the copy goes to the end. [everUsed]: every quota key the plan ever
+     * had ([newQuotaKey]).
+     */
+    fun copyQuota(state: PlanState, quotaKey: String, title: String, everUsed: Set<String> = emptySet()): EditResult {
         val id = EntityId(EntityKind.QUOTA, quotaKey)
         if (id !in state) return EditResult.Refused(REFUSED_UNKNOWN)
         val source = state.toQuota(id)
-        val key = uniqueKey(title, state.entities.keys.filter { it.kind == EntityKind.QUOTA }.map { it.key }.toSet())
-        return EditResult.Ok(putQuota(state, source.copy(key = key, title = title)))
+        return EditResult.Ok(putQuota(state, source.copy(key = newQuotaKey(state, title, everUsed), title = title)))
     }
+
+    /**
+     * The key for a quota created in the app: derived from [title], and never one the plan has had before ([everUsed],
+     * the keys that were ever given an internal ID), so a new quota never takes over a removed one's identity and its
+     * counted workouts. An import or an undo that brings a key back means the same quota again (spec 3.5, Identität).
+     */
+    fun newQuotaKey(state: PlanState, title: String, everUsed: Set<String>): String =
+        uniqueKey(title, everUsed + state.entities.keys.filter { it.kind == EntityKind.QUOTA }.map { it.key })
 
     /** A key derived from [base] that is not in [taken]: `base`, then `base-2`, `base-3`, … */
     fun uniqueKey(base: String, taken: Set<String>): String {

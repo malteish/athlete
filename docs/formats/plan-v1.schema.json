@@ -561,10 +561,10 @@
                     "description": "How many times per week. No day or time is planned.",
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 14
+                    "maximum": 99
                 },
                 "strengthTemplateId": {
-                    "description": "Strength quotas only: id of a strength template listed under strengthTemplates in the catalog.",
+                    "description": "Strength quotas only: id of a strength template listed under strengthTemplates in the catalog. Without it any strength workout counts.",
                     "allOf": [
                         {
                             "$ref": "#/$defs/key"
@@ -572,7 +572,7 @@
                     ]
                 },
                 "sport": {
-                    "description": "Endurance quotas only: the sport; workouts of this sport count automatically.",
+                    "description": "Endurance quotas only: the sport; workouts of this sport count automatically. Without it any endurance workout counts.",
                     "enum": [
                         "run",
                         "walk",
@@ -589,7 +589,7 @@
                     "maxLength": 4000
                 },
                 "validFrom": {
-                    "description": "First local date the quota applies. Without it: from the week the quota was added.",
+                    "description": "First local date the quota applies. Without it: from the week the quota was added. Never before the plan existed on the installation.",
                     "allOf": [
                         {
                             "$ref": "#/$defs/date"

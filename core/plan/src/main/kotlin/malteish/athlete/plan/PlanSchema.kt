@@ -59,8 +59,8 @@ val STEP_TYPES = listOf("interval", "repeat")
 val MOVEMENTS = listOf("walk", "run", "hike", "bike", "row", "rest", "other")
 val QUOTA_KINDS = listOf("strength", "endurance", "other")
 
-/** Most times per week a quota may ask for. */
-const val MAX_TIMES_PER_WEEK = 14
+/** Most times per week a quota may ask for: a sanity bound against typing errors, not a training rule. */
+const val MAX_TIMES_PER_WEEK = 99
 
 /** Fields that are implied by nesting in a snapshot and explicit in patch operations. */
 const val FIELD_PARENT = "parent"

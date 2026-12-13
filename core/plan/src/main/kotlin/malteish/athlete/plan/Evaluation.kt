@@ -93,6 +93,8 @@ data class EvalWeek(
     val paused: List<Triple<String, String, String>> = emptyList(),
     /** Weekly quotas as they applied in the week, with what counted. */
     val quotas: List<QuotaBalance> = emptyList(),
+    /** Last day of the week (Weeks.kt); it can be shorter than seven days next to a plan week. */
+    val weekEnd: LocalDate = weekStart.plusDays(6),
 )
 
 data class EvalVolume(val weekStart: LocalDate, val runSeconds: Long, val walkSeconds: Long, val aerobicSeconds: Long, val activities: Int)
@@ -134,9 +136,10 @@ object Evaluation {
             }),
         )
         if (options.planVsActual) {
-            root["planWeeks"] = JsonArray(weeks.filter { !it.weekStart.plusDays(6).isBefore(options.from) && !it.weekStart.isAfter(options.to) }.map { w ->
+            root["planWeeks"] = JsonArray(weeks.filter { !it.weekEnd.isBefore(options.from) && !it.weekStart.isAfter(options.to) }.map { w ->
                 obj(
                     "planId" to JsonPrimitive(w.planId), "weekStart" to JsonPrimitive(w.weekStart.toString()),
+                    "weekEnd" to JsonPrimitive(w.weekEnd.toString()),
                     "completed" to JsonPrimitive(w.completed), "planned" to JsonPrimitive(w.planned),
                     "open" to JsonArray(w.open.map { (key, date, title) -> obj("sessionKey" to JsonPrimitive(key), "localDate" to JsonPrimitive(date), "title" to JsonPrimitive(title)) }),
                 ).let { o ->
@@ -144,7 +147,7 @@ object Evaluation {
                     else JsonObject(o + ("paused" to JsonArray(w.paused.map { (key, date, title) -> obj("sessionKey" to JsonPrimitive(key), "localDate" to JsonPrimitive(date), "title" to JsonPrimitive(title)) })))
                 }.let { o ->
                     if (w.quotas.isEmpty()) o
-                    else JsonObject(o + ("quotas" to JsonArray(w.quotas.map(::quota))))
+                    else JsonObject(o + ("quotas" to JsonArray(w.quotas.map { quota(it, options) })))
                 }
             })
         }
@@ -208,14 +211,23 @@ object Evaluation {
         return JsonObject(out)
     }
 
-    private fun quota(q: QuotaBalance): JsonObject {
+    /**
+     * One quota of a week. The numbers are for the whole week; the workouts listed are only those inside the chosen
+     * period, so the export never names a workout outside it.
+     */
+    private fun quota(q: QuotaBalance, o: EvaluationOptions): JsonObject {
         val out = linkedMapOf<String, JsonElement>(
             "quotaKey" to JsonPrimitive(q.quotaKey), "title" to JsonPrimitive(q.quota.title),
             "kind" to JsonPrimitive(q.quota.kind.name.lowercase()), "timesPerWeek" to JsonPrimitive(q.times),
             "counted" to JsonPrimitive(q.count),
         )
         if (q.paused) out["paused"] = JsonPrimitive(true)
-        out["activities"] = JsonArray(q.counted.map { obj("id" to JsonPrimitive(it.activityId), "countedBy" to JsonPrimitive(it.countedBy.id)) })
+        if (!q.owed) out["removed"] = JsonPrimitive(true)
+        out["activities"] = JsonArray(
+            q.counted.filter { o.contains(it.localDate) }.map {
+                obj("id" to JsonPrimitive(it.activityId), "kind" to JsonPrimitive(it.activity.kind), "countedBy" to JsonPrimitive(it.countedBy.id))
+            },
+        )
         return JsonObject(out)
     }
 

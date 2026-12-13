@@ -55,10 +55,10 @@ val FIELD_DOCS: Map<String, String> = mapOf(
     "quota.title" to "Short title shown on Today and in the plan week, e.g. Strength A.",
     "quota.kind" to "strength, endurance or other (anything else, e.g. functional training).",
     "quota.timesPerWeek" to "How many times per week. No day or time is planned.",
-    "quota.strengthTemplateId" to "Strength quotas only: id of a strength template listed under strengthTemplates in the catalog.",
-    "quota.sport" to "Endurance quotas only: the sport; workouts of this sport count automatically.",
+    "quota.strengthTemplateId" to "Strength quotas only: id of a strength template listed under strengthTemplates in the catalog. Without it any strength workout counts.",
+    "quota.sport" to "Endurance quotas only: the sport; workouts of this sport count automatically. Without it any endurance workout counts.",
     "quota.notes" to "Free text. Never interpreted.",
-    "quota.validFrom" to "First local date the quota applies. Without it: from the week the quota was added.",
+    "quota.validFrom" to "First local date the quota applies. Without it: from the week the quota was added. Never before the plan existed on the installation.",
     "quota.validUntil" to "Last local date the quota applies. Without it: open end.",
     "quota.order" to "Position among the quotas, starting at 0. Implied by list position in a snapshot; optional in a patch.",
 )

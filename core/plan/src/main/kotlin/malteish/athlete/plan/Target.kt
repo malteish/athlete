@@ -28,11 +28,17 @@ data class BalanceEntry(
  * Planned against done for one week: dated sessions in [entries], weekly quotas in [quotas]. A quota adds what it asked
  * for that week to the totals, and at most that many done ones; over-fulfilment shows only on the quota itself.
  */
-data class WeeklyBalance(val weekStart: String, val entries: List<BalanceEntry>, val quotas: List<QuotaBalance> = emptyList()) {
+data class WeeklyBalance(
+    val weekStart: String,
+    val entries: List<BalanceEntry>,
+    val quotas: List<QuotaBalance> = emptyList(),
+    /** Last day of the week (Weeks.kt); a week can be shorter than seven days next to a plan week. */
+    val weekEnd: String = LocalDate.parse(weekStart).plusDays(6).toString(),
+) {
     val completed: Int get() = entries.count { it.status == BalanceStatus.COMPLETED } + quotas.sumOf { it.done }
 
     /** Planned sessions that count: open and completed ones; sessions on paused days are counted apart in [paused]. */
-    val planned: Int get() = entries.count { it.status != BalanceStatus.PAUSED } + quotas.sumOf { if (it.paused) it.done else it.times }
+    val planned: Int get() = entries.count { it.status != BalanceStatus.PAUSED } + quotas.sumOf { if (it.paused) it.done else it.done + it.open }
     val paused: Int get() = entries.count { it.status == BalanceStatus.PAUSED } + quotas.sumOf { if (it.paused) it.open else 0 }
 
     /** Nothing planned and nothing counted in this week. */
@@ -48,27 +54,25 @@ class PlanTracker(
     private val catalog: () -> Catalog,
     private val clock: () -> Long = System::currentTimeMillis,
     /** Every workout, for counting quotas automatically (Quotas.kt). */
-    activities: () -> List<PlanActivity> = { emptyList() },
+    private val activities: () -> List<PlanActivity> = { emptyList() },
+    /** The data does not change while this tracker is used: work out the quotas once ([PlanData] in the app). */
+    snapshot: Boolean = false,
 ) {
-    val quotaCounter = QuotaCounter(repository, clock, activities)
+    private val cached: QuotaBook? by lazy { if (snapshot) QuotaBook(repository, catalog(), clock(), activities()) else null }
+
+    /** Weeks, quotas and counts for the current data (Quotas.kt); worked out once for a snapshot, else on each call. */
+    fun quotas(): QuotaBook = cached ?: QuotaBook(repository, catalog(), clock(), activities())
+
+    /** The week of [date] in plan [planId] (Weeks.kt). */
+    fun weekOf(planId: String, date: LocalDate): PlanWeek = quotas().weekOf(planId, date)
 
     /**
      * The quota to pin when a workout on [localDate] is started from it or assigned to it ([countedBy]): the quota as
-     * planned now, with the name of its strength template. Null if the plan has no such quota.
+     * the week of [localDate] asks for it, with the name of its strength template. Null if that week has no such quota
+     * on that day.
      */
-    fun pinQuota(planId: String, quotaKey: String, localDate: LocalDate, countedBy: CountedBy): QuotaTarget? {
-        val head = repository.head(planId) ?: return null
-        val id = EntityId(EntityKind.QUOTA, quotaKey)
-        if (id !in head.state) return null
-        val internalId = repository.internalId(planId, id) ?: return null
-        val quota = head.state.toQuota(id)
-        return QuotaTarget(
-            planId = planId, quotaKey = quotaKey, quotaInternalId = internalId, planRevision = head.id,
-            timeZone = head.state.toPlan().timeZone, quota = quota,
-            templateName = quota.strengthTemplateId?.let { catalog().template(it)?.name },
-            localDate = localDate.toString(), countedBy = countedBy.id, pinnedAtUtcMs = clock(),
-        )
-    }
+    fun pinQuota(planId: String, quotaKey: String, localDate: LocalDate, countedBy: CountedBy): QuotaTarget? =
+        quotas().pin(planId, quotaKey, localDate, countedBy)
 
     /**
      * The immutable target for starting [sessionKey] now: the session as planned, with the wording
@@ -124,16 +128,21 @@ class PlanTracker(
         return Completion(target.planId, target.sessionInternalId, target, clock()).also(repository::addCompletion)
     }
 
+    /** Planned against done for the week of plan [planId] that contains [date]; see the other overload. */
+    fun weeklyBalance(planId: String, date: LocalDate, pausedDays: Set<String> = emptySet()): WeeklyBalance {
+        val book = quotas()
+        return weeklyBalance(planId, book.weekOf(planId, date), pausedDays, book)
+    }
+
     /**
-     * Planned against done for the week starting at [weekStart]. Completed sessions count in the
-     * week and against the target they were pinned with, whatever the plan says today; a completed
-     * session never shows up as open again. An open session on one of the [pausedDays] (ISO dates) is
-     * [BalanceStatus.PAUSED] (spec 3.4: "markierte Tage zählen im Soll-Ist als pausiert statt als ausgelassen").
-     * Weekly quotas are added as described in Quotas.kt.
+     * Planned against done for [week] (Weeks.kt). Completed sessions count in the week and against the target they
+     * were pinned with, whatever the plan says today; a completed session never shows up as open again. An open
+     * session on one of the [pausedDays] (ISO dates) is [BalanceStatus.PAUSED] (spec 3.4: "markierte Tage zählen im
+     * Soll-Ist als pausiert statt als ausgelassen"). Weekly quotas are added as described in Quotas.kt.
      */
-    fun weeklyBalance(planId: String, weekStart: LocalDate, pausedDays: Set<String> = emptySet()): WeeklyBalance {
+    fun weeklyBalance(planId: String, week: PlanWeek, pausedDays: Set<String> = emptySet(), book: QuotaBook = quotas()): WeeklyBalance {
         val state = repository.head(planId)?.state ?: PlanState.EMPTY
-        val days = weekStart.toString()..weekStart.plusDays(6).toString()
+        val days = week.start.toString()..week.end.toString()
         val completions = repository.completions(planId)
         val currentByInternalId = state.entities.keys
             .filter { it.kind == EntityKind.SESSION }
@@ -153,8 +162,8 @@ class PlanTracker(
                 BalanceEntry(id.key, session.localDate, status, session, session, currentTargetDiffers = false)
             }
         return WeeklyBalance(
-            weekStart.toString(), (done + open).sortedWith(compareBy({ it.localDate }, { it.sessionKey })),
-            quotaCounter.balance(planId, weekStart, pausedDays),
+            week.start.toString(), (done + open).sortedWith(compareBy({ it.localDate }, { it.sessionKey })),
+            book.balance(planId, week, pausedDays), week.end.toString(),
         )
     }
 }

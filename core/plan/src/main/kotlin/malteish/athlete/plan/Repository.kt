@@ -51,14 +51,27 @@ interface PlanRepository {
 
     /** Links in force between workouts and quotas of [planId] (see Quotas.kt). */
     fun quotaLinks(planId: String): List<QuotaLink> = emptyList()
+
+    /** Every workout with a link row to a dated session or a quota, in force or revoked: never counted automatically. */
+    fun linkedActivities(): Set<ActivityRef> = emptySet()
+
+    /** The finished weeks of [planId] that were stored (Quotas.kt). */
+    fun closedWeeks(planId: String): List<ClosedWeek> = emptyList()
 }
+
+/** Every quota key [planId] ever had (each was given an internal ID once); see [PlanEdits.newQuotaKey]. */
+fun PlanRepository.quotaKeys(planId: String): Set<String> =
+    revisions(planId).flatMap { r -> r.state.entities.keys.filter { it.kind == EntityKind.QUOTA }.map { it.key } }.toSet()
 
 class InMemoryPlanRepository : PlanRepository {
     private val revisions = hashMapOf<String, MutableList<Revision>>()
     private val keys = hashMapOf<Pair<String, EntityId>, String>()
     private val applied = hashSetOf<Pair<String, String>>()
     private val completions = mutableListOf<Completion>()
-    private val quotaLinks = linkedMapOf<String, QuotaLink>()
+    private val quotaLinks = linkedMapOf<ActivityRef, QuotaLink>()
+    private val linked = hashSetOf<ActivityRef>()
+    private val sessionLinks = hashMapOf<ActivityRef, Completion>()
+    private val closed = mutableListOf<ClosedWeek>()
 
     override fun head(planId: String): Revision? = revisions[planId]?.lastOrNull()
 
@@ -78,7 +91,7 @@ class InMemoryPlanRepository : PlanRepository {
 
     override fun isApplied(planId: String, documentIdentity: String): Boolean = (planId to documentIdentity) in applied
 
-    override fun completions(planId: String): List<Completion> = completions.filter { it.planId == planId }
+    override fun completions(planId: String): List<Completion> = (completions + sessionLinks.values).filter { it.planId == planId }
 
     override fun addCompletion(completion: Completion) {
         completions += completion
@@ -88,13 +101,39 @@ class InMemoryPlanRepository : PlanRepository {
 
     override fun quotaLinks(planId: String): List<QuotaLink> = quotaLinks.values.filter { it.target.planId == planId }
 
+    override fun linkedActivities(): Set<ActivityRef> = linked.toSet()
+
+    override fun closedWeeks(planId: String): List<ClosedWeek> = closed.filter { it.planId == planId }
+
     /** Makes [link] the link in force of its workout, as the app's link table does. */
     fun linkQuota(link: QuotaLink) {
-        quotaLinks.remove(link.activityId)
-        quotaLinks[link.activityId] = link
+        unlink(link.activity)
+        quotaLinks[link.activity] = link
+        linked += link.activity
     }
 
-    fun unlinkQuota(activityId: String) {
-        quotaLinks.remove(activityId)
+    /** Links [activity] to the dated session of [target], as the app's link table does; replaces the link in force. */
+    fun linkSession(activity: ActivityRef, target: TargetVersion, utcMs: Long) {
+        unlink(activity)
+        sessionLinks[activity] = Completion(target.planId, target.sessionInternalId, target, utcMs)
+        linked += activity
+    }
+
+    /** Revokes the link in force of [activity]; it keeps a (revoked) row. */
+    fun unlink(activity: ActivityRef) {
+        quotaLinks.remove(activity)
+        sessionLinks.remove(activity)
+    }
+
+    /** Deletes [activity] with its link rows, as deleting a workout does. */
+    fun deleteActivity(activity: ActivityRef) {
+        unlink(activity)
+        linked -= activity
+    }
+
+    /** Stores what [QuotaBook.pendingFacts] or [QuotaBook.keptCounts] returned, as the app does in one transaction. */
+    fun record(facts: QuotaFacts) {
+        closed += facts.weeks
+        facts.links.forEach(::linkQuota)
     }
 }
