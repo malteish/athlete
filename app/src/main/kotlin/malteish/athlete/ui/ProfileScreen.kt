@@ -35,9 +35,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
@@ -51,35 +51,38 @@ fun ProfileScreen(app: AppViewModel, navigator: Navigator) {
     val locale = LocalConfiguration.current.locales[0]
     val storage by produceState<Pair<Long, Long>?>(null) { value = app.storage() }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionCard(stringResource(R.string.title_sensor)) {
-            Text(sensorSummary(sensor), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { navigator.push(Route.Sensor) }) { Text(stringResource(R.string.action_manage_sensor)) }
-        }
-        SectionCard(stringResource(R.string.zones_title), Modifier.clickable(role = Role.Button) { navigator.push(Route.Zones) }) {
-            Text(stringResource(R.string.zones_profile_hint), style = MaterialTheme.typography.bodyMedium)
+        SectionHeading(stringResource(R.string.ux_profile_devices))
+        val status = stringResource(sensor.statusText())
+        val battery = sensor.batteryPercent?.let { stringResource(R.string.sensor_battery, it) }
+        NavigationRow(
+            sensor.device?.name ?: stringResource(R.string.title_sensor),
+            listOfNotNull(status, battery).joinToString(" · "), R.drawable.ic_pulse, emphasized = true,
+        ) { navigator.push(Route.Sensor) }
+
+        SectionHeading(stringResource(R.string.ux_profile_training))
+        NavigationRow(stringResource(R.string.zones_title), icon = R.drawable.ic_pulse) { navigator.push(Route.Zones) }
+        NavigationRow(stringResource(R.string.morning_title), icon = R.drawable.ic_sunrise) { navigator.push(Route.Morning) }
+        NavigationRow(stringResource(R.string.morning_protocol), icon = R.drawable.ic_sliders) { navigator.push(Route.MorningProtocol) }
+
+        SectionHeading(stringResource(R.string.ux_profile_admin))
+        val backup by app.backupStatus.collectAsStateWithLifecycle()
+        NavigationRow(
+            stringResource(R.string.profile_data),
+            backup.lastSuccessUtcMs?.let { stringResource(R.string.backup_last_success) + " · " + Format.dateTime(it) }
+                ?: stringResource(R.string.backup_never),
+            R.drawable.ic_note,
+        ) { navigator.push(Route.Data) }
+        NavigationRow(stringResource(R.string.strength_data_title), stringResource(R.string.strength_data_open), R.drawable.ic_dumbbell) {
+            navigator.push(Route.StrengthData)
         }
         PermissionsCard()
-        SectionCard(stringResource(R.string.profile_storage)) {
+        Disclosure(stringResource(R.string.profile_storage), icon = R.drawable.ic_sliders) {
             val s = storage
             MetricRow(stringResource(R.string.storage_database), s?.let { Format.bytes(it.first, locale) } ?: "…")
             MetricRow(stringResource(R.string.storage_raw), s?.let { Format.bytes(it.second, locale) } ?: "…")
             Muted(stringResource(R.string.storage_hint))
         }
-        SectionCard(stringResource(R.string.profile_data), Modifier.clickable(role = Role.Button) { navigator.push(Route.Data) }) {
-            val backup by app.backupStatus.collectAsStateWithLifecycle()
-            Text(stringResource(R.string.profile_data_open), style = MaterialTheme.typography.bodyMedium)
-            Muted(
-                backup.lastSuccessUtcMs?.let { stringResource(R.string.backup_last_success) + ": " + Format.dateTime(it) }
-                    ?: stringResource(R.string.backup_never),
-            )
-        }
-        SectionCard(stringResource(R.string.strength_data_title), Modifier.clickable(role = Role.Button) { navigator.push(Route.StrengthData) }) {
-            Text(stringResource(R.string.strength_data_open), style = MaterialTheme.typography.bodyMedium)
-        }
-        SectionCard(null, Modifier.clickable(role = Role.Button) { navigator.push(Route.About) }) {
-            Text(stringResource(R.string.title_about), style = MaterialTheme.typography.titleMedium)
-            Muted(stringResource(R.string.about_hint))
-        }
+        NavigationRow(stringResource(R.string.title_about), icon = R.drawable.ic_book) { navigator.push(Route.About) }
     }
 }
 
@@ -94,7 +97,7 @@ private fun PermissionsCard() {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    SectionCard(stringResource(R.string.profile_permissions)) {
+    Disclosure(stringResource(R.string.profile_permissions), icon = R.drawable.ic_profile) {
         val rows = remember(tick) { permissionRows(context) }
         rows.forEach { (label, ok) ->
             MetricRow(stringResource(label), stringResource(if (ok) R.string.perm_granted else R.string.perm_not_granted))
@@ -137,14 +140,12 @@ fun SensorScreen() {
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionCard(stringResource(R.string.sensor_current)) {
-            Text(sensorSummary(status), style = MaterialTheme.typography.bodyLarge)
-            Muted(stringResource(explanationOf(status.connection)))
-            status.device?.let { MetricRow(stringResource(R.string.sensor_id), it.id) }
-            status.firmware?.let { MetricRow(stringResource(R.string.sensor_firmware), it) }
-            status.lastDisconnectReason?.let {
-                MetricRow(stringResource(R.string.sensor_last_disconnect), it, status.recoveryAction?.let { a -> stringResource(R.string.sensor_recovery, a) })
-            }
+        SectionCard(null) {
+            status.device?.name?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
+            val battery = status.batteryPercent?.let { stringResource(R.string.sensor_battery, it) }
+            SignalLabel(status.signal, stringResource(status.statusText()), battery, prominent = true)
+            if (status.connection != SensorConnection.STREAMING) Muted(stringResource(explanationOf(status.connection)))
+            else if (status.contact == false) Text(stringResource(R.string.ux_contact_help), style = MaterialTheme.typography.bodyMedium)
             if (status.recoveryAction == "REMOVE_PAIRING_AND_PAIR_AGAIN" || status.recoveryAction == "RETRY_PAIRING") {
                 Text(stringResource(R.string.sensor_pairing_hint), color = MaterialTheme.colorScheme.error)
             }
@@ -159,35 +160,49 @@ fun SensorScreen() {
                 }
                 else -> Unit
             }
-            if (status.device != null) OutlinedButton(onClick = vm::forget) { Text(stringResource(R.string.action_forget_sensor)) }
-        }
-
-        SectionCard(stringResource(R.string.sensor_search)) {
-            Muted(stringResource(R.string.sensor_search_hint))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = ::startScan, enabled = !scanning) {
-                    Text(stringResource(if (scanning) R.string.sensor_searching else R.string.action_search))
-                }
-                if (scanning) OutlinedButton(onClick = vm::stopScan) { Text(stringResource(R.string.action_cancel)) }
-            }
             if (denied) {
                 Text(stringResource(R.string.sensor_permission_denied), color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { context.openAppSettings() }) { Text(stringResource(R.string.action_app_settings)) }
             }
             scanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            found.forEach { f ->
-                HorizontalDivider()
-                Column(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.remember(f) }.padding(vertical = 8.dp),
-                ) {
-                    Text(f.name, style = MaterialTheme.typography.titleSmall)
-                    Muted(stringResource(R.string.sensor_found_line, f.id, f.rssi))
-                }
-            }
-            if (!scanning && found.isEmpty()) Muted(stringResource(R.string.sensor_none_found))
         }
 
-        SectionCard(stringResource(R.string.sensor_log)) {
+        Disclosure(stringResource(R.string.ux_sensor_help), icon = R.drawable.ic_book) {
+            Text(stringResource(R.string.ux_guide_strap_body), style = MaterialTheme.typography.bodyMedium)
+        }
+
+        androidx.compose.runtime.key(status.device?.id) {
+            Disclosure(stringResource(R.string.sensor_search), initiallyExpanded = status.device == null) {
+                Muted(stringResource(R.string.sensor_search_hint))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = ::startScan, enabled = !scanning) {
+                        Text(stringResource(if (scanning) R.string.sensor_searching else R.string.action_search))
+                    }
+                    if (scanning) OutlinedButton(onClick = vm::stopScan) { Text(stringResource(R.string.action_cancel)) }
+                }
+                found.forEach { f ->
+                    HorizontalDivider()
+                    Column(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.remember(f) }.padding(vertical = 8.dp),
+                    ) {
+                        Text(f.name, style = MaterialTheme.typography.titleSmall)
+                        Muted(stringResource(R.string.sensor_found_line, f.id, f.rssi))
+                    }
+                }
+                if (!scanning && found.isEmpty()) Muted(stringResource(R.string.sensor_none_found))
+            }
+        }
+
+        if (status.device != null) Disclosure(stringResource(R.string.ux_sensor_details)) {
+            Text(sensorSummary(status), style = MaterialTheme.typography.bodyMedium)
+            status.device?.let { MetricRow(stringResource(R.string.sensor_id), it.id) }
+            status.firmware?.let { MetricRow(stringResource(R.string.sensor_firmware), it) }
+            status.lastDisconnectReason?.let {
+                MetricRow(stringResource(R.string.sensor_last_disconnect), it, status.recoveryAction?.let { a -> stringResource(R.string.sensor_recovery, a) })
+            }
+            OutlinedButton(onClick = vm::forget) { Text(stringResource(R.string.action_forget_sensor), color = MaterialTheme.colorScheme.error) }
+        }
+        Disclosure(stringResource(R.string.sensor_log)) {
             if (log.isEmpty()) Muted("–")
             log.asReversed().forEach { Muted("${Format.time(it.utcMs)}  ${it.message}") }
         }

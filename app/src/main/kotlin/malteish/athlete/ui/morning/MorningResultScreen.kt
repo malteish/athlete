@@ -1,31 +1,47 @@
 package malteish.athlete.ui.morning
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -37,20 +53,21 @@ import malteish.athlete.hrv.MorningValidity
 import malteish.athlete.hrv.RawStatus
 import malteish.athlete.hrv.RrCorrectionParams
 import malteish.athlete.morning.MeasurementState
-import malteish.athlete.morning.MorningCheck
 import malteish.athlete.morning.MorningDetails
 import malteish.athlete.morning.UnusableReason
 import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Format
-import malteish.athlete.ui.HIDDEN
 import malteish.athlete.ui.LocalHrvHidden
-import malteish.athlete.ui.LocalNavigator
+import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Route
-import malteish.athlete.ui.SectionCard
+import malteish.athlete.ui.Signal
+import malteish.athlete.ui.SignalLabel
+import malteish.athlete.ui.Tab
+import malteish.athlete.ui.tabular
 import malteish.athlete.ui.chart.ChartBand
-import malteish.athlete.ui.strength.NoteField
 import malteish.athlete.ui.chart.ChartPoint
 import malteish.athlete.ui.chart.ChartSeries
 import malteish.athlete.ui.chart.ElapsedTimeAxis
@@ -58,101 +75,196 @@ import malteish.athlete.ui.chart.SeriesEmphasis
 import malteish.athlete.ui.chart.SeriesStyle
 import malteish.athlete.ui.chart.TimeSeriesChart
 import malteish.athlete.ui.chart.rememberChartViewport
+import malteish.athlete.ui.strength.NoteField
 
-/**
- * The result of one morning measurement: whether it is usable (with a retry when not), how one feels as a rating and a
- * note, then figures with their origin, corrections and the RR chart. Everything but the figures, the quality figures
- * and the chart is shown also while HRV values are hidden (spec 3.11).
- */
+/** The technical outcome and the optional self-report have separate status and controls. */
 @Composable
-fun MorningResultScreen(id: String, vm: MorningViewModel, onDeleted: () -> Unit) {
+fun MorningResultScreen(route: Route.MorningResult, vm: MorningViewModel, navigator: Navigator, onDeleted: () -> Unit) {
+    val id = route.id
     val hidden = LocalHrvHidden.current
-    val check by produceState<MorningCheck?>(null, id) { value = vm.check(id) }
+    val check by remember(id) { vm.check(id) }.collectAsStateWithLifecycle(null)
     var details by remember(id) { mutableStateOf<MorningDetails?>(null) }
-    LaunchedEffect(id) { details = vm.details(id) }
-    // The note and rating follow the row as stored.
-    val row by remember(id) { vm.observedRow(id) }.collectAsStateWithLifecycle(ObservedRow.Pending)
-    val m = when (val r = row) {
-        ObservedRow.Deleted -> {
-            DeletedMeanwhile(onDeleted)
-            return
-        }
-        ObservedRow.Pending -> null
-        is ObservedRow.Present -> r.row
+    LaunchedEffect(id, check?.usability, hidden) {
+        if (!hidden && check != null) details = vm.details(id)
     }
-    val c0 = check
-    if (m == null || c0 == null) {
-        Muted("…", Modifier.padding(16.dp))
-        return
-    }
+    val observed by remember(id) { vm.observedRow(id) }.collectAsStateWithLifecycle(ObservedRow.Pending)
+    val m = (observed as? ObservedRow.Present)?.row
+    val currentCheck = check
+    val canRetry = currentCheck?.usability?.let { !it.valid && it.reason != UnusableReason.PENDING } == true
     val locale = LocalConfiguration.current.locales[0]
-    val zone = runCatching { ZoneId.of(m.timeZone) }.getOrDefault(ZoneId.systemDefault())
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
-    val navigator = LocalNavigator.current
+    val d = details
 
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(Format.dateTime(m.startUtcMs, zone), style = MaterialTheme.typography.titleLarge)
-        SectionCard(stringResource(R.string.morning_check_title)) {
-            val u = c0.usability
-            if (u.valid) {
-                Text(stringResource(R.string.morning_usable), style = MaterialTheme.typography.titleSmall)
-            } else {
-                Text(stringResource(R.string.morning_not_usable), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(reasonText(u.reason)), style = MaterialTheme.typography.bodyMedium)
-                if (navigator != null && u.reason != UnusableReason.PENDING) {
-                    Button(onClick = { navigator.replaceTop(Route.Morning) }) { Text(stringResource(R.string.morning_retry)) }
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (m == null || currentCheck == null) {
+                if (observed == ObservedRow.Deleted) DeletedMeanwhile(onDeleted)
+                else Muted(stringResource(R.string.ux_loading))
+                return@Column
+            }
+            val zone = runCatching { ZoneId.of(m.timeZone) }.getOrDefault(ZoneId.systemDefault())
+            val today = Instant.ofEpochMilli(vm.nowUtcMs()).atZone(zone).toLocalDate()
+            val measuredDay = Instant.ofEpochMilli(m.startUtcMs).atZone(zone).toLocalDate()
+            val time = Format.shortTime(m.startUtcMs, zone)
+            val date = when (measuredDay) {
+                today -> stringResource(R.string.ux_today_at, time)
+                today.minusDays(1) -> stringResource(R.string.ux_yesterday_at, time)
+                else -> Format.dateTime(m.startUtcMs, zone)
+            }
+            val usability = currentCheck.usability
+            val pending = usability.reason == UnusableReason.PENDING
+            SignalLabel(
+                when { usability.valid -> Signal.READY; pending -> Signal.WAITING; else -> Signal.WARNING },
+                stringResource(when { usability.valid -> R.string.ux_success; pending -> R.string.ux_pending; else -> R.string.morning_not_usable }),
+                date + " · " + stringResource(R.string.ux_saved), prominent = true,
+            )
+            if (canRetry) {
+                Text(stringResource(reasonText(usability.reason)), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (!hidden && d != null) {
+                val r = d.result
+                val hrv = r.rmssdMs?.takeIf { r.isValid }
+                val resting = r.restingHrBpm?.takeIf { r.restingHrValid }
+                if (hrv != null || resting != null) Surface(
+                    shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (hrv != null) Reading(stringResource(R.string.metric_rmssd), fmt(locale, hrv, 0) + " ms")
+                        if (resting != null) Reading(stringResource(R.string.morning_resting_hr), fmt(locale, resting, 0) + " bpm")
+                    }
                 }
             }
-        }
-        SectionCard(stringResource(R.string.feeling_title)) {
-            FeelingPicker(m.feeling) { vm.setFeeling(id, it) }
-            NoteField(m.note.orEmpty(), stringResource(R.string.morning_note)) { vm.setNote(id, it) }
-        }
-        val d = details
-        SectionCard(stringResource(R.string.morning_figures)) {
-            if (hidden) {
-                Muted(HIDDEN)
-            } else if (d == null) {
-                Muted("…")
-            } else {
-                Figures(d, locale)
+
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    stringResource(R.string.feeling_title), Modifier.padding(vertical = 12.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (m.feeling == null) Muted(stringResource(R.string.ux_optional), Modifier.padding(vertical = 14.dp))
+                else TextButton(
+                    onClick = { vm.setFeeling(id, null) }, modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.ux_clear)) }
             }
-        }
-        if (!hidden && d != null) {
-            Quality(d, locale)
-            SectionCard(stringResource(R.string.hrv_chart_rr)) { ResultTachogram(d) }
-        }
-        c0.protocol?.let { p ->
-            SectionCard(stringResource(R.string.morning_protocol_title, p.version)) {
-                ProtocolLines(p.protocol)
-                Muted(stringResource(R.string.morning_window_times, Format.time(m.windowStartUtcMs, zone), Format.time(m.windowEndUtcMs, zone)))
+            FeelingPicker(m.feeling) { vm.setFeeling(id, it) }
+            Disclosure(
+                stringResource(if (m.note.isNullOrBlank()) R.string.ux_add_note else R.string.morning_note),
+                summary = m.note?.takeIf { it.isNotBlank() }, icon = R.drawable.ic_note,
+            ) {
+                NoteField(m.note.orEmpty(), stringResource(R.string.morning_note)) { vm.setNote(id, it) }
+            }
+            Disclosure(stringResource(R.string.ux_details), icon = R.drawable.ic_book) {
+                currentCheck.protocol?.let { p ->
+                    Text(stringResource(R.string.morning_protocol_title, p.version), style = MaterialTheme.typography.titleSmall)
+                    ProtocolLines(p.protocol)
+                    Muted(stringResource(R.string.morning_window_times, Format.shortTime(m.windowStartUtcMs, zone), Format.shortTime(m.windowEndUtcMs, zone)))
+                }
                 m.sensorName?.let { Muted(stringResource(R.string.morning_sensor, it)) }
                 if (m.state == MeasurementState.INTERRUPTED.name) Muted(stringResource(R.string.morning_interrupted))
-                if (navigator != null) {
-                    OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
+                if (!hidden && d != null) {
+                    Disclosure(stringResource(R.string.morning_figures), icon = R.drawable.ic_pulse) { Figures(d, locale) }
+                    Quality(d, locale)
+                    Disclosure(stringResource(R.string.hrv_chart_rr), icon = R.drawable.ic_trend) { ResultTachogram(d) }
+                }
+                Muted(stringResource(R.string.morning_versions, RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION, BaselineParams.VERSION))
+            }
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val split = canRetry && LocalDensity.current.fontScale <= 1.15f
+            val button = Modifier.fillMaxWidth(if (split) 0.48f else 1f).heightIn(min = 56.dp)
+            val finish = { navigator.finishMorningResult(route) }
+            val label = stringResource(if (route.fromTrend) R.string.ux_to_trend else R.string.ux_done)
+            if (canRetry) {
+                TextButton(onClick = finish, modifier = button) {
+                    Text(label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                }
+                Button(
+                    onClick = { retryMeasurement(navigator) }, modifier = button,
+                    contentPadding = PaddingValues(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary,
+                    ),
+                ) { Text(stringResource(R.string.morning_retry), style = MaterialTheme.typography.titleMedium) }
+            } else {
+                Button(onClick = finish, modifier = button) {
+                    Text(label, style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
-        Muted(stringResource(R.string.morning_versions, RrCorrectionParams.VERSION, HrvParams.VERSION, MorningParams.VERSION, BaselineParams.VERSION))
-        OutlinedButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.morning_delete)) }
     }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.morning_delete_title)) },
-            text = { Text(stringResource(R.string.morning_delete_text)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    vm.delete(id, onDeleted)
-                }) { Text(stringResource(R.string.morning_delete)) }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+}
+
+@Composable
+private fun Reading(label: String, value: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleSmall.tabular())
     }
+}
+
+@Composable
+fun MorningResultMenu(route: Route.MorningResult, vm: MorningViewModel, navigator: Navigator) {
+    var open by rememberSaveable(route.id) { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable(route.id) { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(painterResource(R.drawable.ic_more), stringResource(R.string.ux_more_options))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (!route.fromTrend) DropdownMenuItem(
+                text = { Text(stringResource(R.string.ux_to_trend)) },
+                onClick = { open = false; navigator.openMorningTrend() },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.morning_retry)) },
+                onClick = { open = false; retryMeasurement(navigator) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.morning_protocol_change)) },
+                onClick = { open = false; navigator.push(Route.MorningProtocol) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.morning_delete), color = MaterialTheme.colorScheme.error) },
+                onClick = { open = false; confirmDelete = true },
+            )
+        }
+    }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text(stringResource(R.string.morning_delete_title)) },
+        text = { Text(stringResource(R.string.morning_delete_text)) },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmDelete = false
+                vm.delete(route.id) { if (navigator.current == route) navigator.finishMorningResult(route) }
+            }) { Text(stringResource(R.string.morning_delete)) }
+        },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+private fun retryMeasurement(navigator: Navigator) {
+    navigator.selectTab(Tab.START)
+    navigator.push(Route.Morning)
+}
+
+internal fun usabilitySummary(res: android.content.res.Resources, row: malteish.athlete.data.MorningListRow): String {
+    val usability = malteish.athlete.morning.Usability.of(row.validity, row.noContactCount)
+    return if (usability.valid) res.getString(R.string.morning_usable)
+    else res.getString(R.string.morning_not_usable_short, res.getString(shortReason(usability.reason)))
 }
 
 /** Resting heart rate and HRV figures with their origin; the reason in detail when not valid. */
@@ -191,7 +303,7 @@ private fun Figures(d: MorningDetails, locale: Locale) {
 private fun Quality(d: MorningDetails, locale: Locale) {
     val c = d.result.correction
     val minStretchS = (d.result.params.requiredStretchMs(d.result.windowEndMs - d.result.windowStartMs) / 1000).toInt()
-    SectionCard(stringResource(R.string.morning_quality_title)) {
+    Disclosure(stringResource(R.string.morning_quality_title)) {
         MetricRow(
             stringResource(R.string.metric_rr_corrections),
             stringResource(R.string.hrv_corrections_value, c.artifactRawCount, c.consideredRawCount, Format.share(c.artifactPercent ?: 0.0, locale)),

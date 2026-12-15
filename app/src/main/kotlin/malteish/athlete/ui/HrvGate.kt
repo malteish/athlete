@@ -2,10 +2,12 @@ package malteish.athlete.ui
 
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import malteish.athlete.R
@@ -40,6 +42,7 @@ fun HrvEye() {
         Icon(
             painterResource(if (hidden) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
             contentDescription = stringResource(if (hidden) R.string.hrv_show else R.string.hrv_hide),
+            tint = if (hidden) Color(AthletePalette.PERIWINKLE) else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

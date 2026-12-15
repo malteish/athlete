@@ -39,6 +39,7 @@ import malteish.athlete.training.TrimpProblem
 import malteish.athlete.training.TrimpResult
 import malteish.athlete.training.ZoneParams
 import malteish.athlete.training.ZoneResult
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.LocalNavigator
 import malteish.athlete.ui.MetricRow
@@ -89,7 +90,7 @@ fun SessionTrainingCard(d: SessionDetails) {
     val date = runCatching { LocalDate.parse(d.session.localDate) }.getOrNull() ?: return
     val set = sets?.let { HrZones.validOn(it, d.sport, date) }
 
-    SectionCard(stringResource(R.string.session_zones_title)) {
+    Disclosure(stringResource(R.string.session_zones_title)) {
         when {
             sets == null -> Muted("…")
             set == null -> {
@@ -119,7 +120,7 @@ fun SessionTrainingCard(d: SessionDetails) {
         if (navigator != null) OutlinedButton(onClick = { navigator.push(Route.Zones) }) { Text(stringResource(R.string.zones_title)) }
     }
 
-    SectionCard(stringResource(R.string.session_load_title)) {
+    Disclosure(stringResource(R.string.session_load_title)) {
         val rpe = layer?.rpe()
         val rated = layer?.active(CorrectionField.RPE)?.createdUtcMs
         val load = SubjectiveLoads.of(rpe, d.activeMs, rated)
@@ -149,7 +150,7 @@ fun SessionTrainingCard(d: SessionDetails) {
     }
 
     if (d.track != null) {
-        SectionCard(stringResource(R.string.efficiency_title)) {
+        Disclosure(stringResource(R.string.efficiency_title)) {
             when (val r = remember(d) { Efficiency.analyse(d.hr, d.active, d.track.segments) }) {
                 is EfficiencyResult.Ok -> {
                     val explain = stringResource(

@@ -4,12 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -20,9 +22,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -59,8 +61,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -159,7 +161,7 @@ fun ManualEntryScreen(onSaved: (String) -> Unit) {
     var pickDate by rememberSaveable { mutableStateOf(false) }
     var pickTime by rememberSaveable { mutableStateOf(false) }
     var duplicates by remember { mutableStateOf<List<String>?>(null) }
-    var saving by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
 
     val date = LocalDate.ofEpochDay(dateEpochDay)
     val time = LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
@@ -173,7 +175,7 @@ fun ManualEntryScreen(onSaved: (String) -> Unit) {
             distanceM = distanceStored, rpe = rpe?.toString(), note = CorrectionField.NOTE.validate(note)?.takeIf { it.isNotEmpty() },
         )
     }
-    val problem = entry?.problem(now) ?: ManualSession.Problem.DURATION
+    val problem = if (entry == null) ManualSession.Problem.DURATION else entry.problem(now)
 
     fun save(e: ManualSession) {
         saving = true
@@ -185,7 +187,6 @@ fun ManualEntryScreen(onSaved: (String) -> Unit) {
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Muted(stringResource(R.string.manual_explain))
         SectionCard(stringResource(R.string.manual_what)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sport.entries.forEach { s ->
@@ -215,7 +216,7 @@ fun ManualEntryScreen(onSaved: (String) -> Unit) {
                 null -> Unit
             }
         }
-        SectionCard(stringResource(R.string.manual_optional)) {
+        Disclosure(stringResource(R.string.manual_optional), summary = if (distanceInvalid) stringResource(R.string.edit_distance_invalid) else null) {
             NumberField(stringResource(R.string.edit_distance_km), distanceKm, Modifier.fillMaxWidth(), decimal = true) { distanceKm = it }
             if (distanceInvalid) Text(stringResource(R.string.edit_distance_invalid), color = MaterialTheme.colorScheme.error)
             Text(stringResource(R.string.edit_rpe), style = MaterialTheme.typography.titleSmall)
@@ -237,6 +238,7 @@ fun ManualEntryScreen(onSaved: (String) -> Unit) {
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         ) { Text(stringResource(R.string.action_save)) }
+        Muted(stringResource(R.string.manual_explain))
     }
 
     if (pickDate) {
@@ -352,53 +354,73 @@ fun SessionEditScreen(sessionId: String) {
     val currentKm = l.distanceM(recordedM)?.let { String.format(locale, "%.2f", it / 1000) }.orEmpty()
     var distanceKm by rememberSaveable(currentKm) { mutableStateOf(currentKm) }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            "${stringResource(Format.sportLabel(Sport.valueOf(s.sport)))} · ${Format.dateTime(s.startUtcMs, zone)}",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Muted(stringResource(R.string.edit_explain))
-
-        SectionCard(stringResource(R.string.edit_rpe)) {
-            RpeChooser(rpe) { rpe = it }
-            Button(enabled = rpe != l.rpe(), onClick = { vm.correct(CorrectionField.RPE, rpe?.toString()) }) {
-                Text(stringResource(R.string.action_save))
-            }
-        }
-        SectionCard(stringResource(R.string.edit_note)) {
-            OutlinedTextField(
-                value = note, onValueChange = { note = it.take(CorrectionField.MAX_NOTE_LENGTH) },
-                label = { Text(stringResource(R.string.edit_note)) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).then(rememberKeepAboveKeyboard(below = 64.dp)),
+    val storedDistance = distanceKm.trim().replace(',', '.').toDoubleOrNull()?.let { CorrectionField.DISTANCE_M.validate((it * 1000).toString()) }
+    val invalidDistance = distanceKm.isNotBlank() && storedDistance == null
+    val hasChanges = rpe != l.rpe() || note.trim() != l.note().orEmpty() || (storedDistance != null && distanceKm != currentKm)
+    val navigator = LocalNavigator.current
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "${stringResource(Format.sportLabel(Sport.valueOf(s.sport)))} · ${Format.dateTime(s.startUtcMs, zone)}",
+                style = MaterialTheme.typography.titleMedium,
             )
-            Button(enabled = note.trim() != l.note().orEmpty(), onClick = { vm.correct(CorrectionField.NOTE, CorrectionField.NOTE.validate(note)) }) {
-                Text(stringResource(R.string.action_save))
+
+            Disclosure(stringResource(R.string.edit_rpe), summary = rpe?.let { "$it / 10" }, initiallyExpanded = true) {
+                RpeChooser(rpe) { rpe = it }
+                Button(enabled = rpe != l.rpe(), onClick = { vm.correct(CorrectionField.RPE, rpe?.toString()) }) {
+                    Text(stringResource(R.string.action_save))
+                }
             }
-        }
-        SectionCard(stringResource(R.string.edit_distance)) {
-            recordedM?.let { MetricRow(stringResource(R.string.edit_distance_recorded), Format.distanceKm(it, locale) + " km", stringResource(R.string.origin_calculated_gps)) }
-            NumberField(stringResource(R.string.edit_distance_km), distanceKm, Modifier.fillMaxWidth(), decimal = true) { distanceKm = it }
-            val stored = distanceKm.trim().replace(',', '.').toDoubleOrNull()?.let { CorrectionField.DISTANCE_M.validate((it * 1000).toString()) }
-            if (distanceKm.isNotBlank() && stored == null) Text(stringResource(R.string.edit_distance_invalid), color = MaterialTheme.colorScheme.error)
-            Button(enabled = stored != null && distanceKm != currentKm, onClick = { vm.correct(CorrectionField.DISTANCE_M, stored) }) {
-                Text(stringResource(R.string.action_save))
+            Disclosure(stringResource(R.string.edit_note), summary = note.takeIf { it.isNotBlank() }, icon = R.drawable.ic_note) {
+                OutlinedTextField(
+                    value = note, onValueChange = { note = it.take(CorrectionField.MAX_NOTE_LENGTH) },
+                    label = { Text(stringResource(R.string.edit_note)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).then(rememberKeepAboveKeyboard(below = 64.dp)),
+                )
+                Button(enabled = note.trim() != l.note().orEmpty(), onClick = { vm.correct(CorrectionField.NOTE, CorrectionField.NOTE.validate(note)) }) {
+                    Text(stringResource(R.string.action_save))
+                }
             }
-        }
-        SectionCard(stringResource(R.string.edit_history)) {
-            if (l.history.isEmpty()) Muted(stringResource(R.string.edit_history_empty))
-            l.history.asReversed().forEach { c ->
-                HorizontalDivider()
-                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Text("${stringResource(fieldLabel(c.field))}: ${displayValue(c.field, c.value, locale)}", style = MaterialTheme.typography.bodyMedium)
-                    Muted(stringResource(R.string.edit_history_at, Format.dateTime(c.createdUtcMs)))
-                    when {
-                        c.revokedUtcMs != null -> Muted(stringResource(R.string.edit_history_revoked, Format.dateTime(c.revokedUtcMs!!)))
-                        c.field == CorrectionField.RECORDED_DISTANCE_M -> Muted(stringResource(R.string.edit_history_recorded_kept))
-                        l.active(c.field)?.id == c.id -> TextButton(onClick = { vm.revoke(c.id) }) { Text(stringResource(R.string.action_revoke)) }
-                        else -> Muted(stringResource(R.string.edit_history_replaced))
+            Disclosure(stringResource(R.string.edit_distance), summary = currentKm.takeIf { it.isNotBlank() }?.let { "$it km" }) {
+                recordedM?.let { MetricRow(stringResource(R.string.edit_distance_recorded), Format.distanceKm(it, locale) + " km", stringResource(R.string.origin_calculated_gps)) }
+                NumberField(stringResource(R.string.edit_distance_km), distanceKm, Modifier.fillMaxWidth(), decimal = true) { distanceKm = it }
+                if (invalidDistance) Text(stringResource(R.string.edit_distance_invalid), color = MaterialTheme.colorScheme.error)
+                Button(enabled = storedDistance != null && distanceKm != currentKm, onClick = { vm.correct(CorrectionField.DISTANCE_M, storedDistance) }) {
+                    Text(stringResource(R.string.action_save))
+                }
+            }
+            Disclosure(stringResource(R.string.edit_history)) {
+                Muted(stringResource(R.string.edit_explain))
+                if (l.history.isEmpty()) Muted(stringResource(R.string.edit_history_empty))
+                l.history.asReversed().forEach { c ->
+                    HorizontalDivider()
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text("${stringResource(fieldLabel(c.field))}: ${displayValue(c.field, c.value, locale)}", style = MaterialTheme.typography.bodyMedium)
+                        Muted(stringResource(R.string.edit_history_at, Format.dateTime(c.createdUtcMs)))
+                        when {
+                            c.revokedUtcMs != null -> Muted(stringResource(R.string.edit_history_revoked, Format.dateTime(c.revokedUtcMs!!)))
+                            c.field == CorrectionField.RECORDED_DISTANCE_M -> Muted(stringResource(R.string.edit_history_recorded_kept))
+                            l.active(c.field)?.id == c.id -> TextButton(onClick = { vm.revoke(c.id) }) { Text(stringResource(R.string.action_revoke)) }
+                            else -> Muted(stringResource(R.string.edit_history_replaced))
+                        }
                     }
                 }
             }
+        }
+        if (navigator != null) Surface(color = MaterialTheme.colorScheme.background) {
+            Button(
+                enabled = !invalidDistance,
+                onClick = {
+                    if (rpe != l.rpe()) vm.correct(CorrectionField.RPE, rpe?.toString())
+                    if (note.trim() != l.note().orEmpty()) vm.correct(CorrectionField.NOTE, CorrectionField.NOTE.validate(note))
+                    if (storedDistance != null && distanceKm != currentKm) vm.correct(CorrectionField.DISTANCE_M, storedDistance)
+                    navigator.back()
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 54.dp),
+            ) { Text(stringResource(if (hasChanges) R.string.ux_save_and_done else R.string.ux_done)) }
         }
     }
 }

@@ -85,15 +85,6 @@ fun IntervalSetupFields(setup: IntervalSetup, voice: VoiceStatus, onChange: (Int
         StepFields(stringResource(R.string.interval_second), setup.second, setup.secondSec, { onChange(setup.copy(second = it)) }) {
             onChange(setup.copy(secondSec = it))
         }
-        val program = setup.program()
-        if (program == null) {
-            Text(stringResource(R.string.interval_invalid), color = MaterialTheme.colorScheme.error)
-        } else {
-            Text(
-                stringResource(R.string.interval_summary, Format.duration(program.totalMs), program.steps.size),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
         Muted(
             stringResource(
                 when (voice) {

@@ -15,7 +15,7 @@ private fun c(argb: Long) = Color(argb)
  * shows up in any component; the values and their contrast ratios are documented in [AthletePalette].
  */
 private val AthleteDarkColors = darkColorScheme(
-    primary = c(AthletePalette.TEXT),
+    primary = c(AthletePalette.MINT),
     onPrimary = c(AthletePalette.BACKGROUND),
     primaryContainer = c(AthletePalette.SELECTED),
     onPrimaryContainer = c(AthletePalette.TEXT),
@@ -24,7 +24,7 @@ private val AthleteDarkColors = darkColorScheme(
     onSecondary = c(AthletePalette.BACKGROUND),
     secondaryContainer = c(AthletePalette.SELECTED),
     onSecondaryContainer = c(AthletePalette.TEXT),
-    tertiary = c(AthletePalette.SECONDARY),
+    tertiary = c(AthletePalette.AMBER),
     onTertiary = c(AthletePalette.BACKGROUND),
     tertiaryContainer = c(AthletePalette.SELECTED),
     onTertiaryContainer = c(AthletePalette.TEXT),

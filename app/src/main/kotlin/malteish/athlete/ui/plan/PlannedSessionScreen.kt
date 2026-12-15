@@ -41,17 +41,19 @@ import malteish.athlete.plan.PlanEdits
 import malteish.athlete.plan.Session
 import malteish.athlete.plan.SessionComparison
 import malteish.athlete.plan.SessionKind
-import malteish.athlete.plan.toSession
-import malteish.athlete.plan.toProgram
 import malteish.athlete.plan.recordingSport
+import malteish.athlete.plan.toProgram
+import malteish.athlete.plan.toSession
 import malteish.athlete.recording.StartRequest
 import malteish.athlete.strength.Catalogue
 import malteish.athlete.ui.AppViewModel
-import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.ChoicePair
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
+import malteish.athlete.ui.SensorIndicator
 import malteish.athlete.ui.granted
 
 /** Comparison of a session against its target, as the screens show it. */
@@ -106,6 +108,8 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
     val activities by vm.activities.collectAsStateWithLifecycle()
     val strength by vm.strengthData.collectAsStateWithLifecycle()
     val live by app.live.collectAsStateWithLifecycle()
+    val morning by app.morningLive.collectAsStateWithLifecycle()
+    val measuring = morning.measurementId != null
     val d = data ?: return
     val info = d.plan(planId)
     val current = info?.head?.state?.let { s -> EntityId(EntityKind.SESSION, key).takeIf { it in s }?.let(s::toSession) }
@@ -122,6 +126,7 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
 
     val context = LocalContext.current
     fun startEndurance(withGps: Boolean) {
+        if (app.morningLive.value.measurementId != null || app.live.value.sessionId != null) return
         val s = current ?: return
         vm.pinForEnduranceStart(planId, key) { target ->
             app.start(StartRequest(s.recordingSport(), withGps, s.toProgram(), target))
@@ -138,14 +143,9 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
             Muted(stringResource(R.string.plan_session_gone))
             return@Column
         }
-        SectionCard(shown.title) {
+        SectionCard(null) {
+            Text(shown.title, style = MaterialTheme.typography.headlineSmall)
             Muted(listOfNotNull(kindText(shown.kind), dateText(shown.localDate), priorityText(shown.priority)).joinToString(" · "))
-            if (shown.fixedDate) Muted(stringResource(R.string.plan_fixed_date))
-            shown.window?.let { Muted(stringResource(R.string.plan_window, dateText(it.earliest), dateText(it.latest))) }
-            val content = sessionContent(shown, d)
-            if (content.isNotEmpty()) Text(content, style = MaterialTheme.typography.bodyMedium)
-            if (shown.abilities.isNotEmpty()) Muted(stringResource(R.string.plan_abilities, shown.abilities.joinToString { d.abilityName(it) }))
-            shown.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             // Only a finished workout completes the session; one started from it and not finished yet is shown as such.
             val finished = linked != null && d.activities.any { it.ref == linked && it.finished }
             val status = when {
@@ -159,7 +159,21 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
 
         if (link != null) {
             val target = link.target
-            SectionCard(stringResource(R.string.plan_vs_actual)) {
+            if (activity != null) {
+                Button(
+                    onClick = {
+                        navigator.push(
+                            when {
+                                activity.kind == malteish.athlete.plan.KIND_STRENGTH -> Route.Workout(activity.id)
+                                live.sessionId == activity.id -> Route.Live
+                                else -> Route.Detail(activity.id)
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                ) { Text(stringResource(R.string.plan_open_workout)) }
+            }
+            Disclosure(stringResource(R.string.plan_vs_actual), icon = R.drawable.ic_trend) {
                 Muted(stringResource(R.string.plan_scored_against, target.planRevision, dateText(target.localDate)))
                 ComparisonTable(comparisonOf(target.session, activity, catalogue), d)
                 if (current != null && current != target.session) {
@@ -167,28 +181,22 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
                     Muted(stringResource(R.string.plan_target_then, sessionContent(target.session, d)))
                     Muted(stringResource(R.string.plan_target_now, sessionContent(current, d)))
                 }
-                if (activity != null) {
-                    OutlinedButton(onClick = {
-                        navigator.push(if (activity.kind == malteish.athlete.plan.KIND_STRENGTH) Route.Workout(activity.id) else Route.Detail(activity.id))
-                    }) { Text(stringResource(R.string.plan_open_workout)) }
-                }
             }
         } else if (current != null) {
-            SectionCard(stringResource(R.string.plan_start)) {
-                ComparisonTable(comparisonOf(current, null, catalogue), d)
+            SectionCard(null) {
                 when (current.kind) {
                     SessionKind.STRENGTH -> Button(
-                        onClick = { vm.startStrength(planId, key) { navigator.push(Route.Workout(it)) } },
+                        enabled = !measuring,
+                        onClick = { if (app.morningLive.value.measurementId == null) vm.startStrength(planId, key) { navigator.push(Route.Workout(it)) } },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     ) { Text(stringResource(R.string.plan_start_strength)) }
                     SessionKind.ENDURANCE, SessionKind.OTHER -> {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ChoiceChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor_gps)) })
-                            ChoiceChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor_no_gps)) })
-                        }
+                        val sensor by app.sensorStatus.collectAsStateWithLifecycle()
+                        ChoicePair(stringResource(R.string.env_outdoor_gps), stringResource(R.string.env_indoor_no_gps), outdoor) { outdoor = it }
+                        SensorIndicator(sensor) { navigator.push(Route.Sensor) }
                         if (current.steps.isNotEmpty() && current.toProgram() == null) Muted(stringResource(R.string.plan_start_no_program))
                         Button(
-                            enabled = live.sessionId == null,
+                            enabled = live.sessionId == null && !measuring,
                             onClick = {
                                 val needed = buildList {
                                     if (!context.granted(Manifest.permission.POST_NOTIFICATIONS)) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -202,15 +210,30 @@ fun PlannedSessionScreen(planId: String, key: String, vm: PlanViewModel, app: Ap
                             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         ) { Text(stringResource(R.string.plan_start_endurance)) }
                         if (live.sessionId != null) Muted(stringResource(R.string.training_already_running))
-                        Muted(stringResource(R.string.plan_start_pin_hint))
                     }
                     SessionKind.EVENT -> Muted(stringResource(R.string.plan_event_hint))
                 }
+                if (measuring && current.kind != SessionKind.EVENT) {
+                    TextButton(onClick = { navigator.push(Route.Morning) }) { Text(stringResource(R.string.morning_running)) }
+                }
+            }
+            Disclosure(stringResource(R.string.plan_vs_actual)) { ComparisonTable(comparisonOf(current, null, catalogue), d) }
+        }
+
+        val content = sessionContent(shown, d)
+        if (content.isNotEmpty() || shown.fixedDate || shown.window != null || shown.abilities.isNotEmpty() || !shown.notes.isNullOrBlank()) {
+            Disclosure(stringResource(R.string.ux_session_details), icon = R.drawable.ic_book) {
+                if (content.isNotEmpty()) Text(content, style = MaterialTheme.typography.bodyMedium)
+                if (shown.fixedDate) Muted(stringResource(R.string.plan_fixed_date))
+                shown.window?.let { Muted(stringResource(R.string.plan_window, dateText(it.earliest), dateText(it.latest))) }
+                if (shown.abilities.isNotEmpty()) Muted(stringResource(R.string.plan_abilities, shown.abilities.joinToString { d.abilityName(it) }))
+                shown.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                if (link == null && shown.kind != SessionKind.EVENT) Muted(stringResource(R.string.plan_start_pin_hint))
             }
         }
 
-        if (current != null && info != null) {
-            SectionCard(stringResource(R.string.plan_change)) {
+        if (current != null) {
+            Disclosure(stringResource(R.string.plan_change)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !current.fixedDate, onClick = { moving = true }) { Text(stringResource(R.string.plan_move)) }
                     OutlinedButton(enabled = !current.fixedDate, onClick = { swapping = true }) { Text(stringResource(R.string.plan_swap)) }

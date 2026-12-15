@@ -70,6 +70,8 @@ data class SensorStatus(
     val lastDisconnectReason: String? = null,
     /** What the SDK recommends after that disconnect, e.g. `REMOVE_PAIRING_AND_PAIR_AGAIN`. */
     val recoveryAction: String? = null,
+    /** Contact reported by the latest live heart-rate sample, if supported. */
+    val contact: Boolean? = null,
 )
 
 /**

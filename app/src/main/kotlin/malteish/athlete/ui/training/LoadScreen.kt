@@ -40,6 +40,7 @@ import malteish.athlete.training.SubjectiveLoads
 import malteish.athlete.training.TrimpCoefficients
 import malteish.athlete.training.TrimpResult
 import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.SectionCard
@@ -100,12 +101,10 @@ fun LoadScreen(vm: TrainingViewModel, plan: PlanViewModel = viewModel()) {
     val shown = days.filter { !it.date.isBefore(today.minusDays(SHOWN_DAYS - 1)) }.reversed()
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Muted(stringResource(R.string.load_intro))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ChoiceChip(series == Series.SUBJECTIVE, onClick = { chosen = Series.SUBJECTIVE }, label = { Text(stringResource(R.string.load_subjective)) })
             if (s.trimp != null) ChoiceChip(series == Series.TRIMP, onClick = { chosen = Series.TRIMP }, label = { Text(stringResource(R.string.load_trimp)) })
         }
-        Muted(stringResource(R.string.load_strength_missing))
         SectionCard(stringResource(R.string.load_averages)) {
             val last = days.lastOrNull()
             if (loading) {
@@ -125,7 +124,11 @@ fun LoadScreen(vm: TrainingViewModel, plan: PlanViewModel = viewModel()) {
                 MetricRow(stringResource(R.string.load_difference), f(locale, last.difference, 1), stringResource(R.string.origin_calculated), stringResource(R.string.explain_load_difference))
             }
         }
-        SectionCard(stringResource(R.string.load_days)) {
+        Disclosure(stringResource(R.string.ux_load_help), icon = R.drawable.ic_book) {
+            Muted(stringResource(R.string.load_intro))
+            Muted(stringResource(R.string.load_strength_missing))
+        }
+        Disclosure(stringResource(R.string.load_days)) {
             shown.forEach { d ->
                 Text(dateText(d.date) + " · " + kindText(d.kind), style = MaterialTheme.typography.titleSmall)
                 Muted(stringResource(R.string.load_day_line, if (d.kind == DayKind.NO_ENTRY) "–" else f(locale, d.load, 0), f(locale, d.short, 1), f(locale, d.long, 1)))
@@ -155,7 +158,7 @@ fun LoadScreen(vm: TrainingViewModel, plan: PlanViewModel = viewModel()) {
 private fun RestDayCard(vm: TrainingViewModel, restDays: Set<LocalDate>, today: LocalDate) {
     var date by rememberSaveable { mutableStateOf(today.toString()) }
     val parsed = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
-    SectionCard(stringResource(R.string.rest_days)) {
+    Disclosure(stringResource(R.string.rest_days)) {
         Muted(stringResource(R.string.rest_days_hint))
         DateField(stringResource(R.string.rest_day_date), date, { date = it })
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -175,7 +178,7 @@ private fun SettingsCard(vm: TrainingViewModel, s: LoadSettings) {
     var trimp by rememberSaveable(s) { mutableStateOf(s.trimp) }
     val shortDays = short.trim().toIntOrNull()?.takeIf { it in LoadParams.DAYS_RANGE }
     val longDays = long.trim().toIntOrNull()?.takeIf { it in LoadParams.DAYS_RANGE }
-    SectionCard(stringResource(R.string.load_settings)) {
+    Disclosure(stringResource(R.string.load_settings)) {
         Muted(stringResource(R.string.load_settings_hint, LoadParams.SHORT_DAYS, LoadParams.LONG_DAYS, LoadParams.DAYS_RANGE.first, LoadParams.DAYS_RANGE.last))
         PlanTextField(stringResource(R.string.load_short_days), short, { short = it.take(2) }, number = true, isError = shortDays == null)
         PlanTextField(stringResource(R.string.load_long_days), long, { long = it.take(2) }, number = true, isError = longDays == null || (shortDays != null && longDays <= shortDays))

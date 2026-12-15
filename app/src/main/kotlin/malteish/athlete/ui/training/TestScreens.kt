@@ -21,8 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +47,7 @@ import malteish.athlete.training.TestProblem
 import malteish.athlete.training.Trial
 import malteish.athlete.training.ZoneOffer
 import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -214,26 +215,28 @@ fun TestsScreen(vm: TrainingViewModel, navigator: Navigator) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Muted(stringResource(R.string.tests_intro))
         TestKind.entries.filter { it !in hidden }.forEach { kind ->
-            SectionCard(testName(kind)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { navigator.push(Route.TestEntry(kind.name)) }) { Text(stringResource(R.string.tests_enter)) }
-                    TextButton(onClick = { vm.setHidden(kind, true) }) { Text(stringResource(R.string.tests_hide)) }
-                }
-                tests.orEmpty().filter { it.kind == kind }.sortedByDescending { it.date }.forEach { t ->
-                    Text(dateText(t.date) + " · " + testSummary(t, locale), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-                    t.note?.let { Muted(it) }
+            androidx.compose.runtime.key(kind) {
+                Disclosure(testName(kind)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val source = stringResource(R.string.test_zone_source, testName(t.kind), t.date.toString())
-                        zoneChangeOf(t, source)?.let { c ->
-                            OutlinedButton(onClick = { navigator.push(Route.ZoneEdit("", c.encode())) }) { Text(stringResource(R.string.tests_offer_zone)) }
+                        Button(onClick = { navigator.push(Route.TestEntry(kind.name)) }) { Text(stringResource(R.string.tests_enter)) }
+                        TextButton(onClick = { vm.setHidden(kind, true) }) { Text(stringResource(R.string.tests_hide)) }
+                    }
+                    tests.orEmpty().filter { it.kind == kind }.sortedByDescending { it.date }.forEach { t ->
+                        Text(dateText(t.date) + " · " + testSummary(t, locale), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                        t.note?.let { Muted(it) }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val source = stringResource(R.string.test_zone_source, testName(t.kind), t.date.toString())
+                            zoneChangeOf(t, source)?.let { c ->
+                                OutlinedButton(onClick = { navigator.push(Route.ZoneEdit("", c.encode())) }) { Text(stringResource(R.string.tests_offer_zone)) }
+                            }
+                            TextButton(onClick = { deleting = t.id }) { Text(stringResource(R.string.action_delete)) }
                         }
-                        TextButton(onClick = { deleting = t.id }) { Text(stringResource(R.string.action_delete)) }
                     }
                 }
             }
         }
         if (hidden.isNotEmpty()) {
-            SectionCard(stringResource(R.string.tests_hidden)) {
+            Disclosure(stringResource(R.string.tests_hidden)) {
                 hidden.forEach { k -> OutlinedButton(onClick = { vm.setHidden(k, false) }) { Text(stringResource(R.string.tests_show, testName(k))) } }
             }
         }

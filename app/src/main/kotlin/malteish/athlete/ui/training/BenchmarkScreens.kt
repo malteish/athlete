@@ -44,6 +44,7 @@ import malteish.athlete.training.DayRepository
 import malteish.athlete.training.Direction
 import malteish.athlete.training.Protocol
 import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
@@ -135,7 +136,7 @@ fun BenchmarkDetailScreen(id: String, vm: BenchmarkViewModel, navigator: Navigat
         if (b.versions.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             b.versions.forEach { v -> ChoiceChip(v.number == version.number, onClick = { shown = v.number }, label = { Text(stringResource(R.string.benchmark_version, v.number)) }) }
         }
-        SectionCard(stringResource(R.string.benchmark_protocol, version.number)) {
+        Disclosure(stringResource(R.string.benchmark_protocol, version.number)) {
             val p = version.protocol
             Text(stringResource(R.string.benchmark_setup_value, p.setup))
             p.side?.let { Text(stringResource(R.string.benchmark_side_value, it)) }

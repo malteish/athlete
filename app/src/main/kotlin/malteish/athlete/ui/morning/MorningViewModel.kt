@@ -8,17 +8,20 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import malteish.athlete.data.MorningDao
 import malteish.athlete.data.MorningListRow
 import malteish.athlete.data.MorningMeasurementEntity
 import malteish.athlete.hrv.MorningProtocol
 import malteish.athlete.morning.MorningCheck
 import malteish.athlete.morning.MorningDetails
-import malteish.athlete.morning.MorningLive
 import malteish.athlete.morning.MorningEngine
+import malteish.athlete.morning.MorningLive
 import malteish.athlete.morning.MorningPrefs
 import malteish.athlete.morning.MorningRepository
 import malteish.athlete.morning.MorningSettings
@@ -32,7 +35,7 @@ class MorningViewModel @Inject constructor(
     private val repository: MorningRepository,
     private val prefs: MorningPrefs,
     private val dao: MorningDao,
-    sensor: HeartRateSensor,
+    private val sensor: HeartRateSensor,
     recording: RecordingEngine,
 ) : ViewModel() {
     /** The running measurement. */
@@ -70,10 +73,29 @@ class MorningViewModel @Inject constructor(
 
     fun nowUtcMs(): Long = engine.clock.nowUtcMs()
 
-    fun start() {
+    private val _starting = MutableStateFlow(false)
+    val starting = _starting.asStateFlow()
+
+    fun canStart(): Boolean = !_starting.value && live.value.measurementId == null &&
+        morningAction(sensorStatus.value, session.value.sessionId != null, protocol.value != null) == MorningAction.START
+
+    fun start(onStart: () -> Unit) {
+        if (!canStart()) return
+        _starting.value = true
         engine.clearStartError()
+        engine.clearFinished()
+        onStart()
         engine.requestStart()
+        viewModelScope.launch {
+            try {
+                withTimeoutOrNull(10_000) { live.first { it.measurementId != null || it.startError != null || it.finishedId != null } }
+            } finally {
+                _starting.value = false
+            }
+        }
     }
+
+    fun refreshSensor() = sensor.refresh()
 
     fun abort() = engine.abort()
 
@@ -87,7 +109,7 @@ class MorningViewModel @Inject constructor(
     suspend fun details(id: String): MorningDetails? = repository.details(id)
 
     /** Protocol and usability of one measurement. */
-    suspend fun check(id: String): MorningCheck? = repository.check(id)
+    fun check(id: String): Flow<MorningCheck?> = dao.observeResult(id).map { repository.check(id) }
 
     /** One measurement as stored, following every change (note and rating included): present, or deleted once gone. */
     fun observedRow(id: String): Flow<ObservedRow> = dao.observeMeasurement(id).map { if (it == null) ObservedRow.Deleted else ObservedRow.Present(it) }

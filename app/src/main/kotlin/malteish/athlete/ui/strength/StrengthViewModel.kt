@@ -85,7 +85,9 @@ class StrengthViewModel @Inject constructor(
         onDone()
     }
 
-    fun addExercise(workoutId: String, ref: String) = launch { repository.addExercise(workoutId, ref) }
+    fun addExercise(workoutId: String, ref: String, onAdded: (String) -> Unit = {}) = launch {
+        onAdded(repository.addExercise(workoutId, ref))
+    }
     fun removeEmptyEntry(entryId: String) = launch { repository.removeEmptyEntry(entryId) }
 
     /** Workout entries with a set save in progress. Accessed on the ViewModel's main dispatcher. */

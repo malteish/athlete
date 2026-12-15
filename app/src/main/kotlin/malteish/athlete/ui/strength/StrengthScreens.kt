@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,38 +49,68 @@ import malteish.athlete.strength.TemplateItem
 import malteish.athlete.strength.WorkoutState
 import malteish.athlete.strength.effectiveEntries
 import malteish.athlete.strength.weeklyWorkingSets
+import malteish.athlete.ui.AppViewModel
+import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.Muted
+import malteish.athlete.ui.NavigationRow
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
+import malteish.athlete.ui.SectionHeading
+import malteish.athlete.ui.SensorIndicator
 import malteish.athlete.ui.rememberKeepAboveKeyboard
 
-/** The strength part of the Training tab (spec 6): continue, start empty or from a template, add a past workout. */
+/** Start free or from a template and retain access to manual workouts and the exercise catalogue. */
 @Composable
-fun StrengthStartCard(vm: StrengthViewModel, navigator: Navigator, blocked: Boolean) {
+fun StrengthStartScreen(app: AppViewModel, vm: StrengthViewModel, navigator: Navigator) {
     val data by vm.data.collectAsStateWithLifecycle()
+    val morning by app.morningLive.collectAsStateWithLifecycle()
+    val sensor by app.sensorStatus.collectAsStateWithLifecycle()
     val active = vm.active(data)
     var manual by rememberSaveable { mutableStateOf(false) }
-    SectionCard(stringResource(R.string.training_strength)) {
-        if (active != null) {
-            Muted(stringResource(R.string.strength_active_since, Format.dateTime(active.startUtcMs)))
-            BigButton(stringResource(R.string.strength_continue), onClick = { navigator.push(Route.Workout(active.id)) })
-        } else {
-            BigButton(stringResource(R.string.strength_start_empty), enabled = !blocked, onClick = { vm.start(null) { navigator.push(Route.Workout(it)) } })
-            val templates = data?.templates.orEmpty().filter { !it.archived }
-            templates.forEach { t ->
-                OutlinedButton(onClick = { vm.start(t) { navigator.push(Route.Workout(it)) } }, enabled = !blocked, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    Text(stringResource(R.string.strength_start_template, t.name))
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val templates = data?.templates.orEmpty().filterNot { it.archived }
+    val selected = if (selectedId == "") null else templates.firstOrNull { it.id == selectedId } ?: templates.firstOrNull()
+    val templateDetails = selected?.let { t -> stringResource(R.string.ux_session_sets, t.items.size, t.items.sumOf { it.sets }) }
+    val blocked = morning.measurementId != null
+    val catalogue = vm.catalogue(data)
+    val lang = catalogueLanguage()
+    val free = stringResource(R.string.strength_start_empty)
+
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (templates.isNotEmpty()) {
+            SectionHeading(stringResource(R.string.ux_template_choice))
+            Disclosure(selected?.name ?: free, summary = templateDetails, icon = R.drawable.ic_dumbbell) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    templates.forEach { template ->
+                        ChoiceChip(selected?.id == template.id, { selectedId = template.id }, label = { Text(template.name) })
+                    }
+                    ChoiceChip(selected == null, { selectedId = "" }, label = { Text(free) })
+                }
+                selected?.items.orEmpty().forEach { item ->
+                    val name = catalogue[item.exerciseRef]?.name(lang) ?: item.exerciseRef
+                    Text("$name · ×${item.sets}", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (blocked) Muted(stringResource(R.string.strength_blocked_by_recording))
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { navigator.push(Route.Templates) }) { Text(stringResource(R.string.strength_templates)) }
-            TextButton(onClick = { navigator.push(Route.Catalogue) }) { Text(stringResource(R.string.strength_catalogue)) }
-            TextButton(onClick = { manual = true }) { Text(stringResource(R.string.strength_add_past)) }
+        SensorIndicator(sensor) { navigator.push(Route.Sensor) }
+        when {
+            active != null -> BigButton(stringResource(R.string.strength_continue), onClick = { navigator.push(Route.Workout(active.id)) })
+            blocked -> NavigationRow(
+                stringResource(R.string.morning_running), stringResource(R.string.strength_blocked_by_recording), R.drawable.ic_sunrise,
+            ) { navigator.push(Route.Morning) }
+            else -> Button(
+                onClick = { if (app.morningLive.value.measurementId == null) vm.start(selected) { navigator.push(Route.Workout(it)) } },
+                enabled = data != null,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+            ) { Text(selected?.let { stringResource(R.string.strength_start_template, it.name) } ?: free, style = MaterialTheme.typography.titleMedium) }
         }
+        SectionHeading(stringResource(R.string.ux_other_options))
+        NavigationRow(stringResource(R.string.strength_templates), icon = R.drawable.ic_plan) { navigator.push(Route.Templates) }
+        NavigationRow(stringResource(R.string.strength_catalogue), icon = R.drawable.ic_book) { navigator.push(Route.Catalogue) }
+        NavigationRow(stringResource(R.string.strength_add_past), icon = R.drawable.ic_note) { manual = true }
     }
     if (manual) ManualWorkoutDialog(onDismiss = { manual = false }) { date, time, minutes ->
         manual = false

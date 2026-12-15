@@ -5,7 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,16 +30,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import malteish.athlete.R
 import malteish.athlete.recording.Sport
 import malteish.athlete.recording.StartRequest
-import malteish.athlete.sensor.SensorStatus
-import malteish.athlete.ui.strength.StrengthStartCard
-import androidx.lifecycle.viewmodel.compose.viewModel
 
-/**
- * Training (spec 6): start an endurance session with the sensor state visible right at the start.
- * Permissions are asked when Start is pressed, not before (spec 6, Gestaltung).
- */
+/** The free endurance start, with activity and interval choices kept next to the start action. */
 @Composable
-fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
+fun EnduranceStartScreen(app: AppViewModel, navigator: Navigator) {
     val context = LocalContext.current
     val live by app.live.collectAsStateWithLifecycle()
     val morning by app.morningLive.collectAsStateWithLifecycle()
@@ -57,6 +50,7 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
     val program = if (intervals) setup.program() else null
 
     fun startNow(withGps: Boolean) {
+        if (app.morningLive.value.measurementId != null || app.live.value.sessionId != null) return
         if (intervals && program == null) return
         if (intervals) app.saveIntervalSetup(setup)
         app.start(StartRequest(sport, withGps, program))
@@ -78,55 +72,52 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
         if (needed.isEmpty()) startNow(outdoor) else permissions.launch(needed.toTypedArray())
     }
 
+    val morningRunning = morning.measurementId != null
+    val sportName = stringResource(Format.sportLabel(sport))
+    val environment = stringResource(if (outdoor) R.string.env_outdoor_gps else R.string.env_indoor_no_gps)
+    val mode = stringResource(if (intervals) R.string.training_mode_intervals else R.string.training_mode_free)
+    val intervalSummary = program?.let { stringResource(R.string.interval_summary, Format.duration(it.totalMs), it.steps.size) }
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SectionCard(stringResource(R.string.training_endurance)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Sport.entries.forEach { s ->
-                    ChoiceChip(selected = sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) })
+        SectionHeading(stringResource(R.string.ux_sport))
+        Disclosure(sportName, summary = environment, icon = R.drawable.ic_endurance) {
+            Sport.entries.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { item ->
+                        ChoiceChip(
+                            selected = sport == item, onClick = { sport = item }, modifier = Modifier.weight(1f),
+                            label = { Text(stringResource(Format.sportLabel(item))) },
+                        )
+                    }
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor_gps)) })
-                ChoiceChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor_no_gps)) })
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceChip(selected = !intervals, onClick = { intervals = false }, label = { Text(stringResource(R.string.training_mode_free)) })
-                ChoiceChip(selected = intervals, onClick = { intervals = true }, label = { Text(stringResource(R.string.training_mode_intervals)) })
-            }
+            ChoicePair(stringResource(R.string.env_outdoor_gps), stringResource(R.string.env_indoor_no_gps), outdoor) { outdoor = it }
+        }
+        Disclosure(mode, summary = intervalSummary, icon = R.drawable.ic_clock) {
+            ChoicePair(stringResource(R.string.training_mode_free), stringResource(R.string.training_mode_intervals), !intervals) { intervals = !it }
             if (intervals) IntervalSetupFields(setup, voice) { setupText = it.encode() }
-            SensorLine(sensor) { navigator.push(Route.Sensor) }
-            if (outdoor) GpsLine(app)
-            if (live.sessionId != null) {
-                Muted(stringResource(R.string.training_already_running))
-                OutlinedButton(onClick = { navigator.push(Route.Live) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.action_open_live))
-                }
-            } else {
-                val morningRunning = morning.measurementId != null
-                Button(
-                    onClick = ::onStart,
-                    enabled = (!intervals || program != null) && !morningRunning,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-                ) {
-                    Text(stringResource(R.string.action_start), style = MaterialTheme.typography.titleMedium)
-                }
-                if (morningRunning) Muted(stringResource(R.string.morning_busy_training))
-            }
         }
-        SectionCard(stringResource(R.string.manual_title)) {
-            Muted(stringResource(R.string.manual_hint))
-            OutlinedButton(onClick = { navigator.push(Route.ManualEntry) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.action_add_manual))
-            }
+        SensorIndicator(sensor) { navigator.push(Route.Sensor) }
+        if (outdoor) GpsLine(app)
+        if (intervals && program == null) Text(stringResource(R.string.interval_invalid), color = MaterialTheme.colorScheme.error)
+
+        when {
+            live.sessionId != null -> Button(
+                onClick = { navigator.push(Route.Live) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+            ) { Text(stringResource(R.string.action_open_live), style = MaterialTheme.typography.titleMedium) }
+            morningRunning -> NavigationRow(stringResource(R.string.morning_running), icon = R.drawable.ic_sunrise) { navigator.push(Route.Morning) }
+            else -> Button(
+                onClick = ::onStart,
+                enabled = !intervals || program != null,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+            ) { Text(stringResource(R.string.ux_endurance_start, sportName), style = MaterialTheme.typography.titleMedium) }
         }
-        StrengthStartCard(viewModel(), navigator, blocked = morning.measurementId != null)
-        SectionCard(stringResource(R.string.tests_title)) {
-            Muted(stringResource(R.string.tests_training_hint))
-            OutlinedButton(onClick = { navigator.push(Route.Tests) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.tests_open)) }
-        }
+
+        SectionHeading(stringResource(R.string.ux_other_options))
+        NavigationRow(stringResource(R.string.manual_title), icon = R.drawable.ic_note) { navigator.push(Route.ManualEntry) }
+        NavigationRow(stringResource(R.string.tests_title), icon = R.drawable.ic_pulse) { navigator.push(Route.Tests) }
     }
 
     if (askNoLocation) {
@@ -150,14 +141,6 @@ fun TrainingScreen(app: AppViewModel, navigator: Navigator) {
                 }
             },
         )
-    }
-}
-
-@Composable
-fun SensorLine(status: SensorStatus, onManage: () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(sensorSummary(status), style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = onManage, modifier = Modifier.padding(0.dp)) { Text(stringResource(R.string.action_manage_sensor)) }
     }
 }
 

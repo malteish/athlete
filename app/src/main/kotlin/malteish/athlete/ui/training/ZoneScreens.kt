@@ -36,8 +36,9 @@ import malteish.athlete.training.ZoneResult
 import malteish.athlete.training.ZoneSet
 import malteish.athlete.training.Zones
 import malteish.athlete.ui.ChoiceChip
-import malteish.athlete.ui.HrvValues
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Format
+import malteish.athlete.ui.HrvValues
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
@@ -133,7 +134,6 @@ fun ZonesScreen(vm: TrainingViewModel, navigator: Navigator) {
     val sets by vm.zoneSets.collectAsStateWithLifecycle()
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Muted(stringResource(R.string.zones_intro))
         Button(onClick = { navigator.push(Route.ZoneEdit("", "")) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.zones_new)) }
         val list = sets
         if (list == null) Muted("…")
@@ -141,22 +141,25 @@ fun ZonesScreen(vm: TrainingViewModel, navigator: Navigator) {
         Sport.entries.forEach { sport ->
             val forSport = list.orEmpty().filter { it.sport == sport }.sortedByDescending { it.validFrom }
             if (forSport.isEmpty()) return@forEach
-            SectionCard(stringResource(Format.sportLabel(sport))) {
-                val current = HrZones.validOn(forSport, sport, vm.today())
-                forSport.forEach { set ->
-                    Text(
-                        if (set.id == current?.id) stringResource(R.string.zones_current) else stringResource(R.string.zones_other),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    ZoneSetBody(set)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { navigator.push(Route.ZoneEdit(set.id, "")) }) { Text(stringResource(R.string.zones_copy)) }
-                        TextButton(onClick = { deleting = set.id }) { Text(stringResource(R.string.action_delete)) }
+            androidx.compose.runtime.key(sport) {
+                Disclosure(stringResource(Format.sportLabel(sport))) {
+                    val current = HrZones.validOn(forSport, sport, vm.today())
+                    forSport.forEach { set ->
+                        Text(
+                            if (set.id == current?.id) stringResource(R.string.zones_current) else stringResource(R.string.zones_other),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                        ZoneSetBody(set)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { navigator.push(Route.ZoneEdit(set.id, "")) }) { Text(stringResource(R.string.zones_copy)) }
+                            TextButton(onClick = { deleting = set.id }) { Text(stringResource(R.string.action_delete)) }
+                        }
                     }
                 }
             }
         }
+        Muted(stringResource(R.string.zones_intro))
     }
     deleting?.let { id ->
         AlertDialog(
