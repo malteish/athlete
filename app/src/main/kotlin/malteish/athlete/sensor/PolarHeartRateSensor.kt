@@ -172,16 +172,18 @@ class PolarHeartRateSensor @Inject constructor(
             return
         }
         if (!hasPermissions()) {
-            _status.update { it.copy(device = device, connection = SensorConnection.NO_PERMISSION, streams = emptySet()) }
+            if (connectRequested) disconnect(device.id)
+            _status.update { it.copy(device = device, connection = SensorConnection.NO_PERMISSION, streams = emptySet(), contact = null) }
             return
         }
         val api = ensureApi()
         val wanted = uiVisible || recording || measuring
+        if (wanted && !bluetoothOn()) {
+            if (connectRequested) disconnect(device.id)
+            _status.update { it.copy(device = device, connection = SensorConnection.BLUETOOTH_OFF, streams = emptySet(), contact = null) }
+            return
+        }
         if (wanted && !connectRequested) {
-            if (!bluetoothOn()) {
-                _status.update { it.copy(device = device, connection = SensorConnection.BLUETOOTH_OFF, streams = emptySet()) }
-                return
-            }
             try {
                 api.connectToDevice(device.id)
                 connectRequested = true
@@ -299,10 +301,12 @@ class PolarHeartRateSensor @Inject constructor(
         override fun hrNotificationReceived(identifier: String, data: PolarHrData.PolarHrSample) {
             if (!isOurs(identifier) || isRepeat(data.rrs)) return
             val now = SystemClock.elapsedRealtimeNanos()
-            lastHrElapsedNs = now
             val reading = HrReading(now, data.hr, data.rrs.toIntArray(), if (data.contactStatusSupported) data.contactStatus else null)
             if (!_heartRate.tryEmit(reading)) scope.launch { log("Heart-rate sample dropped: buffer full") }
-            setStreamActive(SensorStream.HR, true)
+            // Contact-loss reports can carry zero bpm. Keep those visible, but do not call a zero-valued signal ready.
+            val report = reading.bpm > 0 || reading.contact == false
+            if (report) lastHrElapsedNs = now
+            setStreamActive(SensorStream.HR, report, reading.contact.takeIf { report })
         }
 
         @Suppress("OVERRIDE_DEPRECATION")
@@ -347,7 +351,7 @@ class PolarHeartRateSensor @Inject constructor(
                 delay(1_000)
                 val now = SystemClock.elapsedRealtimeNanos()
                 val last = lastHrElapsedNs
-                val flowing = last > since && now - last < HR_STALE_NS
+                val flowing = last != 0L && now - last < HR_STALE_NS
                 if (!flowing) setStreamActive(SensorStream.HR, false)
                 if (flowing != reported && (flowing || now - since >= HR_STALE_NS)) {
                     reported = flowing
@@ -423,24 +427,30 @@ class PolarHeartRateSensor @Inject constructor(
         }
     }
 
-    private fun setStreamActive(stream: SensorStream, active: Boolean) {
+    private fun setStreamActive(stream: SensorStream, active: Boolean, contact: Boolean? = null) {
         _status.update { s ->
+            if (active && stream == SensorStream.HR &&
+                s.connection != SensorConnection.CONNECTED && s.connection != SensorConnection.STREAMING
+            ) return@update s
             val streams = if (active) s.streams + stream else s.streams - stream
             val connection = when {
                 s.connection == SensorConnection.CONNECTED && SensorStream.HR in streams -> SensorConnection.STREAMING
                 s.connection == SensorConnection.STREAMING && SensorStream.HR !in streams -> SensorConnection.CONNECTED
                 else -> s.connection
             }
-            if (streams == s.streams && connection == s.connection) s else s.copy(streams = streams, connection = connection)
+            val skinContact = if (stream == SensorStream.HR) contact else s.contact
+            if (streams == s.streams && connection == s.connection && skinContact == s.contact) s
+            else s.copy(streams = streams, connection = connection, contact = skinContact)
         }
     }
 
     private fun stopAllStreams() {
+        lastHrElapsedNs = 0L
         hrWatchdog?.cancel()
         hrWatchdog = null
         rawJobs.values.forEach { it.cancel() }
         rawJobs.clear()
-        _status.update { it.copy(streams = emptySet()) }
+        _status.update { it.copy(streams = emptySet(), contact = null) }
     }
 
     private fun hasPermissions(): Boolean = PERMISSIONS.all {

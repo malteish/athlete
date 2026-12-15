@@ -300,7 +300,7 @@
     <string name="chart_rmssd_description">RMSSD over time, %1$d valid windows of %2$d</string>
     <!-- Morning measurement (spec 3.11) -->
     <string name="morning_title">Morning measurement</string>
-    <string name="morning_result_title">Morning measurement result</string>
+    <string name="morning_result_title">Measurement result</string>
     <string name="morning_trend_title">Course</string>
     <string name="morning_channel">Morning measurement</string>
     <string name="morning_intro">Resting heart rate and heart rate variability, measured the same way every morning. Single values vary a lot from day to day; what counts is the course over weeks under the same protocol. The app does not judge your values.</string>
@@ -779,7 +779,7 @@
     <string name="strength_workout_gone">This workout no longer exists.</string>
     <string name="strength_workout_live">Workout running</string>
     <string name="strength_workout_note">Note on the workout</string>
-    <string name="strength_workout_notes">Workout</string>
+    <string name="strength_workout_notes">Note and body weight</string>
     <string name="strength_workout_title">Strength workout</string>
     <!-- HRV values on screen, usability, notes comparison (spec 3.11) -->
     <string name="morning_deleted_meanwhile">This measurement was deleted. Nothing more was saved for it.</string>

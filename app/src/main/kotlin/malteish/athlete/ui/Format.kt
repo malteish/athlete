@@ -39,6 +39,9 @@ object Format {
     fun dateTime(utcMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(zone).format(Instant.ofEpochMilli(utcMs))
 
+    fun shortTime(utcMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone).format(Instant.ofEpochMilli(utcMs))
+
     fun time(utcMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM).withZone(zone).format(Instant.ofEpochMilli(utcMs))
 

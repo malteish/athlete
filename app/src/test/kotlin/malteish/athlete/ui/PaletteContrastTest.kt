@@ -1,9 +1,9 @@
 package malteish.athlete.ui
 
 import kotlin.math.pow
+import malteish.athlete.ui.AthletePalette as P
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import malteish.athlete.ui.AthletePalette as P
 
 /** Keeps the palette legible: WCAG 2 contrast ratios for every pair the UI draws on top of each other. */
 class PaletteContrastTest {
@@ -28,13 +28,14 @@ class PaletteContrastTest {
     private val surfaces = mapOf(
         "background" to P.BACKGROUND,
         "card" to P.CARD,
+        "bottom bar" to P.CONTAINER_LOW,
         "container high" to P.CONTAINER_HIGH,
         "container highest" to P.CONTAINER_HIGHEST,
     )
 
     // Roles as Theme.kt maps them: outlineVariant = BORDER (card border, dividers, chip and outlined-button outlines,
-    // chart selection panel), outline = OUTLINE (text fields, checkboxes, switches), primary = TEXT (selected chip and
-    // active tab fill), onPrimary = BACKGROUND, surfaceContainer = CARD (tiles, bottom bar), surfaceVariant =
+    // chart selection panel), outline = OUTLINE (text fields, checkboxes, switches), primary = MINT (selected chip and
+    // active tab fill), onPrimary = BACKGROUND, surfaceContainer = CARD (tiles), surfaceVariant =
     // CONTAINER_HIGHEST (chart band fill), secondary = SECONDARY.
 
     @Test
@@ -59,13 +60,19 @@ class PaletteContrastTest {
 
     @Test
     fun selectionIsVisible() {
-        for (bg in listOf(P.BACKGROUND, P.CARD, P.CONTAINER_HIGH)) assertContrast("selected chip fill on ${hex(bg)}", P.TEXT, bg, 3.0)
-        assertContrast("selected chip label and checkmark", P.BACKGROUND, P.TEXT, 7.0)
-        assertContrast("active tab indicator on bottom bar", P.TEXT, P.CARD, 3.0)
-        assertContrast("active tab icon on indicator", P.BACKGROUND, P.TEXT, 4.5)
-        assertContrast("active tab label on bottom bar", P.TEXT, P.CARD, 7.0)
-        assertContrast("secondary role on bottom bar", P.SECONDARY, P.CARD, 4.5)
-        assertContrast("inactive tab on bottom bar", P.TEXT_MUTED, P.CARD, 4.5)
+        for ((name, bg) in surfaces) {
+            assertContrast("selected chip fill on $name", P.MINT, bg, 3.0)
+            for (color in listOf(P.MINT, P.AMBER, P.ERROR)) {
+                assertContrast("status text on $name", color, bg, 4.5)
+                assertContrast("status symbol and action label", P.BACKGROUND, color, 7.0)
+            }
+        }
+        assertContrast("choice pair label", P.BACKGROUND, P.TEXT, 7.0)
+        assertContrast("choice pair selection", P.TEXT, P.CONTAINER_HIGH, 3.0)
+        assertContrast("active tab indicator on bottom bar", P.MINT, P.CONTAINER_LOW, 3.0)
+        assertContrast("active tab icon on indicator", P.BACKGROUND, P.MINT, 4.5)
+        assertContrast("active tab label on bottom bar", P.TEXT, P.CONTAINER_LOW, 7.0)
+        assertContrast("inactive tab on bottom bar", P.TEXT_MUTED, P.CONTAINER_LOW, 4.5)
     }
 
     @Test
@@ -76,7 +83,7 @@ class PaletteContrastTest {
         }
         assertContrast("text on live screen", P.TEXT, P.LIVE_BACKGROUND, 7.0)
         assertContrast("muted text on live screen", P.TEXT_MUTED, P.LIVE_BACKGROUND, 4.5)
-        assertContrast("on primary (button label)", P.BACKGROUND, P.TEXT, 7.0)
+        assertContrast("on primary (button label)", P.BACKGROUND, P.MINT, 7.0)
         assertContrast("inverse text", P.CARD, P.INVERSE_SURFACE, 7.0)
         assertContrast("on error container", P.ON_ERROR_CONTAINER, P.ERROR_CONTAINER, 7.0)
         assertContrast("on error", P.ON_ERROR, P.ERROR, 7.0)
@@ -84,6 +91,17 @@ class PaletteContrastTest {
             assertContrast("on fixed on ${hex(fixed)}", P.BACKGROUND, fixed, 7.0)
             assertContrast("on fixed variant on ${hex(fixed)}", P.CARD, fixed, 4.5)
         }
+    }
+
+    @Test
+    fun startRowsAndFeelingSelectionAreLegible() {
+        for ((accent, tile) in listOf(P.MINT to P.MORNING_TILE, P.PERIWINKLE to P.ENDURANCE_TILE, P.LAVENDER to P.STRENGTH_TILE)) {
+            assertContrast("start title", P.TEXT, tile, 7.0)
+            assertContrast("start subtitle", P.TEXT_MUTED, tile, 4.5)
+            assertContrast("start icon", accent, tile, 3.0)
+        }
+        assertContrast("feeling selection", P.PERIWINKLE, P.RATING_SELECTION, 4.5)
+        assertContrast("visible hidden-eye control", P.PERIWINKLE, P.BACKGROUND, 4.5)
     }
 
     @Test

@@ -9,11 +9,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -71,6 +75,7 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var message by remember { mutableStateOf<Int?>(null) }
     val isLive = live.sessionId == sessionId
+    val navigator = LocalNavigator.current
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
         if (uri != null) scope.launch { message = if (vm.saveGpx(d, uri)) R.string.export_saved else R.string.export_failed }
     }
@@ -78,146 +83,156 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
     // One time axis for all session charts: zooming one zooms them all (spec 3.8).
     val viewport = rememberChartViewport(d.session.startUtcMs, chartEndMs(d), minSpan = MIN_VISIBLE_MS)
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            "${stringResource(Format.sportLabel(d.sport))} · ${stringResource(if (d.session.outdoor) R.string.env_outdoor else R.string.env_indoor)}",
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        Muted(Format.dateTime(d.session.startUtcMs, zone) + if (zone != ZoneId.systemDefault()) " (${zone.id})" else "")
-        when {
-            isLive -> Text(stringResource(R.string.detail_live), color = MaterialTheme.colorScheme.error)
-            d.state == SessionState.INTERRUPTED -> Text(stringResource(R.string.state_interrupted), color = MaterialTheme.colorScheme.error)
-        }
-
-        SectionCard(stringResource(R.string.detail_figures)) {
-            MetricRow(
-                stringResource(R.string.metric_active), Format.duration(d.activeMs),
-                stringResource(R.string.origin_calculated), stringResource(R.string.explain_active),
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "${stringResource(Format.sportLabel(d.sport))} · ${stringResource(if (d.session.outdoor) R.string.env_outdoor else R.string.env_indoor)}",
+                style = MaterialTheme.typography.headlineSmall,
             )
-            MetricRow(
-                stringResource(R.string.metric_elapsed), Format.duration(d.elapsedMs),
-                stringResource(R.string.origin_calculated), stringResource(R.string.explain_elapsed),
-            )
-            d.track?.let { t ->
-                MetricRow(
-                    stringResource(R.string.metric_distance), Format.distanceKm(t.distanceM, locale) + " km",
-                    stringResource(R.string.origin_calculated_gps),
-                    stringResource(if (t.filterVersion >= 2) R.string.explain_distance_v2 else R.string.explain_distance, t.filterVersion, TrackFilterParams().maxAccuracyM.toInt(), TrackFilterParams().minStepM.toInt()) +
-                        if (t.bridgedGapCount > 0) {
-                            " " + stringResource(R.string.explain_distance_bridged, t.bridgedDistanceM.roundToInt(), t.bridgedGapCount)
-                        } else {
-                            ""
-                        },
-                )
-                val pace = if (t.distanceM > 50) paceSecondsPerKm(t.distanceM / (d.activeMs / 1000.0)) else null
-                MetricRow(
-                    stringResource(R.string.metric_avg_pace), Format.pace(pace) + " min/km",
-                    stringResource(R.string.origin_calculated), stringResource(R.string.explain_avg_pace),
-                )
+            Muted(Format.dateTime(d.session.startUtcMs, zone) + if (zone != ZoneId.systemDefault()) " (${zone.id})" else "")
+            when {
+                isLive -> SignalLabel(Signal.READY, stringResource(R.string.detail_live))
+                d.state == SessionState.INTERRUPTED -> SignalLabel(Signal.WARNING, stringResource(R.string.state_interrupted))
             }
-            val hr = d.hrStats
-            val bpm = stringResource(R.string.unit_bpm)
-            MetricRow(
-                stringResource(R.string.metric_avg_hr), hr.averageBpm?.let { "${it.toInt()} $bpm" } ?: "–",
-                stringResource(R.string.origin_measured_avg), stringResource(R.string.explain_avg_hr),
-            )
-            MetricRow(
-                stringResource(R.string.metric_max_hr), hr.maxBpm?.let { "$it $bpm" } ?: "–",
-                stringResource(R.string.origin_measured), stringResource(R.string.explain_max_hr),
-            )
-            MetricRow(
-                stringResource(R.string.metric_min_hr), hr.minBpm?.let { "$it $bpm" } ?: "–",
-                stringResource(R.string.origin_measured), stringResource(R.string.explain_min_hr),
-            )
-            MetricRow(
-                stringResource(R.string.metric_hr_valid), Format.duration(hr.validMs),
-                stringResource(R.string.origin_calculated), stringResource(R.string.explain_hr_valid),
-            )
-            MetricRow(stringResource(R.string.metric_hr_gaps), hr.gapCount.toString(), null, stringResource(R.string.explain_hr_gaps))
-        }
+            MetricRow(stringResource(R.string.metric_active), Format.duration(d.activeMs))
+            SessionEntriesCard(sessionId)
 
-        SessionEntriesCard(sessionId)
-
-        if (!isLive) SessionTrainingCard(d)
-        SessionRecoveryCard(d)
-
-        val navigator = LocalNavigator.current
-        if (!isLive && navigator != null) {
-            runCatching { java.time.LocalDate.parse(d.session.localDate) }.getOrNull()?.let { date ->
-                malteish.athlete.ui.plan.PlanLinkCard(sessionId, malteish.athlete.plan.KIND_ENDURANCE, date, androidx.lifecycle.viewmodel.compose.viewModel(), navigator)
-            }
-        }
-
-        SectionCard(stringResource(R.string.detail_hr_curve)) { HrChart(d, viewport, zone) }
-
-        SectionCard(stringResource(R.string.detail_hrv)) {
-            val hrv = d.hrv
-            // HRV of the session is hidden with the eye as well (spec 3.11); heart rate stays.
-            HrvValues { if (hrv == null) Muted(stringResource(R.string.detail_no_rr)) else HrvSection(d, hrv, viewport, zone) }
-        }
-
-        d.track?.let { t ->
-            SectionCard(stringResource(R.string.detail_track)) {
-                if (t.segments.isNotEmpty()) TrackLine(d)
-                MetricRow(stringResource(R.string.track_fixes), d.fixCount.toString())
-                MetricRow(stringResource(R.string.track_accepted), t.acceptedCount.toString())
-                MetricRow(stringResource(R.string.track_rejected_accuracy), t.rejectedAccuracy.toString())
-                MetricRow(stringResource(R.string.track_rejected_speed), t.rejectedSpeed.toString())
-                MetricRow(stringResource(R.string.track_paused), t.ignoredWhilePaused.toString())
-                MetricRow(stringResource(R.string.track_segments), t.segments.size.toString(), null, stringResource(R.string.explain_segments))
-                val canExport = t.segments.isNotEmpty() && !isLive
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = canExport, onClick = {
-                        scope.launch {
-                            val uri = vm.gpxForSharing(d, withHeartRate = false)
-                            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/gpx+xml")
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            try {
-                                context.startActivity(view)
-                            } catch (e: ActivityNotFoundException) {
-                                message = R.string.export_no_viewer
-                            }
-                        }
-                    }) { Text(stringResource(R.string.action_open_map)) }
-                    OutlinedButton(enabled = canExport, onClick = {
-                        scope.launch {
-                            val uri = vm.gpxForSharing(d, withHeartRate = true)
-                            val send = Intent(Intent.ACTION_SEND).setType("application/gpx+xml")
-                                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            context.startActivity(Intent.createChooser(send, null))
-                        }
-                    }) { Text(stringResource(R.string.action_share_gpx)) }
-                    OutlinedButton(enabled = canExport, onClick = { saveLauncher.launch(vm.gpxFileName(d)) }) {
-                        Text(stringResource(R.string.action_save_gpx))
-                    }
+            Disclosure(stringResource(R.string.detail_figures), icon = R.drawable.ic_pulse) {
+                MetricRow(
+                    stringResource(R.string.metric_active), Format.duration(d.activeMs),
+                    stringResource(R.string.origin_calculated), stringResource(R.string.explain_active),
+                )
+                MetricRow(
+                    stringResource(R.string.metric_elapsed), Format.duration(d.elapsedMs),
+                    stringResource(R.string.origin_calculated), stringResource(R.string.explain_elapsed),
+                )
+                d.track?.let { t ->
+                    MetricRow(
+                        stringResource(R.string.metric_distance), Format.distanceKm(t.distanceM, locale) + " km",
+                        stringResource(R.string.origin_calculated_gps),
+                        stringResource(if (t.filterVersion >= 2) R.string.explain_distance_v2 else R.string.explain_distance, t.filterVersion, TrackFilterParams().maxAccuracyM.toInt(), TrackFilterParams().minStepM.toInt()) +
+                            if (t.bridgedGapCount > 0) {
+                                " " + stringResource(R.string.explain_distance_bridged, t.bridgedDistanceM.roundToInt(), t.bridgedGapCount)
+                            } else {
+                                ""
+                            },
+                    )
+                    val pace = if (t.distanceM > 50) paceSecondsPerKm(t.distanceM / (d.activeMs / 1000.0)) else null
+                    MetricRow(
+                        stringResource(R.string.metric_avg_pace), Format.pace(pace) + " min/km",
+                        stringResource(R.string.origin_calculated), stringResource(R.string.explain_avg_pace),
+                    )
                 }
-                Muted(stringResource(R.string.export_hint))
-                message?.let { Text(stringResource(it)) }
-            }
-        }
-
-        SectionCard(stringResource(R.string.detail_raw)) {
-            MetricRow(stringResource(R.string.raw_hr_values), d.hrSampleCount.toString())
-            MetricRow(stringResource(R.string.raw_rr_values), d.rrCount.toString(), null, stringResource(R.string.explain_rr))
-            d.rawStreams.forEach { s ->
+                val hr = d.hrStats
+                val bpm = stringResource(R.string.unit_bpm)
                 MetricRow(
-                    s.channel.uppercase(),
-                    stringResource(R.string.raw_stream_value, s.sampleCount, Format.bytes(s.byteCount, locale)),
-                    s.settings,
+                    stringResource(R.string.metric_avg_hr), hr.averageBpm?.let { "${it.toInt()} $bpm" } ?: "–",
+                    stringResource(R.string.origin_measured_avg), stringResource(R.string.explain_avg_hr),
                 )
+                MetricRow(
+                    stringResource(R.string.metric_max_hr), hr.maxBpm?.let { "$it $bpm" } ?: "–",
+                    stringResource(R.string.origin_measured), stringResource(R.string.explain_max_hr),
+                )
+                MetricRow(
+                    stringResource(R.string.metric_min_hr), hr.minBpm?.let { "$it $bpm" } ?: "–",
+                    stringResource(R.string.origin_measured), stringResource(R.string.explain_min_hr),
+                )
+                MetricRow(
+                    stringResource(R.string.metric_hr_valid), Format.duration(hr.validMs),
+                    stringResource(R.string.origin_calculated), stringResource(R.string.explain_hr_valid),
+                )
+                MetricRow(stringResource(R.string.metric_hr_gaps), hr.gapCount.toString(), null, stringResource(R.string.explain_hr_gaps))
             }
-            if (d.rawStreams.isEmpty()) Muted(stringResource(R.string.raw_none))
-            MetricRow(stringResource(R.string.raw_files_total), Format.bytes(d.rawBytes, locale))
-        }
 
-        SectionCard(stringResource(R.string.detail_events)) {
-            d.events.forEach { e ->
-                Muted("${Format.time(e.utcMs, zone)}  ${e.type}" + (e.detail?.let { "  ($it)" } ?: ""))
+            if (!isLive) SessionTrainingCard(d)
+            SessionRecoveryCard(d)
+
+            if (!isLive && navigator != null) {
+                runCatching { java.time.LocalDate.parse(d.session.localDate) }.getOrNull()?.let { date ->
+                    malteish.athlete.ui.plan.PlanLinkCard(sessionId, malteish.athlete.plan.KIND_ENDURANCE, date, androidx.lifecycle.viewmodel.compose.viewModel(), navigator)
+                }
+            }
+
+            Disclosure(stringResource(R.string.detail_hr_curve), icon = R.drawable.ic_trend) { HrChart(d, viewport, zone) }
+
+            Disclosure(stringResource(R.string.detail_hrv)) {
+                val hrv = d.hrv
+                // HRV of the session is hidden with the eye as well (spec 3.11); heart rate stays.
+                HrvValues { if (hrv == null) Muted(stringResource(R.string.detail_no_rr)) else HrvSection(d, hrv, viewport, zone) }
+            }
+
+            d.track?.let { t ->
+                Disclosure(stringResource(R.string.detail_track)) {
+                    if (t.segments.isNotEmpty()) TrackLine(d)
+                    MetricRow(stringResource(R.string.track_fixes), d.fixCount.toString())
+                    MetricRow(stringResource(R.string.track_accepted), t.acceptedCount.toString())
+                    MetricRow(stringResource(R.string.track_rejected_accuracy), t.rejectedAccuracy.toString())
+                    MetricRow(stringResource(R.string.track_rejected_speed), t.rejectedSpeed.toString())
+                    MetricRow(stringResource(R.string.track_paused), t.ignoredWhilePaused.toString())
+                    MetricRow(stringResource(R.string.track_segments), t.segments.size.toString(), null, stringResource(R.string.explain_segments))
+                    val canExport = t.segments.isNotEmpty() && !isLive
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = canExport, onClick = {
+                            scope.launch {
+                                val uri = vm.gpxForSharing(d, withHeartRate = false)
+                                val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/gpx+xml")
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                try {
+                                    context.startActivity(view)
+                                } catch (e: ActivityNotFoundException) {
+                                    message = R.string.export_no_viewer
+                                }
+                            }
+                        }) { Text(stringResource(R.string.action_open_map)) }
+                        OutlinedButton(enabled = canExport, onClick = {
+                            scope.launch {
+                                val uri = vm.gpxForSharing(d, withHeartRate = true)
+                                val send = Intent(Intent.ACTION_SEND).setType("application/gpx+xml")
+                                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                context.startActivity(Intent.createChooser(send, null))
+                            }
+                        }) { Text(stringResource(R.string.action_share_gpx)) }
+                        OutlinedButton(enabled = canExport, onClick = { saveLauncher.launch(vm.gpxFileName(d)) }) {
+                            Text(stringResource(R.string.action_save_gpx))
+                        }
+                    }
+                    Muted(stringResource(R.string.export_hint))
+                    message?.let { Text(stringResource(it)) }
+                }
+            }
+
+            Disclosure(stringResource(R.string.detail_raw)) {
+                MetricRow(stringResource(R.string.raw_hr_values), d.hrSampleCount.toString())
+                MetricRow(stringResource(R.string.raw_rr_values), d.rrCount.toString(), null, stringResource(R.string.explain_rr))
+                d.rawStreams.forEach { s ->
+                    MetricRow(
+                        s.channel.uppercase(),
+                        stringResource(R.string.raw_stream_value, s.sampleCount, Format.bytes(s.byteCount, locale)),
+                        s.settings,
+                    )
+                }
+                if (d.rawStreams.isEmpty()) Muted(stringResource(R.string.raw_none))
+                MetricRow(stringResource(R.string.raw_files_total), Format.bytes(d.rawBytes, locale))
+            }
+
+            Disclosure(stringResource(R.string.detail_events)) {
+                d.events.forEach { e ->
+                    Muted("${Format.time(e.utcMs, zone)}  ${e.type}" + (e.detail?.let { "  ($it)" } ?: ""))
+                }
+            }
+
+            if (!isLive) Disclosure(stringResource(R.string.ux_other_options), icon = R.drawable.ic_sliders) {
+                TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
             }
         }
-
-        OutlinedButton(onClick = { confirmDelete = true }, enabled = !isLive, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.action_delete))
+        if (navigator != null) Surface(color = MaterialTheme.colorScheme.background) {
+            Button(
+                onClick = { if (isLive) navigator.push(Route.Live) else navigator.back() },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 54.dp),
+            ) { Text(stringResource(if (isLive) R.string.action_open_live else R.string.ux_done)) }
         }
     }
 

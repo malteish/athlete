@@ -5,12 +5,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
@@ -28,27 +28,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import malteish.athlete.R
 
 @Composable
 fun SectionCard(title: String?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        // The border, not the fill, is what sets a tile apart from the page (contrast in AthletePalette).
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
+            if (title != null) Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
 }
 
+/** Labels a group of related actions or values. */
+@Composable
+fun SectionHeading(title: String) {
+    Text(
+        title, Modifier.padding(top = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.6.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 /**
- * A choice among a few options; use instead of FilterChip. A selected chip is filled with the text colour, carries
+ * A choice among a few options; use instead of FilterChip. A selected chip is filled with the primary colour, carries
  * dark text and a checkmark, so the selection is visible without telling two greys apart (contrast in AthletePalette).
  */
 @Composable
@@ -105,8 +118,14 @@ fun MetricRow(label: String, value: String, origin: String? = null, explanation:
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (explanation != null) Modifier.clickable { open = !open } else Modifier)
+            .then(
+                if (explanation == null) Modifier else Modifier.heightIn(min = 48.dp).clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(if (open) R.string.ux_collapse else R.string.ux_expand),
+                ) { open = !open },
+            )
             .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
             Text(

@@ -2,16 +2,22 @@ package malteish.athlete.ui.strength
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,13 +42,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.ZoneId
 import kotlinx.coroutines.delay
-import androidx.lifecycle.viewmodel.compose.viewModel
 import malteish.athlete.R
+import malteish.athlete.plan.KIND_STRENGTH
+import malteish.athlete.plan.toTemplate
 import malteish.athlete.strength.Catalogue
 import malteish.athlete.strength.EffectiveEntry
 import malteish.athlete.strength.EffectiveSet
@@ -54,32 +61,34 @@ import malteish.athlete.strength.StrengthField
 import malteish.athlete.strength.Workout
 import malteish.athlete.strength.WorkoutState
 import malteish.athlete.strength.effectiveEntries
-import malteish.athlete.strength.loadDurationMs
-import malteish.athlete.strength.rating
-import malteish.athlete.strength.rpe
-import malteish.athlete.training.LoadParams
-import malteish.athlete.training.SubjectiveLoads
-import malteish.athlete.ui.RpeChooser
 import malteish.athlete.strength.lastTime
+import malteish.athlete.strength.loadDurationMs
 import malteish.athlete.strength.parseMilli
 import malteish.athlete.strength.prefill
-import malteish.athlete.plan.KIND_STRENGTH
-import malteish.athlete.plan.toTemplate
-import malteish.athlete.ui.plan.PlanLinkCard
-import malteish.athlete.ui.plan.PlanViewModel
+import malteish.athlete.strength.rating
+import malteish.athlete.strength.rpe
 import malteish.athlete.strength.sinceLastSetMs
+import malteish.athlete.training.LoadParams
+import malteish.athlete.training.SubjectiveLoads
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Format
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
+import malteish.athlete.ui.RpeChooser
 import malteish.athlete.ui.SectionCard
-import malteish.athlete.ui.tabular
+import malteish.athlete.ui.SectionHeading
+import malteish.athlete.ui.Signal
+import malteish.athlete.ui.SignalLabel
+import malteish.athlete.ui.plan.PlanLinkCard
+import malteish.athlete.ui.plan.PlanViewModel
 import malteish.athlete.ui.rememberKeepAboveKeyboard
+import malteish.athlete.ui.tabular
 
 /**
- * One strength workout (spec 3.2, 6 "Kraft live"). While it is active, every exercise shows its sets with last
- * time's values, an input row pre-filled from last time and a one-tap confirm; the last set can be taken back and
+ * A strength workout focuses on the selected exercise, with last time's sets, a prefilled input and a one-tap
+ * confirmation while active. The last set can be taken back and
  * every set can be corrected. After it is finished the same page corrects it and adds forgotten sets (spec 3.3).
  */
 @Composable
@@ -92,6 +101,10 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
     val lang = catalogueLanguage()
     val live = workout.state == WorkoutState.ACTIVE
     val entries = workout.effectiveEntries()
+    var currentId by rememberSaveable(workoutId) { mutableStateOf<String?>(null) }
+    var chooseExercise by rememberSaveable(workoutId) { mutableStateOf(false) }
+    val current = entries.firstOrNull { it.entry.id == currentId } ?: entries.firstOrNull()
+    val visible = if (live) listOfNotNull(current) else entries
     val zone = runCatching { ZoneId.of(workout.timeZone) }.getOrDefault(ZoneId.systemDefault())
     var now by remember { mutableLongStateOf(vm.now()) }
     if (live) LaunchedEffect(Unit) { while (true) { now = vm.now(); delay(1_000) } }
@@ -114,110 +127,147 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
     var lastConfirmed by rememberSaveable { mutableStateOf<String?>(null) }
     val loc = locale()
 
-    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            SectionCard(null) {
-                Text(
-                    stringResource(if (live) R.string.strength_workout_live else R.string.strength_workout_done) + " · " + Format.dateTime(workout.startUtcMs, zone),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (workout.manual) Muted(stringResource(R.string.strength_manual_workout))
-                if (template != null) Muted(stringResource(R.string.strength_from_template, template.name))
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
                 if (live) {
-                    MetricRow(stringResource(R.string.strength_elapsed), Format.duration(now - workout.startUtcMs))
-                    MetricRow(
-                        stringResource(R.string.strength_since_last_set),
-                        sinceLastSetMs(workout, now)?.let { Format.duration(it) } ?: "––",
-                        explanation = stringResource(R.string.strength_since_last_set_info),
-                    )
-                } else workout.endUtcMs?.let { MetricRow(stringResource(R.string.strength_duration), Format.duration(it - workout.startUtcMs)) }
-            }
-        }
-        item {
-            runCatching { java.time.LocalDate.parse(workout.localDate) }.getOrNull()?.let { date ->
-                PlanLinkCard(workout.id, KIND_STRENGTH, date, planVm, navigator)
-            }
-        }
-        itemsIndexed(entries, key = { _, e -> e.entry.id }) { index, e ->
-            val exercise = catalogue[e.exerciseRef]
-            if (exercise == null) {
-                SectionCard(e.exerciseRef) { Muted(stringResource(R.string.strength_unknown_exercise)) }
-                return@itemsIndexed
-            }
-            val last = remember(d, e.exerciseRef) { lastTime(e.exerciseRef, d.workouts, workout.id, workout.startUtcMs) }
-            val templateItem = prefillTemplate?.items?.getOrNull(index)?.takeIf { it.exerciseRef == e.entry.exerciseRef }
-            val counted = e.sets.filter { it.counts }
-            val draft = drafts[e.entry.id] ?: SetDraft.of(prefill(counted.size, last, templateItem, e.sets), loc)
-            val inputOpen = live || addingLater == e.entry.id
-            EntryCard(
-                index = index,
-                workout = workout,
-                entry = e,
-                exercise = exercise,
-                last = last,
-                showRir = showRir,
-                draft = draft,
-                inputOpen = inputOpen,
-                lastConfirmed = lastConfirmed,
-                onDraft = { drafts[e.entry.id] = it },
-                onConfirm = {
-                    val values = draft.values()
-                    vm.confirm(workout.id, e.entry.id, values, if (showRir) draft.rirValue() else null, draft.flags, addedLater = !live) { id ->
-                        lastConfirmed = id
-                        drafts.remove(e.entry.id)
-                        if (!live && addingLater == e.entry.id) addingLater = null
+                    if (entries.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                SectionHeading(stringResource(R.string.ux_exercise_position, entries.indexOfFirst { it.entry.id == current?.entry?.id } + 1, entries.size))
+                                Text(
+                                    template?.name ?: stringResource(R.string.strength_workout_live),
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (entries.size > 1) Box {
+                                TextButton(onClick = { chooseExercise = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                    Text(stringResource(R.string.ux_choose_exercise))
+                                }
+                                DropdownMenu(expanded = chooseExercise, onDismissRequest = { chooseExercise = false }) {
+                                    entries.forEach { entry ->
+                                        DropdownMenuItem(
+                                            text = { Text(catalogue[entry.exerciseRef]?.name(lang) ?: entry.exerciseRef) },
+                                            onClick = { currentId = entry.entry.id; chooseExercise = false },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        SignalLabel(Signal.READY, stringResource(R.string.strength_workout_live), Format.dateTime(workout.startUtcMs, zone))
                     }
-                },
-                onUndo = { s ->
-                    vm.withdraw(workout.id, s.set.id)
-                    // The values go back into the input row, so nothing typed is lost.
-                    drafts[e.entry.id] = SetDraft.of(s.values, loc, s.rir, s.flags)
-                    lastConfirmed = null
-                },
-                onRestore = { s -> vm.restore(workout.id, s.set.id) },
-                onEdit = { s -> editing = e to s },
-                onOpenExercise = { navigator.push(Route.ExerciseDetail(e.exerciseRef)) },
-                onSuperset = { linked -> vm.setSuperset(workout, index, linked) },
-                onChange = { changing = e.entry.id },
-                onRemove = { vm.removeEmptyEntry(e.entry.id) },
-                onAddLater = { addingLater = e.entry.id },
-                onNote = { vm.setEntryNote(e.entry.id, it) },
-            )
-        }
-        item {
-            OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                Text(stringResource(R.string.strength_add_exercise))
-            }
-        }
-        item {
-            SectionCard(stringResource(R.string.strength_workout_notes)) {
-                NoteField(workout.note.orEmpty(), stringResource(R.string.strength_workout_note)) { vm.setWorkoutNote(workout.id, it) }
-                BodyWeightField(workout) { vm.setBodyWeight(workout.id, it) }
-            }
-        }
-        if (!live) item { RatingCard(workout, zone, loc) { vm.setRating(workout.id, it) } }
-        item {
-            if (live) {
-                BigButton(stringResource(R.string.strength_finish), onClick = { askFinish = true })
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { askTemplate = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.strength_save_as_template)) }
+                    val rest = sinceLastSetMs(workout, now)
+                    if (rest != null) SectionCard(stringResource(R.string.ux_set_pause)) {
+                        Text(Format.duration(rest), style = MaterialTheme.typography.headlineMedium.tabular())
+                    }
+                } else {
+                    SignalLabel(
+                        Signal.READY, stringResource(R.string.strength_workout_done), Format.dateTime(workout.startUtcMs, zone),
+                        prominent = true,
+                    )
+                    if (workout.manual) Muted(stringResource(R.string.strength_manual_workout))
+                    workout.endUtcMs?.let { MetricRow(stringResource(R.string.strength_duration), Format.duration(it - workout.startUtcMs)) }
                 }
             }
+            items(visible, key = { it.entry.id }) { e ->
+                val index = entries.indexOf(e)
+                val exercise = catalogue[e.exerciseRef]
+                if (exercise == null) {
+                    SectionCard(e.exerciseRef) { Muted(stringResource(R.string.strength_unknown_exercise)) }
+                    return@items
+                }
+                val last = remember(d, e.exerciseRef) { lastTime(e.exerciseRef, d.workouts, workout.id, workout.startUtcMs) }
+                val templateItem = prefillTemplate?.items?.getOrNull(index)?.takeIf { it.exerciseRef == e.entry.exerciseRef }
+                val counted = e.sets.filter { it.counts }
+                val draft = drafts[e.entry.id] ?: SetDraft.of(prefill(counted.size, last, templateItem, e.sets), loc)
+                val inputOpen = live || addingLater == e.entry.id
+                EntryCard(
+                    index = index,
+                    workout = workout,
+                    entry = e,
+                    exercise = exercise,
+                    last = last,
+                    showRir = showRir,
+                    draft = draft,
+                    inputOpen = inputOpen,
+                    lastConfirmed = lastConfirmed,
+                    onDraft = { drafts[e.entry.id] = it },
+                    onConfirm = {
+                        val values = draft.values()
+                        vm.confirm(workout.id, e.entry.id, values, if (showRir) draft.rirValue() else null, draft.flags, addedLater = !live) { id ->
+                            lastConfirmed = id
+                            drafts.remove(e.entry.id)
+                            if (!live && addingLater == e.entry.id) addingLater = null
+                        }
+                    },
+                    onUndo = { s ->
+                        vm.withdraw(workout.id, s.set.id)
+                        // The values go back into the input row, so nothing typed is lost.
+                        drafts[e.entry.id] = SetDraft.of(s.values, loc, s.rir, s.flags)
+                        lastConfirmed = null
+                    },
+                    onRestore = { s -> vm.restore(workout.id, s.set.id) },
+                    onEdit = { s -> editing = e to s },
+                    onOpenExercise = { navigator.push(Route.ExerciseDetail(e.exerciseRef)) },
+                    onSuperset = { linked -> vm.setSuperset(workout, index, linked) },
+                    onChange = { changing = e.entry.id },
+                    onRemove = { vm.removeEmptyEntry(e.entry.id) },
+                    onAddLater = { addingLater = e.entry.id },
+                    onNote = { vm.setEntryNote(e.entry.id, it) },
+                )
+            }
+            item {
+                OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Text(stringResource(R.string.strength_add_exercise))
+                }
+            }
+            item {
+                Disclosure(stringResource(R.string.strength_workout_notes), summary = workout.note?.takeIf { it.isNotBlank() }, icon = R.drawable.ic_note) {
+                    NoteField(workout.note.orEmpty(), stringResource(R.string.strength_workout_note)) { vm.setWorkoutNote(workout.id, it) }
+                    BodyWeightField(workout) { vm.setBodyWeight(workout.id, it) }
+                }
+            }
+            if (!live) item { RatingCard(workout, zone, loc) { vm.setRating(workout.id, it) } }
+            item {
+                Disclosure(stringResource(R.string.ux_other_options), icon = R.drawable.ic_sliders) {
+                    if (live) {
+                        MetricRow(stringResource(R.string.strength_elapsed), Format.duration(now - workout.startUtcMs))
+                        MetricRow(
+                            stringResource(R.string.strength_since_last_set),
+                            sinceLastSetMs(workout, now)?.let { Format.duration(it) } ?: "–",
+                            explanation = stringResource(R.string.strength_since_last_set_info),
+                        )
+                    } else {
+                        OutlinedButton(onClick = { askTemplate = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.strength_save_as_template)) }
+                    }
+                    runCatching { java.time.LocalDate.parse(workout.localDate) }.getOrNull()?.let { date ->
+                        PlanLinkCard(workout.id, KIND_STRENGTH, date, planVm, navigator)
+                    }
+                    TextButton(onClick = { askDelete = true }) { Text(stringResource(R.string.strength_delete_workout), color = MaterialTheme.colorScheme.error) }
+                }
+            }
+            val layer = StrengthCorrections(workout.corrections)
+            if (layer.history.isNotEmpty()) {
+                item { CorrectionHistory(layer.history, workout, catalogue, lang, zone) { vm.revoke(it) } }
+            }
         }
-        val layer = StrengthCorrections(workout.corrections)
-        if (layer.history.isNotEmpty()) {
-            item { CorrectionHistory(layer.history, workout, catalogue, lang, zone) { vm.revoke(it) } }
-        }
-        item {
-            TextButton(onClick = { askDelete = true }) { Text(stringResource(R.string.strength_delete_workout), color = MaterialTheme.colorScheme.error) }
+        Surface(color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                if (live) OutlinedButton(onClick = { askFinish = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
+                    Text(stringResource(R.string.strength_finish))
+                } else BigButton(stringResource(R.string.ux_done), onClick = { navigator.back() })
+            }
         }
     }
 
     if (picking) {
         ExercisePicker(
             catalogue, onDismiss = { picking = false },
-            onPick = { picking = false; vm.addExercise(workout.id, it.ref) },
+            onPick = { picking = false; vm.addExercise(workout.id, it.ref) { id -> currentId = id } },
             onCreate = { vm.saveExercise(it) }, createdUtcMs = vm::createdNow,
         )
     }
@@ -334,25 +384,29 @@ private fun EntryCard(
             )
             SetFields(draft, exercise, showRir, onDraft)
             BigButton(
-                stringResource(if (live) R.string.strength_confirm_set else R.string.strength_add_set_later),
+                if (live) stringResource(R.string.ux_next_set, n) else stringResource(R.string.strength_add_set_later),
                 onClick = onConfirm,
                 enabled = draft.valid(exercise.profile),
             )
         } else {
             OutlinedButton(onClick = onAddLater) { Text(stringResource(R.string.strength_add_forgotten_set)) }
         }
-        // The note of this exercise sits right below its sets (spec 6).
-        NoteField(entry.entry.note.orEmpty(), stringResource(R.string.strength_exercise_note), onNote)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (index > 0) {
-                TextButton(onClick = { onSuperset(group == null || workout.entries[index - 1].supersetGroup != group) }) {
-                    Text(stringResource(if (group != null && workout.entries[index - 1].supersetGroup == group) R.string.strength_superset_unlink else R.string.strength_superset_link))
+        Disclosure(stringResource(R.string.strength_exercise_note), summary = entry.entry.note?.takeIf { it.isNotBlank() }, icon = R.drawable.ic_note) {
+            NoteField(entry.entry.note.orEmpty(), stringResource(R.string.strength_exercise_note), onNote)
+        }
+        Disclosure(stringResource(R.string.ux_other_options), icon = R.drawable.ic_sliders) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (index > 0) {
+                    val linked = group != null && workout.entries[index - 1].supersetGroup == group
+                    TextButton(onClick = { onSuperset(!linked) }) {
+                        Text(stringResource(if (linked) R.string.strength_superset_unlink else R.string.strength_superset_link))
+                    }
+                } else if (group != null) {
+                    TextButton(onClick = { onSuperset(false) }) { Text(stringResource(R.string.strength_superset_unlink)) }
                 }
-            } else if (group != null) {
-                TextButton(onClick = { onSuperset(false) }) { Text(stringResource(R.string.strength_superset_unlink)) }
+                TextButton(onClick = onChange) { Text(stringResource(R.string.strength_change_exercise)) }
+                if (entry.sets.isEmpty()) TextButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
             }
-            TextButton(onClick = onChange) { Text(stringResource(R.string.strength_change_exercise)) }
-            if (entry.sets.isEmpty()) TextButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
         }
     }
 }
@@ -411,11 +465,15 @@ private fun BodyWeightField(workout: Workout, onSave: (Long?) -> Unit) {
     val loc = locale()
     var text by rememberSaveable(workout.id) { mutableStateOf(workout.bodyWeightG?.let { decimal(it, loc) }.orEmpty()) }
     val parsed = parseMilli(text)
+    val grams = if (text.isBlank()) null else parsed?.takeIf { it > 0 }
+    val pending = (text.isBlank() || grams != null) && grams != workout.bodyWeightG
+    val flush by rememberUpdatedState { if (pending) onSave(grams) }
     LaunchedEffect(text) {
         delay(700)
-        val grams = if (text.isBlank()) null else parsed?.takeIf { it > 0 }
-        if ((text.isBlank() || grams != null) && grams != workout.bodyWeightG) onSave(grams)
+        flush()
     }
+    // A quick collapse also disposes the editor. Save the last valid edit before the debounce expires.
+    DisposableEffect(workout.id) { onDispose { flush() } }
     OutlinedTextField(
         text, { text = it.take(10) },
         label = { Text(stringResource(R.string.strength_body_weight)) },
@@ -431,7 +489,7 @@ private fun BodyWeightField(workout: Workout, onSave: (Long?) -> Unit) {
 private fun CorrectionHistory(history: List<StrengthCorrection>, workout: Workout, catalogue: Catalogue, lang: String, zone: ZoneId, onRevoke: (String) -> Unit) {
     val setNumbers = workout.entries.flatMap { e -> e.sets.mapIndexed { i, s -> s.id to (catalogue[e.exerciseRef]?.name(lang).orEmpty() + " · " + (i + 1)) } }.toMap()
     val entryNames = workout.entries.associate { it.id to (catalogue[it.exerciseRef]?.name(lang) ?: it.exerciseRef) }
-    SectionCard(stringResource(R.string.strength_corrections)) {
+    Disclosure(stringResource(R.string.strength_corrections)) {
         Muted(stringResource(R.string.strength_corrections_hint))
         history.asReversed().forEach { c ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

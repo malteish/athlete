@@ -30,6 +30,7 @@ import malteish.athlete.hrv.MeasurementTiming
 import malteish.athlete.hrv.MorningProtocol
 import malteish.athlete.hrv.Posture
 import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.rememberKeepAboveKeyboard
@@ -73,14 +74,12 @@ fun MorningProtocolScreen(vm: MorningViewModel, onDone: () -> Unit) {
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Muted(stringResource(R.string.morning_protocol_intro))
         SectionCard(stringResource(R.string.morning_posture)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Posture.entries.forEach { p ->
                     ChoiceChip(posture == p, onClick = { posture = p }, label = { Text(stringResource(postureLabel(p))) })
                 }
             }
-            Muted(stringResource(R.string.morning_posture_hint))
         }
         SectionCard(stringResource(R.string.morning_timing)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -88,7 +87,6 @@ fun MorningProtocolScreen(vm: MorningViewModel, onDone: () -> Unit) {
                     ChoiceChip(timing == t, onClick = { timing = t }, label = { Text(stringResource(timingLabel(t))) })
                 }
             }
-            Muted(stringResource(R.string.morning_timing_hint))
         }
         SectionCard(stringResource(R.string.morning_breathing)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,7 +108,6 @@ fun MorningProtocolScreen(vm: MorningViewModel, onDone: () -> Unit) {
                     modifier = rememberKeepAboveKeyboard(),
                 )
             }
-            Muted(stringResource(R.string.morning_breathing_hint))
         }
         SectionCard(stringResource(R.string.morning_durations)) {
             Text(stringResource(R.string.morning_stabilisation), style = MaterialTheme.typography.bodyMedium)
@@ -125,6 +122,12 @@ fun MorningProtocolScreen(vm: MorningViewModel, onDone: () -> Unit) {
                     ChoiceChip(measurement == s, onClick = { measurement = s }, label = { Text("$s s") })
                 }
             }
+        }
+        Disclosure(stringResource(R.string.ux_protocol_help), icon = R.drawable.ic_book) {
+            Muted(stringResource(R.string.morning_protocol_intro))
+            Muted(stringResource(R.string.morning_posture_hint))
+            Muted(stringResource(R.string.morning_timing_hint))
+            Muted(stringResource(R.string.morning_breathing_hint))
             Muted(stringResource(R.string.morning_durations_hint))
         }
         val changed = candidate != null && candidate != current?.protocol

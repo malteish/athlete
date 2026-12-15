@@ -238,10 +238,10 @@ fun DataScreen(app: AppViewModel) {
             ) { Text(stringResource(if (status.running) R.string.backup_running else R.string.action_backup_now)) }
             if (busy) Muted(stringResource(R.string.backup_fail_recording))
             if (lastRun == BackupFailure.ALREADY_RUNNING) Muted(stringResource(R.string.backup_fail_already_running))
-            if (lastRun == null && !status.running && ok != null && (vm.now() - ok) < 60_000) Muted(stringResource(R.string.backup_done_checked))
+            if (lastRun == null && !status.running && ok != null && (vm.now() - ok) < 60_000 && failure == null) SignalLabel(Signal.READY, stringResource(R.string.backup_done_checked))
         }
 
-        SectionCard(stringResource(R.string.backup_settings)) {
+        Disclosure(stringResource(R.string.backup_settings), initiallyExpanded = status.folderUri == null || !status.accessOk, icon = R.drawable.ic_sliders) {
             MetricRow(stringResource(R.string.backup_folder), status.folderName ?: stringResource(R.string.backup_folder_none))
             OutlinedButton(onClick = { pickFolder.launch(null) }) { Text(stringResource(R.string.action_choose_folder)) }
             if (folderError) Text(stringResource(R.string.backup_folder_error), color = MaterialTheme.colorScheme.error)
@@ -254,7 +254,7 @@ fun DataScreen(app: AppViewModel) {
             Muted(stringResource(R.string.backup_keep_hint, BackupManager.KEEP))
         }
 
-        SectionCard(stringResource(R.string.restore_title)) {
+        Disclosure(stringResource(R.string.restore_title)) {
             Muted(stringResource(R.string.restore_hint))
             OutlinedButton(onClick = { pickBackup.launch(arrayOf("*/*")) }, enabled = !busy && restore == RestoreUi.Idle) {
                 Text(stringResource(R.string.action_choose_backup))

@@ -44,7 +44,10 @@ import malteish.athlete.plan.RevisionSource
 import malteish.athlete.plan.Session
 import malteish.athlete.plan.SessionKind
 import malteish.athlete.plan.Week
+import malteish.athlete.ui.Destinations
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Muted
+import malteish.athlete.ui.NavigationRow
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
@@ -66,32 +69,34 @@ fun PlanHomeScreen(vm: PlanViewModel, navigator: Navigator) {
     val data by vm.data.collectAsStateWithLifecycle()
     var creating by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionCard(stringResource(R.string.plan_plans)) {
-            val d = data
-            if (d == null) {
-                Muted(stringResource(R.string.plan_loading))
-            } else if (d.plans.isEmpty()) {
-                Muted(stringResource(R.string.plan_none))
-            }
-            d?.plans?.forEach { p ->
-                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanDetail(p.planId)) }.padding(vertical = 6.dp)) {
-                    Text(p.plan.name, style = MaterialTheme.typography.titleSmall)
-                    Muted(stringResource(R.string.plan_line, p.sessions.size, p.head.id))
+        val d = data
+        if (d == null) Muted(stringResource(R.string.plan_loading))
+        if (d?.plans?.isEmpty() == true) {
+            Button(onClick = { creating = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(stringResource(R.string.plan_create)) }
+            NavigationRow(stringResource(R.string.plan_import), icon = R.drawable.ic_note) { navigator.push(Route.PlanImport) }
+        }
+        if (d != null) PlanOverview(vm, d, navigator)
+        NavigationRow(stringResource(R.string.plan_calendar), icon = R.drawable.ic_plan) { navigator.push(Route.PlanCalendar) }
+        Disclosure(stringResource(R.string.ux_goals_phases), icon = R.drawable.ic_flag) {
+            GoalsCard(vm, navigator)
+            if (d != null) {
+                d.plans.forEach { plan ->
+                    NavigationRow(plan.plan.name) { navigator.push(Route.PlanStructure(plan.planId)) }
                 }
             }
-            Button(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_create)) }
-            OutlinedButton(onClick = { navigator.push(Route.PlanImport) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_import)) }
-            Muted(stringResource(R.string.plan_tool_hint))
+            Destinations(navigator, R.string.abilities_title to Route.Abilities)
         }
-        GoalsCard(vm, navigator)
-        SectionCard(stringResource(R.string.plan_views)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { navigator.push(Route.PlanCalendar) }) { Text(stringResource(R.string.plan_calendar)) }
-                OutlinedButton(onClick = { navigator.push(Route.PlanVsActual) }) { Text(stringResource(R.string.plan_vs_actual)) }
-                OutlinedButton(onClick = { navigator.push(Route.WeeklyVolumes) }) { Text(stringResource(R.string.volumes_title)) }
-                OutlinedButton(onClick = { navigator.push(Route.EvaluationExport) }) { Text(stringResource(R.string.eval_title)) }
-                OutlinedButton(onClick = { navigator.push(Route.Abilities) }) { Text(stringResource(R.string.abilities_title)) }
+        if (!d?.plans.isNullOrEmpty()) {
+            Disclosure(stringResource(R.string.plan_edit), icon = R.drawable.ic_sliders) {
+                d.plans.forEach { p ->
+                    NavigationRow(p.plan.name, icon = R.drawable.ic_plan) { navigator.push(Route.PlanDetail(p.planId)) }
+                }
+                OutlinedButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_create)) }
+                OutlinedButton(onClick = { navigator.push(Route.PlanImport) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_import)) }
             }
+        }
+        Disclosure(stringResource(R.string.plan_views), icon = R.drawable.ic_trend) {
+            Destinations(navigator, R.string.plan_vs_actual to Route.PlanVsActual, R.string.eval_title to Route.EvaluationExport)
         }
     }
     if (creating) {
@@ -205,12 +210,12 @@ fun PlanDetailScreen(planId: String, vm: PlanViewModel, navigator: Navigator) {
                 Text(stringResource(R.string.quota_add))
             }
         }
-        SectionCard(stringResource(R.string.plan_all_sessions)) {
+        Disclosure(stringResource(R.string.plan_all_sessions)) {
             info.sessions.groupBy { weekOf(d, info, LocalDate.parse(it.localDate)).first }.forEach { (w, list) ->
                 TextButton(onClick = { weekText = w.start.toString() }) { Text(weekTitle(w) + " · " + list.size) }
             }
         }
-        SectionCard(stringResource(R.string.plan_change)) {
+        Disclosure(stringResource(R.string.plan_change)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { navigator.push(Route.PlanStructure(planId)) }) { Text(stringResource(R.string.plan_structure)) }
                 OutlinedButton(onClick = { navigator.push(Route.PlanHistory(planId)) }) { Text(stringResource(R.string.plan_history)) }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -34,14 +34,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import malteish.athlete.R
@@ -54,15 +59,20 @@ import malteish.athlete.recording.paceSecondsPerKm
 import malteish.athlete.sensor.SensorConnection
 import malteish.athlete.sensor.SensorStatus
 import malteish.athlete.sensor.SensorStream
+import malteish.athlete.training.HrZones
+import malteish.athlete.training.ZoneResult
+import malteish.athlete.ui.training.TrainingViewModel
+import malteish.athlete.ui.training.zoneRangeText
 
 /**
  * Endurance live screen (spec 3.1, 6): time, heart rate, distance and pace outdoors, sensor and GPS state.
  * Back leaves the session running; stopping is confirmed separately.
  */
 @Composable
-fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> Unit) {
+fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> Unit, training: TrainingViewModel = viewModel()) {
     val live by app.live.collectAsStateWithLifecycle()
     val sensor by app.sensorStatus.collectAsStateWithLifecycle()
+    val zoneSets by training.zoneSets.collectAsStateWithLifecycle()
     val now by ticker(app)
     val scope = rememberCoroutineScope()
     var confirmStop by rememberSaveable { mutableStateOf(false) }
@@ -97,46 +107,96 @@ fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> 
             return@Box
         }
 
-        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
-            StatusRow(live, sensor, now)
+        val paused = live.state == SessionState.PAUSED
+        val activeMs = live.activeMs(now)
+        val hr = liveHeartRate(live, sensor, now)
+        val date = Instant.ofEpochMilli(live.startUtcMs).atZone(ZoneId.systemDefault()).toLocalDate()
+        val zones = HrZones.validOn(zoneSets.orEmpty(), live.sport, date)?.let(HrZones::zones) as? ZoneResult.Ok
+        val zone = if (zones != null && hr != null) zones.zones.zoneOf(hr) else null
+        val locale = LocalConfiguration.current.locales[0]
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.action_back)) }
+                Text(
+                    stringResource(Format.sportLabel(live.sport)), Modifier.weight(1f).padding(start = 8.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            }
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Spacer(Modifier.heightIn(min = 8.dp))
-                if (live.state == SessionState.PAUSED) {
+                SignalLabel(
+                    if (paused) Signal.WAITING else Signal.READY,
+                    stringResource(if (paused) R.string.live_paused else R.string.live_recording),
+                )
+                if (live.persistLate) PersistenceWarning(live)
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val largeText = LocalDensity.current.fontScale > 1.3f
                     Text(
-                        stringResource(R.string.live_paused).uppercase(),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        hr?.toString() ?: "–", style = MaterialTheme.typography.displayLarge.tabular(),
+                        fontSize = if (largeText) 64.sp else 100.sp, lineHeight = if (largeText) 72.sp else 110.sp,
+                        fontWeight = FontWeight.SemiBold, color = if (hr == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(stringResource(R.string.live_hr), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (zone != null && zones != null) {
+                        Text(
+                            stringResource(R.string.ux_live_zone, zone + 1, zoneRangeText(zones.zones, zone)),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (hr == null) {
+                        val label = if (sensor.signal == Signal.READY) R.string.ux_waiting else sensor.statusText()
+                        SignalLabel(if (sensor.signal == Signal.READY) Signal.WAITING else sensor.signal, stringResource(label))
+                    }
+                }
+                live.program?.let { program ->
+                    LinearProgressIndicator(
+                        progress = { (activeMs.toFloat() / program.totalMs.coerceAtLeast(1)).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                live.program?.let { ProgramBlock(it, live.activeMs(now)) }
-                BigValue(stringResource(R.string.live_time), Format.duration(live.activeMs(now)))
-                Muted(stringResource(R.string.live_elapsed, Format.duration(now - live.startUtcMs)))
-                BigValue(stringResource(R.string.live_hr), heartRateText(live, sensor, now))
-                malteish.athlete.ui.training.RecoveryBlock(live, now, app)
-                if (live.outdoor) {
-                    val locale = LocalConfiguration.current.locales[0]
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        BigValue(stringResource(R.string.live_distance), Format.distanceKm(live.distanceM, locale), Modifier.weight(1f), 56.sp)
-                        BigValue(stringResource(R.string.live_pace), Format.pace(paceSecondsPerKm(live.speedMps)), Modifier.weight(1f), 56.sp)
+                if (LocalDensity.current.fontScale > 1.3f) {
+                    LiveMetric(Format.duration(activeMs), stringResource(R.string.live_time))
+                    if (live.outdoor) {
+                        LiveMetric(Format.distanceKm(live.distanceM, locale), stringResource(R.string.live_distance))
+                        LiveMetric(Format.pace(paceSecondsPerKm(live.speedMps)), stringResource(R.string.live_pace))
                     }
-                    val avg = live.activeMs(now).takeIf { live.distanceM > 50 }?.let { it / 1000.0 / (live.distanceM / 1000.0) }
-                    Muted(stringResource(R.string.live_avg_pace, Format.pace(avg)))
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LiveMetric(Format.duration(activeMs), stringResource(R.string.live_time), Modifier.weight(1f))
+                    if (live.outdoor) {
+                        LiveMetric(Format.distanceKm(live.distanceM, locale), stringResource(R.string.live_distance), Modifier.weight(1f))
+                        LiveMetric(Format.pace(paceSecondsPerKm(live.speedMps)), stringResource(R.string.live_pace), Modifier.weight(1f))
+                    }
+                }
+                live.program?.let { ProgramBlock(it, activeMs) }
+                if (live.recoveryStartUtcMs != null) malteish.athlete.ui.training.RecoveryBlock(live, now, app)
+                Disclosure(stringResource(R.string.ux_live_controls), icon = R.drawable.ic_sliders) {
+                    StatusRow(live, sensor, now)
+                    if (!paused && live.recoveryStartUtcMs == null) malteish.athlete.ui.training.RecoveryBlock(live, now, app)
+                    Muted(stringResource(R.string.live_elapsed, Format.duration(now - live.startUtcMs)))
+                    if (live.outdoor) {
+                        val avg = activeMs.takeIf { live.distanceM > 50 }?.let { it / 1000.0 / (live.distanceM / 1000.0) }
+                        Muted(stringResource(R.string.live_avg_pace, Format.pace(avg)))
+                    }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val paused = live.state == SessionState.PAUSED
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = { if (paused) app.resume() else app.pause() },
-                    modifier = Modifier.weight(2f).heightIn(min = 80.dp),
-                ) { Text(stringResource(if (paused) R.string.action_resume else R.string.action_pause), fontSize = 22.sp) }
+                    enabled = !stopping,
+                    modifier = Modifier.weight(2f).heightIn(min = 64.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (paused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        contentColor = MaterialTheme.colorScheme.background,
+                    ),
+                ) { Text(stringResource(if (paused) R.string.action_resume else R.string.action_pause), style = MaterialTheme.typography.titleMedium) }
                 OutlinedButton(
-                    onClick = { confirmStop = true },
-                    modifier = Modifier.weight(1f).heightIn(min = 80.dp),
-                ) { Text(stringResource(R.string.action_stop), fontSize = 18.sp) }
+                    onClick = { confirmStop = true }, enabled = !stopping,
+                    modifier = Modifier.weight(1f).heightIn(min = 64.dp),
+                ) { Text(stringResource(R.string.action_stop), style = MaterialTheme.typography.titleMedium) }
             }
         }
     }
@@ -170,62 +230,63 @@ fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> 
 private fun ProgramBlock(program: IntervalProgram, activeMs: Long) {
     val pos = program.positionAt(activeMs)
     val step = pos.current
-    Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+    SectionCard(null) {
         if (step == null) {
-            Text(stringResource(R.string.live_program_done), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.live_program_done), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Muted(stringResource(R.string.live_program_done_hint))
-            return@Column
+        } else {
+            val counter = stringResource(R.string.live_step_counter, step.index + 1, pos.stepCount)
+            val round = if (step.rounds > 0) stringResource(R.string.live_step_round, step.round, step.rounds) else null
+            Text(listOfNotNull(counter, round).joinToString(" · "), style = MaterialTheme.typography.labelLarge)
+            Text(
+                stringResource(Announcer.movementLabel(step.movement)), style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            Text(
+                stringResource(R.string.ux_remaining) + " · " + Format.duration(pos.remainingMs + 999),
+                style = MaterialTheme.typography.headlineSmall.tabular(),
+            )
+            val next = pos.next
+            Muted(
+                if (next == null) stringResource(R.string.live_step_last)
+                else stringResource(R.string.live_step_next, stringResource(Announcer.movementLabel(next.movement)), Format.duration(next.durationMs)),
+            )
         }
-        val counter = buildString {
-            append(stringResource(R.string.live_step_counter, step.index + 1, pos.stepCount))
-            if (step.rounds > 0) append(" · ").append(stringResource(R.string.live_step_round, step.round, step.rounds))
-        }
-        Text(counter.uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            stringResource(Announcer.movementLabel(step.movement)),
-            fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold,
-        )
-        Text(
-            Format.duration(pos.remainingMs + 999),
-            fontSize = 88.sp, lineHeight = 88.sp, fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.displayLarge.tabular(),
-        )
-        val next = pos.next
-        Text(
-            if (next == null) {
-                stringResource(R.string.live_step_last)
-            } else {
-                stringResource(R.string.live_step_next, stringResource(Announcer.movementLabel(next.movement)), Format.duration(next.durationMs))
-            },
-            style = MaterialTheme.typography.titleMedium,
-        )
     }
 }
 
-/** Shows "––" instead of the last value when the value is stale, contact is missing or the strap is gone (spec 5.1). */
+/** Drops stale, disconnected and contact-loss readings instead of displaying the last known pulse. */
+internal fun liveHeartRate(live: LiveState, sensor: SensorStatus, now: Long): Int? {
+    val timestamp = live.heartRateUtcMs ?: return null
+    if (sensor.connection != SensorConnection.STREAMING || SensorStream.HR !in sensor.streams ||
+        now - timestamp !in 0L until 5_000L || live.contact == false || sensor.contact == false
+    ) return null
+    return live.heartRate?.takeIf { it > 0 }
+}
+
 @Composable
-private fun heartRateText(live: LiveState, sensor: SensorStatus, now: Long): String {
-    val fresh = live.heartRateUtcMs != null && now - live.heartRateUtcMs < 5_000
-    return if (SensorStream.HR in sensor.streams && fresh && live.contact != false && (live.heartRate ?: 0) > 0) {
-        live.heartRate.toString()
-    } else {
-        "––"
+private fun LiveMetric(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, style = MaterialTheme.typography.headlineSmall.tabular(), textAlign = TextAlign.Center)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun BigValue(label: String, value: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.TextUnit = 88.sp) {
-    Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
-        Text(label.uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = size, lineHeight = size, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.displayLarge.tabular())
-    }
+private fun PersistenceWarning(live: LiveState) {
+    Text(
+        stringResource(R.string.persist_late, live.lastPersistedUtcMs?.let { Format.time(it) } ?: "–"),
+        color = MaterialTheme.colorScheme.error,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+    )
 }
 
 /** Sensor, GPS and saving state in words, never by colour alone (spec 6). */
 @Composable
 private fun StatusRow(live: LiveState, sensor: SensorStatus, now: Long) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(sensorSummary(sensor), style = MaterialTheme.typography.bodyMedium)
+        SensorIndicator(sensor)
         if (live.outdoor) {
             val gps = when (live.gps) {
                 GpsState.NOT_USED -> null
@@ -235,18 +296,18 @@ private fun StatusRow(live: LiveState, sensor: SensorStatus, now: Long) {
                 GpsState.OK -> stringResource(R.string.gps_state_ok, live.gpsAccuracyM?.let { "%.0f".format(it) } ?: "?")
                 GpsState.STALE -> stringResource(R.string.gps_state_stale, ((now - (live.lastFixUtcMs ?: now)) / 1000).toString())
             }
-            gps?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            gps?.let {
+                val signal = when (live.gps) {
+                    GpsState.OK -> Signal.READY
+                    GpsState.WAITING, GpsState.NOT_USED -> Signal.WAITING
+                    else -> Signal.ATTENTION
+                }
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = signal.color())
+            }
         } else {
             Text(stringResource(R.string.env_indoor_no_gps), style = MaterialTheme.typography.bodyMedium)
         }
-        if (live.persistLate) {
-            Text(
-                stringResource(R.string.persist_late, live.lastPersistedUtcMs?.let { Format.time(it) } ?: "–"),
-                color = MaterialTheme.colorScheme.error,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-            )
-        }
+
     }
 }
 

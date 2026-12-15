@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +35,7 @@ import malteish.athlete.strength.personalBests
 import malteish.athlete.strength.progress
 import malteish.athlete.strength.setsOf
 import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
@@ -108,7 +108,7 @@ fun ExerciseDetailScreen(ref: String, vm: StrengthViewModel, navigator: Navigato
             }
         }
         item {
-            SectionCard(stringResource(R.string.strength_bests)) {
+            Disclosure(stringResource(R.string.strength_bests)) {
                 Muted(stringResource(R.string.strength_bests_info))
                 if (sets.isEmpty()) Muted(stringResource(R.string.strength_no_sets_yet))
                 bests.maxLoad?.let { BestRow(stringResource(R.string.strength_best_load), decimal(it.value, loc) + " " + unit, it) }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,19 +37,18 @@ import malteish.athlete.hrv.BaselinePosition
 import malteish.athlete.hrv.MorningValidity
 import malteish.athlete.hrv.Posture
 import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Format
-import malteish.athlete.ui.HIDDEN
 import malteish.athlete.ui.LocalHrvHidden
 import malteish.athlete.ui.MetricRow
 import malteish.athlete.ui.Muted
+import malteish.athlete.ui.NavigationRow
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.ScreenPadding
-import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.chart.CalendarAxis
 import malteish.athlete.ui.chart.ChartSeries
 import malteish.athlete.ui.chart.SeriesEmphasis
-import malteish.athlete.ui.chart.SeriesStyle
 import malteish.athlete.ui.chart.TimeSeriesChart
 import malteish.athlete.ui.chart.rememberChartViewport
 import malteish.athlete.ui.tabular
@@ -69,21 +67,14 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
     val trend = remember(rows, metric) { rows?.let { buildTrend(it, metric, zone, LocalDate.now(zone)) } }
 
     LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Muted(stringResource(R.string.morning_trend_intro)) }
-        item {
-            OutlinedButton(onClick = { navigator.push(Route.MorningProtocol) }) { Text(stringResource(R.string.morning_protocol_change)) }
-        }
         when {
             rows == null -> item { Muted("…") }
-            rows.isEmpty() -> item { Muted(stringResource(R.string.morning_trend_empty)) }
+            rows.isEmpty() -> {
+                item { Muted(stringResource(R.string.morning_trend_empty)) }
+                item { NavigationRow(stringResource(R.string.morning_protocol_change), icon = R.drawable.ic_sliders) { navigator.push(Route.MorningProtocol) } }
+            }
             else -> {
-                item {
-                    OutlinedButton(onClick = { navigator.push(Route.MorningNotes) }) { Text(stringResource(R.string.compare_open)) }
-                }
-                if (hidden) {
-                    // Values hidden (spec 3.11): no chart, baseline or figure; the measurements with usability and notes stay.
-                    item { SectionCard(null) { Muted(HIDDEN) } }
-                } else if (trend != null) {
+                if (!hidden && trend != null) {
                     item {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TrendMetric.entries.forEach { m ->
@@ -93,11 +84,18 @@ fun MorningTrendScreen(vm: MorningViewModel, navigator: Navigator) {
                     }
                     item { TrendChart(trend, metric, rows, zone, locale) }
                     if (metric == TrendMetric.LN_RMSSD) item { BaselineCard(trend.baseline.lastOrNull(), locale) }
-                    item { MetricInfo(metric) }
+                    item {
+                        Disclosure(stringResource(R.string.ux_chart_help), icon = R.drawable.ic_book) {
+                            Muted(stringResource(R.string.morning_trend_intro))
+                            MetricInfo(metric)
+                        }
+                    }
                 }
+                item { NavigationRow(stringResource(R.string.compare_open), icon = R.drawable.ic_note) { navigator.push(Route.MorningNotes) } }
+                item { NavigationRow(stringResource(R.string.morning_protocol_change), icon = R.drawable.ic_sliders) { navigator.push(Route.MorningProtocol) } }
                 item { Text(stringResource(R.string.morning_table), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 items(rows, key = { it.id }) { row ->
-                    TableRow(row, locale, hidden, Modifier.clickable { navigator.push(Route.MorningResult(row.id)) })
+                    TableRow(row, locale, hidden, Modifier.clickable { navigator.push(Route.MorningResult(row.id, fromTrend = true)) })
                     HorizontalDivider()
                 }
             }
@@ -204,7 +202,7 @@ internal fun shortReasonText(res: android.content.res.Resources, validity: Strin
 @Composable
 private fun BaselineCard(b: BaselineDay?, locale: Locale) {
     val p = BaselineParams()
-    SectionCard(stringResource(R.string.morning_baseline)) {
+    Disclosure(stringResource(R.string.morning_baseline)) {
         when {
             b == null -> Muted(stringResource(R.string.morning_baseline_none))
             b.recentMean == null -> Text(

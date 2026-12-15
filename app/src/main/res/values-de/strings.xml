@@ -298,7 +298,7 @@
     <string name="chart_rmssd_description">RMSSD-Verlauf, %1$d gültige von %2$d Fenstern</string>
     <!-- Morgenmessung (Spezifikation 3.11) -->
     <string name="morning_title">Morgenmessung</string>
-    <string name="morning_result_title">Ergebnis der Morgenmessung</string>
+    <string name="morning_result_title">Messergebnis</string>
     <string name="morning_trend_title">Verlauf</string>
     <string name="morning_channel">Morgenmessung</string>
     <string name="morning_intro">Ruhepuls und Herzfrequenzvariabilität, jeden Morgen gleich gemessen. Einzelwerte schwanken von Tag zu Tag stark; aussagekräftig ist der Verlauf über Wochen unter demselben Protokoll. Die App bewertet deine Werte nicht.</string>
@@ -777,7 +777,7 @@
     <string name="strength_workout_gone">Dieses Training gibt es nicht mehr.</string>
     <string name="strength_workout_live">Training läuft</string>
     <string name="strength_workout_note">Notiz zum Training</string>
-    <string name="strength_workout_notes">Training</string>
+    <string name="strength_workout_notes">Notiz und Körpergewicht</string>
     <string name="strength_workout_title">Krafttraining</string>
     <!-- HRV values on screen, usability, notes comparison (spec 3.11) -->
     <string name="morning_deleted_meanwhile">Diese Messung wurde gelöscht. Für sie wurde nichts mehr gespeichert.</string>

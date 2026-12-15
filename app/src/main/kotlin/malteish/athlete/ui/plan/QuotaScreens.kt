@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -36,26 +37,29 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import malteish.athlete.R
+import malteish.athlete.plan.ActivityRef
 import malteish.athlete.plan.CountedBy
 import malteish.athlete.plan.KIND_STRENGTH
 import malteish.athlete.plan.MAX_TIMES_PER_WEEK
 import malteish.athlete.plan.PlanData
 import malteish.athlete.plan.PlanEdits
+import malteish.athlete.plan.PlanWeek
 import malteish.athlete.plan.Quota
 import malteish.athlete.plan.QuotaBalance
-import malteish.athlete.plan.ActivityRef
-import malteish.athlete.plan.PlanWeek
-import malteish.athlete.plan.appliesOn
 import malteish.athlete.plan.QuotaKind
+import malteish.athlete.plan.appliesOn
 import malteish.athlete.plan.recordingSport
 import malteish.athlete.recording.Sport
 import malteish.athlete.recording.StartRequest
 import malteish.athlete.ui.AppViewModel
 import malteish.athlete.ui.ChoiceChip
+import malteish.athlete.ui.ChoicePair
+import malteish.athlete.ui.Disclosure
 import malteish.athlete.ui.Muted
 import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
+import malteish.athlete.ui.SensorIndicator
 import malteish.athlete.ui.granted
 
 /*
@@ -110,34 +114,36 @@ fun quotaContent(q: Quota, d: PlanData, week: QuotaBalance? = null): String = li
 @Composable
 fun QuotaRow(planId: String, b: QuotaBalance, d: PlanData, vm: PlanViewModel, navigator: Navigator, week: PlanWeek? = null, showStart: Boolean = true) {
     val today = vm.today()
-    Column(
-        Modifier.fillMaxWidth().clickable(role = Role.Button) { navigator.push(Route.PlanQuota(planId, b.quotaKey, week?.start?.toString().orEmpty())) }
-            .padding(vertical = 6.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val destination = Route.PlanQuota(planId, b.quotaKey, week?.start?.toString().orEmpty())
+    SectionCard(null) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { navigator.push(destination) },
+            verticalArrangement = Arrangement.Center,
+        ) {
             Text(
-                stringResource(if (showStart) R.string.quota_progress else R.string.quota_progress_plain, b.quota.title, b.count, b.times),
-                Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                stringResource(R.string.quota_progress_plain, b.quota.title, b.count, b.times),
+                style = MaterialTheme.typography.titleMedium,
             )
-            val current = b.current
-            if (showStart && b.owed && current != null && current.appliesOn(today)) {
-                OutlinedButton(onClick = {
-                    // A strength workout starts right away; a recording needs the GPS choice and permissions first.
-                    if (current.kind == QuotaKind.STRENGTH) vm.startQuotaStrength(planId, b.quotaKey) { navigator.push(Route.Workout(it)) }
-                    else navigator.push(Route.PlanQuota(planId, b.quotaKey))
-                }) { Text(stringResource(R.string.quota_start)) }
+            Muted(
+                listOfNotNull(
+                    quotaContent(b.quota, d, b),
+                    if (!b.owed) stringResource(R.string.quota_removed) else null,
+                    if (b.paused) stringResource(R.string.quota_paused) else null,
+                    if (b.inProgress.isNotEmpty()) stringResource(R.string.quota_in_progress, b.inProgress.size) else null,
+                ).joinToString(" · "),
+            )
+        }
+        if (b.times > 0) LinearProgressIndicator(
+            progress = { (b.count.toFloat() / b.times).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (showStart && b.owed && b.current?.appliesOn(today) == true) {
+            OutlinedButton(onClick = { navigator.push(destination) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.ux_choose_unit))
             }
         }
-        Muted(
-            listOfNotNull(
-                quotaContent(b.quota, d, b),
-                if (!b.owed) stringResource(R.string.quota_removed) else null,
-                if (b.paused) stringResource(R.string.quota_paused) else null,
-                if (b.inProgress.isNotEmpty()) stringResource(R.string.quota_in_progress, b.inProgress.size) else null,
-            ).joinToString(" · "),
-        )
     }
-    HorizontalDivider()
 }
 
 /**
@@ -149,6 +155,8 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
     val data by vm.data.collectAsStateWithLifecycle()
     val paused by vm.pausedDays.collectAsStateWithLifecycle()
     val live by app.live.collectAsStateWithLifecycle()
+    val morning by app.morningLive.collectAsStateWithLifecycle()
+    val measuring = morning.measurementId != null
     val d = data ?: return
     val info = d.plan(planId)
     val current = info?.quotas?.firstOrNull { it.key == key }
@@ -159,6 +167,7 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
     val today = vm.today()
 
     fun startRecording(withGps: Boolean) {
+        if (app.morningLive.value.measurementId != null || app.live.value.sessionId != null) return
         val q = current ?: return
         // Not started if the quota no longer applies today (PlanViewModel.pinQuotaForEnduranceStart says why).
         vm.pinQuotaForEnduranceStart(planId, key) { target ->
@@ -189,7 +198,45 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
         // there is no such week row.
         val shown = balance?.quota ?: current
         if (shown != null) SectionCard(shown.title) {
+            if (balance != null) Text(stringResource(R.string.quota_count, balance.count, balance.times), style = MaterialTheme.typography.titleMedium)
             Muted(quotaContent(shown, d, balance))
+        }
+        if (current != null && current.appliesOn(today)) SectionCard(null) {
+            when (current.kind) {
+                QuotaKind.STRENGTH -> {
+                    if (current.strengthTemplateId != null && d.templateName(current.strengthTemplateId) == null) Muted(stringResource(R.string.quota_template_missing))
+                    if (current.strengthTemplateId == null) Muted(stringResource(R.string.quota_template_none))
+                    Button(
+                        enabled = !measuring,
+                        onClick = { if (app.morningLive.value.measurementId == null) vm.startQuotaStrength(planId, key) { navigator.push(Route.Workout(it)) } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    ) { Text(stringResource(R.string.quota_start_strength)) }
+                }
+                QuotaKind.ENDURANCE, QuotaKind.OTHER -> {
+                    val sensor by app.sensorStatus.collectAsStateWithLifecycle()
+                    ChoicePair(stringResource(R.string.env_outdoor_gps), stringResource(R.string.env_indoor_no_gps), outdoor) { outdoor = it }
+                    SensorIndicator(sensor) { navigator.push(Route.Sensor) }
+                    Button(
+                        enabled = live.sessionId == null && !measuring,
+                        onClick = {
+                            val needed = buildList {
+                                if (!context.granted(Manifest.permission.POST_NOTIFICATIONS)) add(Manifest.permission.POST_NOTIFICATIONS)
+                                if (outdoor && !context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                }
+                            }
+                            if (needed.isEmpty()) startRecording(outdoor) else permissions.launch(needed.toTypedArray())
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    ) { Text(stringResource(R.string.quota_start_recording)) }
+                    if (live.sessionId != null) Muted(stringResource(R.string.training_already_running))
+                    if (current.kind == QuotaKind.OTHER || current.sport == null) Muted(stringResource(R.string.quota_start_other_hint))
+                }
+            }
+            if (measuring) TextButton(onClick = { navigator.push(Route.Morning) }) { Text(stringResource(R.string.morning_running)) }
+        }
+        if (shown != null) Disclosure(stringResource(R.string.ux_quota_details), icon = R.drawable.ic_book) {
             shown.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             Muted(stringResource(R.string.quota_auto_hint))
         }
@@ -225,42 +272,7 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
             Muted(stringResource(R.string.quota_gone))
             return@Column
         }
-        if (current == null) return@Column
-        if (current.appliesOn(today)) SectionCard(stringResource(R.string.plan_start)) {
-            when (current.kind) {
-                QuotaKind.STRENGTH -> {
-                    if (current.strengthTemplateId != null && d.templateName(current.strengthTemplateId) == null) Muted(stringResource(R.string.quota_template_missing))
-                    if (current.strengthTemplateId == null) Muted(stringResource(R.string.quota_template_none))
-                    Button(
-                        onClick = { vm.startQuotaStrength(planId, key) { navigator.push(Route.Workout(it)) } },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    ) { Text(stringResource(R.string.quota_start_strength)) }
-                }
-                QuotaKind.ENDURANCE, QuotaKind.OTHER -> {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChoiceChip(selected = outdoor, onClick = { outdoor = true }, label = { Text(stringResource(R.string.env_outdoor_gps)) })
-                        ChoiceChip(selected = !outdoor, onClick = { outdoor = false }, label = { Text(stringResource(R.string.env_indoor_no_gps)) })
-                    }
-                    Button(
-                        enabled = live.sessionId == null,
-                        onClick = {
-                            val needed = buildList {
-                                if (!context.granted(Manifest.permission.POST_NOTIFICATIONS)) add(Manifest.permission.POST_NOTIFICATIONS)
-                                if (outdoor && !context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
-                                    add(Manifest.permission.ACCESS_FINE_LOCATION)
-                                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                }
-                            }
-                            if (needed.isEmpty()) startRecording(outdoor) else permissions.launch(needed.toTypedArray())
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    ) { Text(stringResource(R.string.quota_start_recording)) }
-                    if (live.sessionId != null) Muted(stringResource(R.string.training_already_running))
-                    if (current.kind == QuotaKind.OTHER || current.sport == null) Muted(stringResource(R.string.quota_start_other_hint))
-                }
-            }
-        }
-        SectionCard(stringResource(R.string.plan_change)) {
+        Disclosure(stringResource(R.string.plan_change)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { navigator.push(Route.PlanQuotaEdit(planId, key)) }) { Text(stringResource(R.string.plan_edit)) }
                 OutlinedButton(onClick = { copying = true }) { Text(stringResource(R.string.quota_copy)) }
@@ -270,7 +282,7 @@ fun QuotaScreen(planId: String, key: String, weekText: String, vm: PlanViewModel
             Muted(stringResource(R.string.plan_undo_hint))
         }
     }
-    if (copying && current != null && info != null) {
+    if (copying && current != null) {
         NameDialog(stringResource(R.string.quota_copy), stringResource(R.string.quota_copy_name, current.title), onDismiss = { copying = false }) { title ->
             copying = false
             vm.edit(planId, PlanEdits.copyQuota(info.head.state, key, title, d.quotaKeysEver(planId)))
