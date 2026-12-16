@@ -33,7 +33,7 @@ Releases are signed APKs for arm64 devices running Android 14 or newer.
 
 | Channel | App ID | Obtainium setup |
 |---|---|---|
-| Stable | `malteish.athlete` | Add `https://github.com/malteish/athlete`. Leave pre-releases excluded. |
+| Stable | `malteish.athlete` | Add `https://github.com/maltekeil/athlete`. Leave pre-releases excluded. |
 | Nightly | `malteish.athlete.nightly` | Add the same URL as a second app, include pre-releases and filter release titles by `Nightly`. |
 
 Both channels install side by side and keep separate data.

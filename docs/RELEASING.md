@@ -41,9 +41,9 @@ the repository. From the folder that holds the key files:
 Then create the environment and load all four secrets from that file with the GitHub CLI:
 
 ```
-gh api --method PUT repos/malteish/athlete/environments/release
-gh secret set --repo malteish/athlete --env release --env-file release.env
-gh secret list --repo malteish/athlete --env release
+gh api --method PUT repos/maltekeil/athlete/environments/release
+gh secret set --repo maltekeil/athlete --env release --env-file release.env
+gh secret list --repo maltekeil/athlete --env release
 ```
 
 The first command is safe to repeat; the last one should list the four names. `release.env`
@@ -66,7 +66,7 @@ can no longer be updated; users would have to reinstall and restore a backup.
   (network access is not among them; libraries cannot add it unnoticed).
 
 Each published APK carries a GitHub build provenance attestation:
-`gh attestation verify athlete-X.Y.Z.apk --repo malteish/athlete`.
+`gh attestation verify athlete-X.Y.Z.apk --repo maltekeil/athlete`.
 
 ## Making a release
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/malteish/athlete/docs/formats/strength-v1.schema.json",
+  "$id": "https://github.com/maltekeil/athlete/docs/formats/strength-v1.schema.json",
   "title": "Athlete strength data, version 1",
   "description": "Structure of the strength data exchange (docs/formats/strength-format.md). The app additionally checks references, ids, units and measurement profiles.",
   "type": "object",

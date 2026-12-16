@@ -35,7 +35,7 @@ object BuiltinCatalogue {
     const val SOURCE = "Athlete"
     const val AUTHOR = "Athlete contributors"
     const val LICENCE = "MIT"
-    const val LINK = "https://github.com/malteish/athlete/blob/main/LICENSE"
+    const val LINK = "https://github.com/maltekeil/athlete/blob/main/LICENSE"
 
     private fun e(
         id: String,
