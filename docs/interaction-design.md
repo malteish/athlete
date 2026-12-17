@@ -21,9 +21,9 @@ The result puts its technical status and time above the optional rating. The fiv
 
 ## Training
 
-Endurance setup keeps the sport, environment, interval choices and sensor status near the start action. Manual entry and tests are accessible directly. The live screen puts heart rate, elapsed training time and current interval first. It shows a zone only when valid settings exist for the sport and date. The pause and resume actions stay in the same position. Finishing opens the post-session entries and the editable session result.
+Endurance setup keeps the sport, environment, interval choices and sensor status near the start action. Manual entry and tests are accessible directly. Under Other options, H10 memory starts a separate recording with the selected sport. After reconnection the user can stop and import the session, inspect it and explicitly remove its copy from the strap. The live screen puts heart rate, elapsed training time and current interval first. It shows a zone only when valid settings exist for the sport and date. The pause and resume actions stay in the same position. Finishing opens the post-session entries and the editable session result.
 
-Strength setup starts a template or a free workout and links to templates, the exercise catalogue and manual entry. During a workout, the exercise picker keeps one set editor in focus. Confirmed sets remain editable and the rest time tracks the last confirmation across exercises. Finishing requires confirmation. The saved workout keeps access to corrections, forgotten sets and notes.
+Strength setup starts a template, repeats a past workout or starts a free workout. It links to templates, the exercise catalogue and manual entry. The numbered preview starts at the latest finished workout with counted sets. Repeating uses the selected exercise blocks and their corrected set values, including warm-up and drop markers. Each set needs a new confirmation. Notes remain visible for reference. Exertion, failure, RIR, body weight and plan links are entered separately. During a workout, the exercise picker keeps one set editor in focus. Confirmed sets remain editable and the rest time tracks the last confirmation across exercises. Finishing requires confirmation. The saved workout keeps access to corrections, forgotten sets and notes.
 
 ## Accessibility
 

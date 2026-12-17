@@ -86,15 +86,16 @@ class StrengthRepository @Inject constructor(
     // ------------------------------------------------------------ workouts
 
     /** Returns the existing or new active workout, or null if a restore has been staged. */
-    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault()): String? =
+    suspend fun start(template: Template?, zone: ZoneId = ZoneId.systemDefault(), repeat: Workout? = null): String? =
         RestoreSwitch.recordingStart.withLock {
+            require(repeat == null || template == null)
             dao.activeWorkout()?.let { return@withLock it.id }
             if (RestoreSwitch.pending(context.filesDir)) return@withLock null
             val start = now()
             val w = Workout(
                 id = id(), state = WorkoutState.ACTIVE, startUtcMs = start, endUtcMs = null, timeZone = zone.id,
                 localDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().toString(), templateId = template?.id,
-                entries = template?.let { entriesFrom(it, ::id) }.orEmpty(),
+                entries = repeat?.entriesForRepeat(::id) ?: template?.let { entriesFrom(it, ::id) }.orEmpty(),
             )
             dao.startWorkout(StrengthData(workouts = listOf(w)).toRows())
         }

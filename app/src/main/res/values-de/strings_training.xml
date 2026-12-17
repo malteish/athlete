@@ -18,7 +18,7 @@
     <string name="zone_anchor_thresholds">Schwellen</string>
     <string name="zone_anchor_reserve">Herzfrequenzreserve</string>
     <string name="zone_anchor_max">Prozent der HFmax</string>
-    <string name="zone_thresholds_hint">Zwei Schwellen ergeben drei Bereiche, eine Schwelle zwei.</string>
+    <string name="zone_thresholds_hint">Zwei Schwellen ergeben drei Bereiche (Seiler und Kjerland), eine Schwelle zwei.</string>
     <string name="zone_t1">Schwelle 1 (Schläge/min)</string>
     <string name="zone_t2">Schwelle 2 (Schläge/min)</string>
     <string name="zone_scheme">Veröffentlichtes Fünf-Zonen-Schema</string>
@@ -59,7 +59,7 @@
     <string name="zone_none">Keine Bereiche: %1$s</string>
     <string name="zone_only_one_threshold">Nur eine Schwelle ist bekannt.</string>
     <string name="zone_estimated">Beruht auf einem geschätzten Maximum.</string>
-    <string name="zone_line">Bereich %1$d: %2$s</string>
+    <string name="zone_line">Bereich %1$s: %2$s</string>
     <string name="zone_range">%1$s–%2$s</string>
     <string name="zone_up_to">bis %1$s</string>
     <string name="zone_from">ab %1$s</string>

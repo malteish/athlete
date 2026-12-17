@@ -48,5 +48,13 @@ Best of version 1: 41.5 s; best of version 2: 35.5 s. A result row pointing at a
 ## Limits
 
 The app does not check that a test was carried out as the protocol says, and it does not convert between versions.
-Phase conditions in plans that refer to benchmarks ("selbsterfüllende Phasenbedingungen", spec 3.4) are not built
-yet: they need a rule kind in the plan format.
+
+## Phase conditions
+
+A [plan rule](../formats/plan-format.md) selects one benchmark ID and protocol version. For a lower bound,
+compare the maximum recorded result with the target using ≥. For an upper bound, compare the minimum using ≤.
+The selected comparison controls this check. The benchmark direction supplies its initial value in the editor.
+All attempts of that version count, including earlier phases. In the example above, a target of at least
+41.5 s is reached for version 1 even after the 40 s attempt. Version 2 remains below that target.
+A missing benchmark, missing version or empty series leaves the condition open. Athlete recalculates the
+display from the current results. The user decides when to change phase.

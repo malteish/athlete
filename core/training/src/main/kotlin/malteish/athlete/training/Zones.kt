@@ -17,8 +17,8 @@ import kotlin.math.roundToInt
  */
 
 object ZoneParams {
-    /** Version of the rules on this sheet (anchors, plausibility, time in zones). 2: own percentages at most two. */
-    const val VERSION = 2
+    /** Version of the rules on this sheet (anchors, plausibility, time in zones). 3 adds sport-specific LTHR zones. */
+    const val VERSION = 3
 
     /** Plausible resting heart rate, bpm (product convention, see the sheet). */
     val REST_RANGE = 30..100
@@ -52,6 +52,9 @@ object ZoneParams {
 enum class ZoneAnchor {
     /** One or two thresholds (e.g. lab, talk test, 30-min time trial). */
     THRESHOLDS,
+
+    /** Friel's sport-specific zones, including 5a, 5b and 5c. Uses threshold2Bpm as LTHR. */
+    FRIEL_LTHR,
 
     /** Percent of heart-rate reserve (Karvonen): rest + p · (max − rest). */
     HEART_RATE_RESERVE,
@@ -116,6 +119,7 @@ data class ZoneSet(
 
 /** Why a zone set gives no zones; shown in words instead of zones. */
 enum class ZoneProblem {
+    FRIEL_SPORT,
     NO_THRESHOLD,
     THRESHOLD_IMPLAUSIBLE,
     THRESHOLDS_NOT_ASCENDING,
@@ -133,6 +137,9 @@ enum class ZoneProblem {
 /** The zones of a set: [boundsBpm] ascending, n boundaries give n + 1 zones. */
 data class Zones(val boundsBpm: List<Double>, val upperInclusive: Boolean) {
     val count: Int get() = boundsBpm.size + 1
+
+    fun label(index: Int): String =
+        if (count == 7 && index >= 4) "5" + ('a' + (index - 4)) else (index + 1).toString()
 
     /** Index 0 … count − 1 of the zone [bpm] falls in. */
     fun zoneOf(bpm: Int): Int = boundsBpm.count { b -> if (upperInclusive) bpm > b else bpm >= b }
@@ -182,6 +189,7 @@ object HrZones {
         if (set.scheme != null && set.scheme.anchor != set.anchor) return ZoneResult.NotAvailable(ZoneProblem.SCHEME_ANCHOR_MISMATCH)
         return when (set.anchor) {
             ZoneAnchor.THRESHOLDS -> thresholds(set)
+            ZoneAnchor.FRIEL_LTHR -> friel(set)
             ZoneAnchor.HEART_RATE_RESERVE -> {
                 if (!restPlausible(set.restBpm)) return ZoneResult.NotAvailable(ZoneProblem.REST_IMPLAUSIBLE)
                 if (!maxPlausible(set.maxBpm)) return ZoneResult.NotAvailable(ZoneProblem.MAX_IMPLAUSIBLE)
@@ -197,6 +205,20 @@ object HrZones {
                 percentBounds(set) { set.maxBpm!! * it / 100.0 }
             }
         }
+    }
+
+    /** Friel's Quick Guide. Keep fractional percentages until the whole-bpm comparison.
+     * The final band is strictly above 106%, unlike the other inclusive lower bounds. */
+    private fun friel(set: ZoneSet): ZoneResult {
+        val lthr = set.threshold2Bpm ?: return ZoneResult.NotAvailable(ZoneProblem.NO_THRESHOLD)
+        if (lthr !in ZoneParams.THRESHOLD_RANGE) return ZoneResult.NotAvailable(ZoneProblem.THRESHOLD_IMPLAUSIBLE)
+        val cuts = when (set.sport) {
+            Sport.RUNNING -> listOf(85, 90, 95, 100, 103)
+            Sport.CYCLING -> listOf(81, 90, 94, 100, 103)
+            else -> return ZoneResult.NotAvailable(ZoneProblem.FRIEL_SPORT)
+        }
+        val bounds = cuts.map { lthr * it / 100.0 } + (lthr * 106 / 100 + 1).toDouble()
+        return ZoneResult.Ok(Zones(bounds, false), onlyOneThreshold = true, estimated = false)
     }
 
     private fun thresholds(set: ZoneSet): ZoneResult {

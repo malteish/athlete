@@ -71,7 +71,7 @@
     <string name="ux_morning_compare">Mit Notizen vergleichen</string>
     <string name="ux_next_set">Satz %1$d bestätigen</string>
     <string name="ux_set_pause">Satzpause</string>
-    <string name="ux_live_zone">Zone %1$d · %2$s</string>
+    <string name="ux_live_zone">Zone %1$s · %2$s</string>
     <string name="ux_live_controls">Aufzeichnungsdetails</string>
     <string name="ux_sensor_help">Hilfe zum Gurt</string>
     <string name="ux_attempt_start">Start</string>

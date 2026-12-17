@@ -112,7 +112,9 @@ only when the exercise has no last time.
 | `exercises` | no | Exercise entries in order (below). |
 
 An exercise entry has `id`, `exercise` (reference), optionally `superset`, `note` (the note on this exercise in
-this workout, spec 3.2), `sets` in order and `corrections` of the entry.
+this workout, spec 3.2), `sets` in order and `corrections` of the entry. When repeating a workout, optional
+`sourceEntry` is the key of the earlier exercise entry chosen for comparison. This hint can refer to an entry
+that has since been deleted. Only a matching exercise in a different, finished workout supplies values.
 
 **Supersets** are a grouping, not a set type: consecutive entries with the same `superset` number belong together.
 The app numbers groups 1, 2, … within a workout or template.

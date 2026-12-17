@@ -1,0 +1,35 @@
+<resources>
+    <string name="phase_met">Erfüllt</string>
+    <string name="phase_pending">Offen</string>
+    <string name="phase_missing">Benchmark oder Protokollversion fehlt auf diesem Gerät.</string>
+    <string name="phase_no_results">Noch kein Versuch mit dieser Version.</string>
+    <string name="phase_best">Bester passender Versuch · %1$s %2$s am %3$s</string>
+    <string name="phase_remove_rule">Bedingung entfernen</string>
+    <string name="phase_add_rule">Benchmark als Bedingung</string>
+    <string name="phase_need_benchmark">Lege zuerst einen Benchmark an.</string>
+    <string name="phase_rule_help">Der beste Wert aller Versuche dieser Version zählt. Den Phasenwechsel entscheidest du selbst.</string>
+    <string name="phase_at_least">Mindestens</string>
+    <string name="phase_at_most">Höchstens</string>
+    <string name="phase_target">Ziel in %1$s</string>
+    <string name="phase_apply_rule">Bedingung übernehmen</string>
+    <string name="friel_sport">Für Friel bitte Laufen oder Radfahren wählen.</string>
+    <string name="friel_anchor">Schwellenpuls nach Friel</string>
+    <string name="friel_help">Gib den Schwellenpuls für diese Sportart ein. Joe Friel unterscheidet beim Laufen und Radfahren sieben Bereiche bis 5c.</string>
+    <string name="friel_lthr">Schwellenpuls (LTHR) in bpm</string>
+    <string name="h10_title">H10-Speicher</string>
+    <string name="h10_source">Puls im Sekundentakt vom Gurt. Keine GPS-, RR-, EKG- oder Bewegungsdaten.</string>
+    <string name="h10_help">Der Gurt speichert eine Einheit mit Puls im Sekundentakt. Nur die Sportart wird übernommen. GPS und Intervalle bleiben aus. Zum Starten, Beenden und Übernehmen brauchst du eine Verbindung.</string>
+    <string name="h10_connect">H10 anlegen und verbinden. Warte, bis der Speicher bereit ist.</string>
+    <string name="h10_blocked">Beende zuerst die laufende Messung oder Aufzeichnung.</string>
+    <string name="h10_busy">Verbindung zum H10 wird geprüft und Daten werden übertragen …</string>
+    <string name="h10_failure">Status unklar. Verbinde den H10 erneut und prüfe den Speicher, bevor du fortfährst.</string>
+    <string name="h10_start">%1$s auf dem H10 starten</string>
+    <string name="h10_running">Der H10 zeichnet auf. Du kannst dein Handy jetzt zurücklassen. Verbinde den Gurt nach dem Training wieder.</string>
+    <string name="h10_stop">Aufzeichnung auf dem H10 beenden</string>
+    <string name="h10_import">Einheit vom H10 übernehmen</string>
+    <string name="h10_open">Übernommene Einheit öffnen</string>
+    <string name="h10_erase">Vom H10 löschen</string>
+    <string name="h10_confirm">Die Einheit bleibt in Athlete. Die Kopie auf dem H10 wird nach einem Datenvergleich endgültig gelöscht.</string>
+    <string name="h10_unknown">Speicher belegt. Athlete kann die Aufzeichnung nicht zuordnen. Öffne sie mit der App, die sie gestartet hat.</string>
+    <string name="h10_refresh">Speicher prüfen</string>
+</resources>

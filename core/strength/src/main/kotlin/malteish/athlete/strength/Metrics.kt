@@ -30,7 +30,13 @@ fun hasStoredSets(exerciseRef: String, workouts: List<Workout>): Boolean =
     }
 
 /** The values of the last comparable training of one exercise (spec 3.2, 6: shown next to each set row). */
-data class LastTime(val workoutId: String, val localDate: String, val sets: List<EffectiveSet>, val note: String?)
+data class LastTime(
+    val workoutId: String,
+    val localDate: String,
+    val sets: List<EffectiveSet>,
+    val note: String?,
+    val selected: Boolean = false,
+)
 
 /**
  * The most recent workout other than [currentWorkoutId] that has counted sets of [exerciseRef] ("letztes

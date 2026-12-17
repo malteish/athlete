@@ -5,8 +5,8 @@
 A local-first Android training companion for strength, endurance and training plans.
 No account, no cloud; the app does not request network access.
 
-**Status:** stages 1 to 3 of the [specification](docs/SPEC.md) (German), not yet accepted on a device (device test
-protocols for [stage 1](docs/acceptance-stage-1.md), [stage 2](docs/acceptance-stage-2.md) and [stage 3](docs/acceptance-stage-3.md)). The app records endurance sessions indoors or outdoors (GPS) with an
+**Status:** the main flows of stages 1–4 of the [specification](docs/SPEC.md) are implemented. See the [remaining work](docs/umsetzungsstand.md) (German). Device acceptance is pending (device test
+protocols for [stage 1](docs/acceptance-stage-1.md), [stage 2](docs/acceptance-stage-2.md), [stage 3](docs/acceptance-stage-3.md) and [stage 4](docs/acceptance-stage-4.md)). The app records endurance sessions indoors or outdoors (GPS) with an
 optional Polar H10 chest strap (heart rate, RR intervals, raw ECG and accelerometer), runs timed walk-run intervals
 with spoken, tone and vibration cues, is designed to lose at most 5 seconds of received data when the process dies,
 lets you add past sessions by hand and correct exertion, notes and distance with a traceable history, shows session
@@ -26,6 +26,11 @@ export](docs/formats/evaluation-format.md), [strength data](docs/formats/strengt
 sensor data](docs/formats/raw-stream-format.md) (`core/recording`), [full backup](docs/formats/backup-format.md)
 (`core/backup`). Methods: [RR correction and HRV](docs/methods/rr-correction-and-hrv.md),
 [morning measurement](docs/methods/morning-measurement.md) (`core/hrv`).
+
+Under Endurance → Other options → H10 memory, start a heart-rate recording on the strap and reconnect
+after training to stop and import it. [Heart-rate zones](docs/methods/hr-zones.md) include sport-specific
+Friel zones. Plan phases can track [benchmark targets](docs/methods/benchmarks.md) by protocol version.
+Strength workouts use the training log and optional perceived effort without a strap.
 
 ## Install and update with Obtainium
 
@@ -51,7 +56,7 @@ Nightly  23:A2:26:16:BD:A2:AF:80:6D:4D:E5:F0:0B:3D:20:3B:F2:5A:29:F8:1C:66:E1:16
 Requires JDK 21 and the Android SDK (`ANDROID_HOME`).
 
 ```
-./gradlew :core:plan:test :core:recording:test :core:backup:test :core:hrv:test :core:strength:test :tools:inspect:test :app:testStableDebugUnitTest   # unit tests
+./gradlew :core:plan:test :core:recording:test :core:backup:test :core:hrv:test :core:strength:test :core:training:test :tools:inspect:test :app:testStableDebugUnitTest   # unit tests
 ./gradlew :app:assembleStableDebug                                             # debug APK
 ```
 

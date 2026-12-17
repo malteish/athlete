@@ -109,7 +109,8 @@ fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> 
 
         val paused = live.state == SessionState.PAUSED
         val activeMs = live.activeMs(now)
-        val hr = liveHeartRate(live, sensor, now)
+        // A reading can arrive between ticks. Check its age against the recording clock at display time.
+        val hr = liveHeartRate(live, sensor, app::nowUtcMs)
         val date = Instant.ofEpochMilli(live.startUtcMs).atZone(ZoneId.systemDefault()).toLocalDate()
         val zones = HrZones.validOn(zoneSets.orEmpty(), live.sport, date)?.let(HrZones::zones) as? ZoneResult.Ok
         val zone = if (zones != null && hr != null) zones.zones.zoneOf(hr) else null
@@ -142,7 +143,7 @@ fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> 
                     Text(stringResource(R.string.live_hr), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     if (zone != null && zones != null) {
                         Text(
-                            stringResource(R.string.ux_live_zone, zone + 1, zoneRangeText(zones.zones, zone)),
+                            stringResource(R.string.ux_live_zone, zones.zones.label(zone), zoneRangeText(zones.zones, zone)),
                             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
@@ -256,10 +257,10 @@ private fun ProgramBlock(program: IntervalProgram, activeMs: Long) {
 }
 
 /** Drops stale, disconnected and contact-loss readings instead of displaying the last known pulse. */
-internal fun liveHeartRate(live: LiveState, sensor: SensorStatus, now: Long): Int? {
+internal fun liveHeartRate(live: LiveState, sensor: SensorStatus, nowUtcMs: () -> Long): Int? {
     val timestamp = live.heartRateUtcMs ?: return null
     if (sensor.connection != SensorConnection.STREAMING || SensorStream.HR !in sensor.streams ||
-        now - timestamp !in 0L until 5_000L || live.contact == false || sensor.contact == false
+        nowUtcMs() - timestamp !in 0L until 5_000L || live.contact == false || sensor.contact == false
     ) return null
     return live.heartRate?.takeIf { it > 0 }
 }

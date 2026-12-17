@@ -1,12 +1,12 @@
 # Athlete – Spezifikation v0.8 (Entwurf zur gemeinsamen Verfeinerung)
 
-Stand: 2026-12-11 · Status: Entwurf. v0.8 zieht die Morgenmessung aus Etappe 6 vor (3.11, 11).
+Stand: 2026-12-16 · Status: Entwurf. v0.8 zieht die Morgenmessung aus Etappe 6 vor (3.11, 11).
 
 **Beschlossen:** Name „Athlete“, App-ID `malteish.athlete` (Nightly: `malteish.athlete.nightly`), Repository-Name `athlete`, MIT-Lizenz, natives Kotlin mit Compose, Kraft vor Planung, Karte über OsmAnd, Code und Entwicklerdoku auf Englisch, Vorrang für Training und Trainingspläne vor Erholungs- und HRV-Auswertung (Ausnahme: die Morgenmessung wird auf Wunsch vorgezogen und parallel zu Etappe 1 gebaut), dunkles Design als Standard, Anbindung des H10 über das Polar-SDK mit Speicherung der Rohdaten, Freitextnotizen statt strukturierter Beschwerde-Abfragen (die Morgenmessung hat zusätzlich eine einfache 5-Punkte-Skala zum Befinden, Beschluss vom 2026-12-13), RIR standardmäßig ausgeblendet, Import und Export von Kraftdaten ab Etappe 2, kein FIT.
 
 **Grundlagen:** sieben Rechercheberichte in [`docs/research/`](research/) und zwei unabhängige Reviewrunden in [`docs/review/`](review/). v0.4 arbeitet die 27 Befunde der ersten Runde ein, v0.5 die zwölf der Nachprüfung; die Zuordnung steht in [`01-antwort.md`](review/01-antwort.md) und [`02-antwort.md`](review/02-antwort.md).
 
-Kennzeichnung: **[MVP]** Etappen 0–3, die erste vollständig nutzbare Version · **[Ausbau]** Etappen 4–5 · **[Zugabe]** Etappe 6, optional · **[Nicht]** bewusst ausgeschlossen.
+Kennzeichnung: **[MVP]** Etappen 0–3, die erste vollständig nutzbare Version · **[Ausbau]** Etappe 4 · **[Zugabe]** Etappe 6, optional · **[Nicht]** bewusst ausgeschlossen.
 
 ---
 
@@ -33,7 +33,7 @@ Technisch versierte Freizeitsportler mit Brustgurt. Leitbeispiel für die Ausleg
 - **Belastung nachvollziehbar machen**, statt Risiko vorherzusagen
 - **Geh-Lauf-Intervalle**, Indoor-Einheiten ohne GPS, Alternativtraining
 
-Zielsystem: Pixel 8 Pro mit GrapheneOS, Polar H10. Andere Android-Geräte sollen funktionieren, werden aber nicht aktiv getestet; andere Gurte folgen im Ausbau.
+Zielsystem: Pixel 8 Pro mit GrapheneOS, Polar H10. Andere Android-Geräte sollen funktionieren, werden aber nicht aktiv getestet. Vorerst ist nur der H10 vorgesehen.
 
 ## 3. Funktionsumfang
 
@@ -56,13 +56,14 @@ Zielsystem: Pixel 8 Pro mit GrapheneOS, Polar H10. Andere Android-Geräte sollen
 - **[MVP]** Jede Übung hat ein Messprofil, das die Eingabefelder bestimmt: Gewicht×Wdh., Körpergewicht (mit Zusatzlast oder Unterstützung), nur Wdh., Zeit, Gewicht×Zeit, Distanz×Gewicht, Distanz×Zeit, Gerätestufe (ordinal, wird nie in kg umgerechnet). Die Lastkonvention (je Hantel oder gesamt) gehört zur Übung.
 - **[MVP]** Übungskatalog aus freigegebenen wger-Datensätzen plus eigene Übungen und Varianten. Vergleiche („letztes Mal“, Bestleistung) gelten je Variante und Gerät.
 - **[MVP]** Vorlagen. Jede Satzzeile zeigt die Werte vom letzten vergleichbaren Training und ist damit vorbelegt; gesteigert wird nach eigenem Empfinden. **[Ausbau]** Auf Wunsch ein Lastvorschlag nach einer gewählten Regel, mit sichtbarer Begründung; standardmäßig aus.
+- **Früheres Training wiederholen** (2026-12-16). Die Auswahl nummeriert abgeschlossene Krafttrainings mit mindestens einem zählenden Satz ab 1, neuestes zuerst. Nach einer Vorschau startet eine neue Einheit mit den ausgeführten Übungen und Supersätzen. Die korrigierten Werte der gewählten Einheit dienen je Satz als änderbarer Vorschlag. Bestätigt wird jeder Satz neu. Das beendete Training steht seinerseits als Vorlage zur Verfügung.
 - **[MVP]** Pausentimer misst die Zeit seit der Satzbestätigung. Eine echte Satzpause wird nur ausgewiesen, wenn auch der Satzbeginn erfasst ist.
 - **[MVP]** Bei Übungen mit Körpergewicht wird das zeitlich passende Körpergewicht mit Quelle gespeichert.
 - **[MVP]** Kennzahlen:
   - *Bestleistungen je Wiederholungszahl:* höchste Last für 1, 2, 3 … Wiederholungen und meiste Wiederholungen je Last. Das sind gemessene Werte; sie zeigen Fortschritt über verschiedene Wiederholungsbereiche, ohne etwas hochzurechnen.
   - *Arbeitssätze* je Muskelgruppe und Woche als reine Zählung: alle Sätze außer Aufwärmsätzen. Ein Satz mit angehängten Drop-Teilen zählt einmal. Direkte und indirekte Beteiligung stehen nebeneinander, ohne Zielband. Die Zahl sagt nichts über die Härte der Sätze.
   - *Bestleistungen* je Variante: Last, Wiederholungen bei Last, Zeit, Distanz.
-- **[MVP]** Herzfrequenz läuft mit, wenn der Gurt verbunden ist, und wird beschreibend gezeigt.
+- **Beschluss vom 16.12.2026.** Krafttraining läuft ohne Brustgurt und Pulsaufzeichnung. Die subjektive Anstrengung bleibt freiwillig erfassbar.
 - **[MVP]** **Import und Export von Kraftdaten** in einem eigenen, dokumentierten Format (JSON mit Schema, zusätzlich CSV zum Lesen): Einheiten mit Sätzen und Notizen, Vorlagen und eigene Übungen. Der Rundlauf Export → Import ergibt denselben Bestand. Für Verweise auf Übungen und für Validierungsfehler gelten dieselben Regeln wie beim Planaustausch (3.5), damit ein Assistent Kraftdaten lesen und Vorlagen schreiben kann.
 - **[Nicht]** Geschätztes 1RM (ohne grenznahe Sätze und ohne RIR nur eine unscharfe Untergrenze), Kalorienschätzung, „Kraftstandards“-Tabellen, behauptete Volumenschwellen.
 
@@ -83,7 +84,7 @@ Die App ist Plan-*Editor* und Plan-*Begleiter*. Sie erzeugt keine Pläne.
 
 - **Begriffe (Entscheidung 2026-12-13):** Der **Plan** (Trainingsplan) ist das übergeordnete Vorhaben über mehrere Wochen. Eine **Vorlage** ist der Inhalt *einer* Einheit, z. B. die Übungen einer Krafteinheit mit Satzzahlen; jede Satzzeile wird mit den Werten vom letzten Mal vorbelegt, Gewicht und Wiederholungen folgen also dem Fortschritt und der Tagesform, nicht dem Plan. Ein Plan sagt, *wann* (Termin) oder *wie oft* (Wochenvorgabe) trainiert wird.
 - **[MVP]** Ein **Plan** hat Phasen, Wochen, Termine und Wochenvorgaben und verweist über IDs auf Ziele und Fähigkeiten. Ein Plan kann mehreren Zielen dienen. Termine und Wochenvorgaben können nebeneinander stehen; ein Plan nur aus Wochenvorgaben ist gültig und ganz in der App anlegbar.
-  - *Phase:* Name, Zielsetzung, Dauerspanne, Ein- und Austrittsbedingungen zum manuellen Abhaken. **[Ausbau]** Bedingungen, die sich über eine deklarative Regel selbst erfüllen (z. B. „Benchmark X ≥ Wert“).
+  - *Phase:* Name, Zielsetzung, Dauerspanne, Ein- und Austrittsbedingungen zum manuellen Abhaken. **[Ausbau]** Eine automatische Bedingung prüft alle Versuche einer ausgewählten Benchmark-Version gegen eine inklusive Unter- oder Obergrenze. Ein passender Versuch genügt. Die Anzeige nennt Wert und Datum. Der Phasenwechsel bleibt manuell.
   - *Woche:* lokales Startdatum in der Zeitzone des Plans, Typ (Belastung, Erholung, Tapering, Wettkampf), Sollwerte.
   - *Termin (geplante Einheit):* Schrittfolge oder Satzvorgaben, Fähigkeits-Tags, Priorität und entweder festes Datum oder Fenster, in dem er verschoben werden darf.
   - *Wochenvorgabe (Entscheidung 2026-12-13):* „N-mal pro Woche X“ ohne Datum und Uhrzeit: Titel, Art (Kraft, Ausdauer, Sonstiges wie Funktionstraining), Anzahl pro Woche (mindestens 1, höchstens 99 als Schutz vor Tippfehlern), bei Kraft optional eine Vorlage (ohne Vorlage: „beliebiges Krafttraining“), bei Ausdauer optional eine Sportart (ohne Sportart: jedes Ausdauertraining), Notiz und optional ein Gültigkeitszeitraum (von/bis; ohne Angabe ab der Woche des Anlegens, ohne Ende). Sie ist eine Regel auf Planebene und wird nicht in datierte Termine aufgefaltet. Keine Wochentage, keine Rotation, keine Lastvorgaben.
@@ -197,7 +198,7 @@ Jede Methode wird einzeln freigegeben, sobald ihr **Methodenblatt** vorliegt: Ei
 **Herzfrequenz-Bereiche**
 
 - Gespeichert werden Sportart, Protokoll, Quelle, Datum und ob Grenzen ein- oder ausschließend sind. Labor- und eigene Werte sind direkt eintragbar.
-- Zwei Schwellen ergeben **drei** Bereiche. Fünf Trainingszonen gibt es nur über ein benanntes, veröffentlichtes Teilungsschema, das der Nutzer wählt. Ist nur eine Schwelle bekannt, wird das so gezeigt.
+- Zwei Schwellen ergeben **drei** Bereiche nach Seiler und Kjerland. Zusätzlich stehen für Laufen und Radfahren die sportartspezifischen Bereiche 1 bis 5c nach Friel zur Wahl. Sie verwenden den bestätigten Schwellenpuls der Sportart. Siehe [Methodenblatt](methods/hr-zones.md). Fünf Trainingszonen gibt es nur über ein benanntes, veröffentlichtes Teilungsschema, das der Nutzer wählt. Ist nur eine Schwelle bekannt, wird das so gezeigt.
 - Ohne Schwellen: Herzfrequenzreserve nur bei plausiblen Ruhe- und Maximalwerten, sonst ein datierter Prozentsatz einer geschätzten HFmax oder keine Bereiche. Die Tanaka-Formel ist eine Gruppenregression und wird als Schätzung gezeigt.
 - Jede gültige Sekunde fällt in genau einen Bereich; Zeit ohne Herzfrequenz wird separat gezählt.
 - Nur Ergebnisse, die Bereiche betreffen, bieten deren Änderung an; nie automatisch.
@@ -260,15 +261,13 @@ Als Zugabe, sofern gewünscht:
 | Auswertungs-Zusammenfassung (Text/JSON) | MVP | – | Zusammenfassung |
 | Ausgewählte Tabellenzeilen (CSV) | MVP | – | Ausschnitt |
 | Kraftdaten (eigenes JSON mit Schema; CSV zum Lesen) | MVP | MVP (JSON) | – |
-| GPX 1.1 | MVP | Ausbau | HF nur als Erweiterung; manche Programme verwerfen sie |
-| RR-Textdatei, Einheit als CSV | Ausbau | – | Lücken in Begleitdatei |
+| GPX 1.1 | MVP | – | HF nur als Erweiterung; manche Programme verwerfen sie |
 | Rohdaten einer Einheit (RR, EKG, Beschleunigung als CSV) | MVP | – | – |
-| Fremdformate (Strong, Hevy, Polar Flow, Strava) | – | Ausbau | – |
 
 - **GPX:** Pausen und Lücken werden zu getrennten Streckenabschnitten, nie zu einer Verbindungslinie. Die über Empfangslücken geschätzte Distanz (Streckenfilter v2) steckt nur in der Zahl, nicht in der Geometrie; ein GPX-Programm, das die Linie nachmisst, kann deshalb eine kürzere Summe zeigen. Der Namensraum der Herzfrequenz-Erweiterung ist dokumentiert. Für die reine Kartenansicht gibt es eine Variante nur mit Standort.
 - **CSV:** Schema, Dezimalpunkt, Zeichensatz, Einheiten und Darstellung fehlender Werte sind dokumentiert.
 - **Katalogtexte:** Jeder weitergegebene Übungstext trägt die Quellen- und Lizenzangabe seiner Sprachfassung.
-- **FIT** ist nicht vorgesehen, solange kein Zielprogramm es braucht.
+- Zusätzliche Formate und GPX-Import sind vorerst zurückgestellt. Der GPX-Export und die oben genannten CSV-Exporte bleiben im Umfang.
 
 **Sicherung [MVP]**
 
@@ -287,18 +286,18 @@ Als Zugabe, sofern gewünscht:
 5. Während einer laufenden Aufzeichnung wird nicht umgeschaltet.
 6. Archivinhalte sind begrenzt (Namen, Anzahl, entpackte Größe).
 
-**[Ausbau] Zusammenführen** zweier Bestände wird erst freigegeben, wenn Löschmarker, abweichende Revisionen und ihre Verweise gemeinsam geprüft werden. Lokal Gelöschtes wird nie stillschweigend wiederhergestellt; gleiche ID mit abweichendem Inhalt ist ein Konflikt, den der Nutzer entscheidet.
+Das Zusammenführen zweier Sicherungsbestände ist zurückgestellt. Die Wiederherstellung ersetzt den Bestand nach Vorschau.
 
 ## 5. Sensoren und Plattform
 
 ### 5.1 Brustgurt
 
-- Der H10 wird über das **Polar-SDK** angebunden, um alles zu bekommen, was er liefert: Herzfrequenz, RR-Intervalle, EKG (130 Hz) und Beschleunigung. Alles wird als Rohdaten gespeichert, in der Auflösung und mit den Zeitstempeln, die das SDK liefert.
-- EKG und Beschleunigung werden bei jeder Einheit mit Gurt mitgeschrieben und liegen als eigene Dateien je Einheit vor. Der Speicherbedarf wird in den frühen Versuchen gemessen und in der App angezeigt; ältere Rohdateien lassen sich gezielt löschen, die Einheit bleibt dabei erhalten. Welche Beschleunigungsrate sinnvoll ist, entscheidet derselbe Versuch; bis dahin gilt 50 Hz bei ±8 g, EKG mit der höchsten angebotenen Einstellung. Format und Ablage: [raw-stream-format.md](formats/raw-stream-format.md).
-- Der interne Speicher des H10 (Aufzeichnen ohne Handy) ist **[Ausbau]**.
-- Das SDK steckt hinter einer eigenen Sensor-Schnittstelle, damit der Rest der App nicht davon abhängt und es einen simulierten Sensor für Tests gibt. **[Ausbau]** Andere Gurte über den Standard-Herzfrequenzdienst (Herzfrequenz und RR, ohne EKG).
+- Bei der Live-Aufzeichnung wird der H10 über das **Polar-SDK** angebunden, um alles zu bekommen, was er liefert: Herzfrequenz, RR-Intervalle, EKG (130 Hz) und Beschleunigung. Alles wird als Rohdaten gespeichert, in der Auflösung und mit den Zeitstempeln, die das SDK liefert.
+- EKG und Beschleunigung werden bei der Live-Aufzeichnung von Ausdauereinheiten mit Gurt mitgeschrieben und liegen als eigene Dateien je Einheit vor. Der Speicherbedarf wird in den frühen Versuchen gemessen und in der App angezeigt; ältere Rohdateien lassen sich gezielt löschen, die Einheit bleibt dabei erhalten. Welche Beschleunigungsrate sinnvoll ist, entscheidet derselbe Versuch; bis dahin gilt 50 Hz bei ±8 g, EKG mit der höchsten angebotenen Einstellung. Format und Ablage: [raw-stream-format.md](formats/raw-stream-format.md).
+- **[Ausbau] Etappe 4 · Interner H10-Speicher.** Unter „Ausdauer → Weitere Optionen → H10-Speicher“ wird ein Pulswert pro Sekunde aufgezeichnet. Die Sportart wird übernommen. GPS, Intervalle, RR, EKG und Beschleunigung entfallen. Athlete startet die Aufnahme auf dem Gurt. Das Handy kann danach außer Reichweite bleiben. Nach dem Wiederverbinden zeigt die App den Aufnahmestatus, kann die Aufnahme stoppen und die Einheit einmalig übernehmen. Der H10 hat Platz für eine Einheit. Eine vorhandene Aufnahme darf nicht stillschweigend überschrieben werden. Bei abgebrochener Übertragung bleibt sie auf dem Gurt. Athlete merkt sich beim Start die Kennung, Sportart und Zeitzone auf diesem Gerät. Nur zuordenbare Aufzeichnungen können übernommen werden. Die App bietet das Löschen erst nach erfolgreicher Übernahme an und prüft nach Bestätigung erneut Quelle, Länge und jeden Pulswert. Quelle und verfügbare Messreihen bleiben in der Einheit erkennbar. Siehe [Polar-SDK zum H10](https://github.com/polarofficial/polar-ble-sdk/blob/master/documentation/products/PolarH10.md).
+- Das SDK steckt hinter einer eigenen Sensor-Schnittstelle, damit der Rest der App nicht davon abhängt und es einen simulierten Sensor für Tests gibt.
 - Die Verbindung hat einzeln erklärbare Zustände (suchen, verbinden, koppeln, Datenströme aktiv). Nach jeder Wiederverbindung werden die Datenströme neu gestartet.
-- Bei Verbindungsverlust zeigt die App „––“ statt des letzten Werts, meldet es einmal per Vibration und Ansage und zeichnet die Lücke auf.
+- Bei Verbindungsverlust während einer Live-Aufzeichnung zeigt die App „––“ statt des letzten Werts, meldet es einmal per Vibration und Ansage und zeichnet die Lücke auf.
 - **Folgen der SDK-Entscheidung:**
   - Das SDK steht unter einer eigenen Polar-Lizenz und wird nur als fertige Bibliothek eingebunden. Der eigene Code bleibt MIT, die App als Ganzes ist damit nicht vollständig freie Software. Für GitHub-Releases und Obtainium spielt das keine Rolle; F-Droid würde sie so nicht aufnehmen.
   - Das SDK bekommt keinen Netzzugang: Die Internet-Berechtigung wird beim Bauen entfernt (SDK 9.0.0 meldet sie selbst nicht mehr an, die Entfernung bleibt als Schutz), und die Pipeline prüft, dass sie im fertigen Manifest fehlt. Ohne diese Berechtigung kann kein Code in der App ins Netz.
@@ -327,8 +326,8 @@ Als Zugabe, sofern gewünscht:
 
 ### 5.4 Weiteres
 
-- **OsmAnd:** Übergabe einer GPX-Datei mit zeitlich begrenztem Leserecht. Ist OsmAnd nicht installiert, wird die Datei gespeichert oder geteilt. Die weitergehende OsmAnd-Schnittstelle (Navigation, Live-Anzeige) ist eine spätere, getrennt getestete Option.
-- **Sprachansagen** (noch nicht umgesetzt; bis dahin Vibration und Anzeige) werden vorab offline geprüft; fehlt eine installierte Stimme, bleiben Vibration und Anzeige.
+- **OsmAnd:** Übergabe einer GPX-Datei mit zeitlich begrenztem Leserecht. Ist OsmAnd nicht installiert, wird die Datei gespeichert oder geteilt. Die weitergehende OsmAnd-Schnittstelle (Navigation, Live-Anzeige) ist zurückgestellt.
+- **Sprachansagen** werden vorab offline geprüft; fehlt eine installierte Stimme, bleiben Vibration und Anzeige.
 - **Berechtigungen:** Die Build-Pipeline vergleicht das fertige Manifest mit einer gepflegten Liste.
 
 ## 6. Bedienkonzept
@@ -394,7 +393,7 @@ Farben, Schriften und Detailgestaltung werden nach den Nutzungskonzepten festgel
 | Plattform | natives Kotlin mit Jetpack Compose | – |
 | Android-Versionen | Ziel-SDK aktuell, Mindest-SDK 34 | – |
 | Datenbank | Room (SQLite) | SQLDelight |
-| Bluetooth | Polar-SDK für den H10, gekapselt hinter einer Sensor-Schnittstelle | Standard-Herzfrequenzdienst für andere Gurte (Ausbau) |
+| Bluetooth | Polar-SDK für den H10, gekapselt hinter einer Sensor-Schnittstelle | – |
 | Diagramme | Vico für Übersichten, eigene Canvas-Diagramme für dichte Zeitreihen | KoalaPlot |
 | Karte | Streckenlinie in der App, Kartendarstellung in OsmAnd | – |
 | Abhängigkeitsinjektion | Hilt | Metro |
@@ -430,9 +429,10 @@ Der MVP endet mit Etappe 3. Er gilt als erreicht, wenn folgender Weg durchläuft
 | 1c | Vorgezogen aus 6, parallel zu 1: Morgenmessung mit versioniertem Protokoll, Ergebnis, Verlauf und Basislinie nach Methodenblatt | Methodenblatt mit Zahlenbeispielen; Messung mit gesperrtem Bildschirm und Abbruch am Gerät; Migration und Sicherung erfassen die neuen Tabellen |
 | 2 | Kraftprotokoll mit Notizen, Übungskatalog, Vorlagen, Korrekturen, Import und Export von Kraftdaten | Einheit mit Supersatz, Dezimallast und Fehlbestätigung ohne Datenverlust; Rundlauf Export → Import ergibt denselben Bestand |
 | 3 | einfache Ziele mit Meilensteinen, Pläne mit Phasen und Wochen vollständig in der App bearbeitbar, Planimport und -export, Start aus Plan, Soll-Ist, Wochenumfänge, Auswertungs-Export | der Weg wie oben, inklusive Wiederherstellung von Soll-Fassungen und Planrevisionen |
-| 4 | Bereiche, Tests, Last, Benchmark-Verläufe, selbsterfüllende Phasenbedingungen, Ausweichziele, Pause-Verschiebung; jede Methode einzeln | Methodenblatt mit Zahlenbeispiel je Methode |
-| 5 | Weitere Formate nach konkretem Bedarf, andere Gurte, interner Speicher des H10, Zusammenführen von Sicherungen, OsmAnd-Kopplung | Zielprogramm liest die Datei |
+| 4 | Bereiche, Tests, Last, Benchmark-Verläufe, automatische Phasenbedingungen, Ausweichziele, Pausenverschiebung und interner H10-Speicher (5.1) | Methodenblatt mit Zahlenbeispiel je Methode. Am H10 außer Reichweite aufzeichnen, wieder verbinden, Übertragung unterbrechen und ohne Datenverlust oder Doppelimport wiederholen |
 | 6 | Zugabe: Schlafprotokoll, DFA-α1 | – |
+
+Etappe 5 entfällt (Entscheidung vom 16.12.2026). Die optionale Etappe 6 behält ihre Nummer.
 
 **Frühe Versuche** (Details und Bestehenskriterien in [`docs/review/01-astra-review.md`](review/01-astra-review.md)):
 
@@ -454,7 +454,7 @@ Der MVP endet mit Etappe 3. Er gilt als erreicht, wenn folgender Weg durchläuft
 - **Gurt:** Die H10-Firmware 4.x führt verschlüsselte Kopplung ein. Ein erfolgreicher Verbindungstest mit einer anderen App belegt die Herzfrequenz, nicht die lückenlose Lieferung von RR-Werten. Geklärt wird das im frühen Versuch 3.
 - **Plattform:** Verhalten von Vordergrunddiensten, hervorgehobenen Benachrichtigungen und Speicherschutz unter GrapheneOS ist nicht am Gerät geprüft. Android-Version und Build werden im Gerätetest festgehalten.
 - **Bibliotheken:** Die Kombination der vorgesehenen Versionen ist nicht gebaut worden.
-- **OsmAnd-Schnittstelle** über die einfache Dateiübergabe hinaus ist ungeprüft.
+- **H10-Speicher** am Zielgerät mit der installierten Firmware erproben. Besonders wichtig sind das Wiederverbinden, ein bereits belegter Speicher und der erneute Abruf nach Abbruch.
 - **Polar-SDK-Berechtigungen:** Das SDK meldet neben Internet auch zwei Begleitgeräte-Berechtigungen an. Alle drei werden derzeit entfernt; ob die Wiederverbindung im Hintergrund die beiden letzteren braucht, klärt Etappe 1.
 - **Polar-SDK:** Die Lizenz ist an Bedingungen geknüpft und kündbar; ob das SDK EKG und Beschleunigung über Stunden lückenlos und mit vertretbarem Akkuverbrauch liefert, ist ungeprüft. Die Kapselung hinter einer eigenen Schnittstelle hält den Wechsel auf den Standard-Herzfrequenzdienst offen.
 - **Umfang:** Vollständige Planbearbeitung in der App und Kraftdaten-Austausch vergrößern den MVP gegenüber v0.5 spürbar.

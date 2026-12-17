@@ -149,6 +149,7 @@
             "additionalProperties": false,
             "properties": {
               "id": {"$ref": "#/$defs/key"},
+              "sourceEntry": {"$ref": "#/$defs/key"},
               "exercise": {"$ref": "#/$defs/ref"},
               "superset": {"type": "integer", "minimum": 1, "maximum": 1000},
               "note": {"$ref": "#/$defs/text"},

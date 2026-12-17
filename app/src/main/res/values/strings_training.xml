@@ -18,7 +18,7 @@
     <string name="zone_anchor_thresholds">Thresholds</string>
     <string name="zone_anchor_reserve">Heart-rate reserve</string>
     <string name="zone_anchor_max">Percent of maximum</string>
-    <string name="zone_thresholds_hint">Two thresholds give three zones; with one threshold there are two.</string>
+    <string name="zone_thresholds_hint">Two thresholds give three zones (Seiler and Kjerland), one threshold gives two.</string>
     <string name="zone_t1">Threshold 1 (bpm)</string>
     <string name="zone_t2">Threshold 2 (bpm)</string>
     <string name="zone_scheme">Published five-zone scheme</string>
@@ -59,7 +59,7 @@
     <string name="zone_none">No zones: %1$s</string>
     <string name="zone_only_one_threshold">Only one threshold is known.</string>
     <string name="zone_estimated">Based on an estimated maximum.</string>
-    <string name="zone_line">Zone %1$d: %2$s</string>
+    <string name="zone_line">Zone %1$s: %2$s</string>
     <string name="zone_range">%1$s–%2$s</string>
     <string name="zone_up_to">up to %1$s</string>
     <string name="zone_from">from %1$s</string>

@@ -64,9 +64,9 @@ class StrengthViewModel @Inject constructor(
 
     fun active(data: StrengthData?): Workout? = data?.workouts?.firstOrNull { it.state == WorkoutState.ACTIVE }
 
-    fun start(template: Template?, onStarted: (String) -> Unit) {
+    fun start(template: Template?, repeat: Workout? = null, onStarted: (String) -> Unit) {
         viewModelScope.launch {
-            val id = repository.start(template)
+            val id = repository.start(template, repeat = repeat)
             if (id == null) {
                 Toast.makeText(context, R.string.restore_pending_blocks_recording, Toast.LENGTH_LONG).show()
             } else {

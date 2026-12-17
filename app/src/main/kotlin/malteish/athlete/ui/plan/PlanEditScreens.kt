@@ -29,7 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import malteish.athlete.R
-import malteish.athlete.plan.Criterion
+import malteish.athlete.training.Benchmark
+import kotlinx.serialization.json.Json
 import malteish.athlete.plan.DateWindow
 import malteish.athlete.plan.EditOperations
 import malteish.athlete.plan.EntityId
@@ -262,13 +263,14 @@ private fun ExercisePicker(options: List<Pair<String, String>>, onDismiss: () ->
     )
 }
 
-/** Plan fields, phases (with criteria to tick by hand) and weeks (spec 3.4). */
+/** Plan fields, phases (with manual and automatic criteria) and weeks (spec 3.4). */
 @Composable
 fun PlanStructureScreen(planId: String, vm: PlanViewModel) {
     val data by vm.data.collectAsStateWithLifecycle()
     val d = data ?: return
     val info = d.plan(planId) ?: return
     val plan = info.plan
+    val benchmarks by vm.benchmarks.collectAsStateWithLifecycle()
     val state = info.head.state
     var editPhase by rememberSaveable { mutableStateOf<String?>(null) }
     var editWeek by rememberSaveable { mutableStateOf<String?>(null) }
@@ -307,7 +309,10 @@ fun PlanStructureScreen(planId: String, vm: PlanViewModel) {
                     p.objective?.let { Muted(it) }
                     val range = listOfNotNull(p.minWeeks, p.maxWeeks).joinToString("–")
                     if (range.isNotEmpty()) Muted(stringResource(R.string.plan_phase_weeks, range))
-                    (p.entryCriteria + p.exitCriteria).forEach { c -> Muted((if (c.done) "☑ " else "☐ ") + c.text) }
+                    if (p.entryCriteria.isNotEmpty()) Text(stringResource(R.string.plan_entry_criteria))
+                    p.entryCriteria.forEach { CriterionLine(it, benchmarks) }
+                    if (p.exitCriteria.isNotEmpty()) Text(stringResource(R.string.plan_exit_criteria))
+                    p.exitCriteria.forEach { CriterionLine(it, benchmarks) }
                 }
             }
             OutlinedButton(onClick = { editPhase = "" }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_phase_add)) }
@@ -327,7 +332,7 @@ fun PlanStructureScreen(planId: String, vm: PlanViewModel) {
 
     editPhase?.let { k ->
         val phase = plan.phases.firstOrNull { it.key == k }
-        PhaseDialog(phase, onDismiss = { editPhase = null }, onRemove = phase?.let { { editPhase = null; vm.edit(planId, PlanEdits.removePhase(state, it.key)) } }) { updated ->
+        PhaseDialog(phase, benchmarks, onDismiss = { editPhase = null }, onRemove = phase?.let { { editPhase = null; vm.edit(planId, PlanEdits.removePhase(state, it.key)) } }) { updated ->
             editPhase = null
             vm.edit(planId, PlanEdits.putPhase(state, if (phase == null) updated.copy(key = newKey(info, updated.name)) else updated))
         }
@@ -342,19 +347,17 @@ fun PlanStructureScreen(planId: String, vm: PlanViewModel) {
 }
 
 @Composable
-private fun PhaseDialog(phase: Phase?, onDismiss: () -> Unit, onRemove: (() -> Unit)?, onSave: (Phase) -> Unit) {
+private fun PhaseDialog(phase: Phase?, benchmarks: List<Benchmark>, onDismiss: () -> Unit, onRemove: (() -> Unit)?, onSave: (Phase) -> Unit) {
     var name by rememberSaveable { mutableStateOf(phase?.name.orEmpty()) }
     var objective by rememberSaveable { mutableStateOf(phase?.objective.orEmpty()) }
     var min by rememberSaveable { mutableStateOf(phase?.minWeeks?.toString().orEmpty()) }
     var max by rememberSaveable { mutableStateOf(phase?.maxWeeks?.toString().orEmpty()) }
-    var entry by rememberSaveable { mutableStateOf(phase?.entryCriteria.orEmpty().map { (if (it.done) "x " else "") + it.text }.joinToString("\n")) }
-    var exit by rememberSaveable { mutableStateOf(phase?.exitCriteria.orEmpty().map { (if (it.done) "x " else "") + it.text }.joinToString("\n")) }
-    fun criteria(text: String, old: List<Criterion>, prefix: String): List<Criterion> = text.lines().map { it.trim() }.filter { it.isNotEmpty() && it != "x" }
-        .mapIndexed { i, line ->
-            val done = line.startsWith("x ")
-            val t = line.removePrefix("x ").trim()
-            Criterion(old.firstOrNull { it.text == t }?.key ?: old.getOrNull(i)?.key ?: "$prefix-${i + 1}", t, done)
-        }.distinctBy { it.key }
+    var entry by rememberSaveable { mutableStateOf(phase?.entryCriteria.orEmpty().filter { it.rule == null }.map { (if (it.done) "x " else "") + it.text }.joinToString("\n")) }
+    var exit by rememberSaveable { mutableStateOf(phase?.exitCriteria.orEmpty().filter { it.rule == null }.map { (if (it.done) "x " else "") + it.text }.joinToString("\n")) }
+    var entryRules by rememberSaveable { mutableStateOf(ruleList(phase?.entryCriteria.orEmpty())) }
+    var addingEntry by rememberSaveable { mutableStateOf(false) }
+    var addingExit by rememberSaveable { mutableStateOf(false) }
+    var exitRules by rememberSaveable { mutableStateOf(ruleList(phase?.exitCriteria.orEmpty())) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (phase == null) R.string.plan_phase_add else R.string.plan_phase_edit)) },
@@ -366,18 +369,20 @@ private fun PhaseDialog(phase: Phase?, onDismiss: () -> Unit, onRemove: (() -> U
                 PlanTextField(stringResource(R.string.plan_phase_max), max, { max = it }, number = true)
                 Muted(stringResource(R.string.plan_criteria_hint))
                 PlanTextField(stringResource(R.string.plan_entry_criteria), entry, { entry = it }, singleLine = false)
+                RuleEditor(phase?.entryCriteria.orEmpty(), entryRules, addingEntry, { addingEntry = it }, benchmarks) { entryRules = it }
                 PlanTextField(stringResource(R.string.plan_exit_criteria), exit, { exit = it }, singleLine = false)
+                RuleEditor(phase?.exitCriteria.orEmpty(), exitRules, addingExit, { addingExit = it }, benchmarks) { exitRules = it }
                 onRemove?.let { TextButton(onClick = it) { Text(stringResource(R.string.plan_remove)) } }
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
+            TextButton(enabled = name.isNotBlank() && !addingEntry && !addingExit, onClick = {
                 onSave(
                     Phase(
                         key = phase?.key ?: "", name = name.trim(), objective = objective.trim().ifEmpty { null },
                         minWeeks = min.trim().toIntOrNull(), maxWeeks = max.trim().toIntOrNull(),
-                        entryCriteria = criteria(entry, phase?.entryCriteria.orEmpty(), "entry"),
-                        exitCriteria = criteria(exit, phase?.exitCriteria.orEmpty(), "exit"),
+                        entryCriteria = criteria(entry, phase?.entryCriteria.orEmpty(), "entry", Json.decodeFromString(entryRules)),
+                        exitCriteria = criteria(exit, phase?.exitCriteria.orEmpty(), "exit", Json.decodeFromString(exitRules)),
                     ),
                 )
             }) { Text(stringResource(R.string.action_save)) }

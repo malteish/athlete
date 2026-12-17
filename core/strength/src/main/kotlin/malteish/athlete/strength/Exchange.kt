@@ -138,6 +138,7 @@ private fun workoutJson(w: Workout, catalogue: Catalogue): JsonObject {
         put("exercises", JsonArray(w.entries.map { e ->
             val profile = profileOf(e.exerciseRef, catalogue)
             val o = linkedMapOf<String, JsonElement>("id" to JsonPrimitive(e.id), "exercise" to JsonPrimitive(e.exerciseRef))
+            e.sourceEntryId?.let { o["sourceEntry"] = JsonPrimitive(it) }
             e.supersetGroup?.let { o["superset"] = JsonPrimitive(it) }
             e.note?.let { o["note"] = JsonPrimitive(it) }
             o["sets"] = JsonArray(e.sets.map { s ->
@@ -250,7 +251,7 @@ private val EXERCISE_FIELDS = listOf("ref", "name", "profile", "loadConvention",
 private val TEMPLATE_FIELDS = listOf("id", "name", "note", "archived", "created", "exercises")
 private val ITEM_FIELDS = listOf("exercise", "superset", "sets", "load", "reps", "durationSeconds", "distanceMeters", "note")
 private val WORKOUT_FIELDS = listOf("id", "state", "start", "end", "timeZone", "localDate", "template", "note", "bodyWeight", "manual", "corrections", "exercises")
-private val ENTRY_FIELDS = listOf("id", "exercise", "superset", "note", "sets", "corrections")
+private val ENTRY_FIELDS = listOf("id", "exercise", "sourceEntry", "superset", "note", "sets", "corrections")
 private val SET_FIELDS = listOf("id", "confirmed", "load", "reps", "durationSeconds", "distanceMeters", "rir", "warmup", "drop", "failure", "addedLater", "corrections")
 private val CORRECTION_FIELDS = listOf("id", "field", "value", "created", "revoked")
 
@@ -555,6 +556,7 @@ fun importStrength(text: String, existing: StrengthData, nowUtcMs: Long): Streng
             val ref = r.ref("$ep/exercise", eo["exercise"], catalogue.refs)
             val profile = profile(ref)
             val group = r.int("$ep/superset", eo["superset"], 1, 1000)
+            val sourceEntryId = eo["sourceEntry"]?.let { r.key("$ep/sourceEntry", it) }
             val entryNote = r.string("$ep/note", eo["note"], TEXT_MAX)
             val sets = r.array("$ep/sets", eo["sets"])?.mapIndexedNotNull { k, sEl ->
                 val sp = "$ep/sets/$k"
@@ -579,7 +581,7 @@ fun importStrength(text: String, existing: StrengthData, nowUtcMs: Long): Streng
                 if (setId != null && confirmed != null) LoggedSet(setId, v, rir, flags, confirmed, addedLater) else null
             }.orEmpty()
             corrections += corrections("$ep/corrections", eo["corrections"], entryId, onEntry = true, profile = profile)
-            if (entryId != null && ref != null) WorkoutEntry(entryId, ref, group, entryNote, sets) else null
+            if (entryId != null && ref != null) WorkoutEntry(entryId, ref, group, entryNote, sets, sourceEntryId) else null
         }.orEmpty()
         if (id != null && start != null && zone != null && date != null) {
             workouts += Workout(id, state, start, end, zone, date, templateId, note, bodyWeight, manual, entries, corrections)

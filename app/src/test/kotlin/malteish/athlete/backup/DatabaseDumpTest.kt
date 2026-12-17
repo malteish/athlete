@@ -153,8 +153,8 @@ class DatabaseDumpTest {
             // Synthetic strength workout (version 6): superset, decimal load, a withdrawn mis-confirmation, a template.
             c.execSQL("INSERT INTO strength_exercise VALUES ('local:weighted-pull-up', 'Weighted pull-up', 'bodyweight_reps', 'total', 'back', 'biceps', 'belt', 'athlete:pull-up', 'Full hang.', 1765000000000, 0)")
             c.execSQL("INSERT INTO strength_workout VALUES ('$wid', 'finished', 1765100000000, 1765103000000, 'Europe/Berlin', '2026-12-07', 'upper-a', 'Felt fine \"ok\"', 78400, 0)")
-            c.execSQL("INSERT INTO strength_entry VALUES ('e1', '$wid', 0, 'athlete:bench-press', 1, 'Grip wider')")
-            c.execSQL("INSERT INTO strength_entry VALUES ('e2', '$wid', 1, 'athlete:barbell-row', 1, NULL)")
+            c.execSQL("INSERT INTO strength_entry (id, workout_id, position, exercise_ref, superset_group, note) VALUES ('e1', '$wid', 0, 'athlete:bench-press', 1, 'Grip wider')")
+            c.execSQL("INSERT INTO strength_entry (id, workout_id, position, exercise_ref, superset_group, note) VALUES ('e2', '$wid', 1, 'athlete:barbell-row', 1, NULL)")
             c.execSQL("INSERT INTO strength_set VALUES ('s1', '$wid', 'e1', 0, 42500, 8, NULL, NULL, 2.5, 0, 0, 0, 1765100300000, 0)")
             c.execSQL("INSERT INTO strength_set VALUES ('s2', '$wid', 'e1', 1, 42500, 8, NULL, NULL, NULL, 0, 0, 0, 1765100310000, 0)")
             c.execSQL("INSERT INTO strength_set VALUES ('s3', '$wid', 'e2', 0, 41250, 8, NULL, NULL, NULL, 0, 1, 1, 1765100400000, 0)")
@@ -416,7 +416,7 @@ class DatabaseDumpTest {
         assertNull(DatabaseDump.referenceProblem(target))
         // After the migration the restored database takes strength rows.
         target.execSQL("INSERT INTO strength_workout VALUES ('$wid', 'active', 1765100000000, NULL, 'Europe/Berlin', '2026-12-07', NULL, NULL, NULL, 0)")
-        target.execSQL("INSERT INTO strength_entry VALUES ('e1', '$wid', 0, 'athlete:squat', NULL, NULL)")
+        target.execSQL("INSERT INTO strength_entry (id, workout_id, position, exercise_ref, superset_group, note) VALUES ('e1', '$wid', 0, 'athlete:squat', NULL, NULL)")
         target.execSQL("INSERT INTO strength_set VALUES ('s1', '$wid', 'e1', 0, 62500, 5, NULL, NULL, NULL, 0, 0, 0, 1765100300000, 0)")
         assertNull(DatabaseDump.referenceProblem(target))
         source.close()

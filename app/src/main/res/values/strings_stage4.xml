@@ -1,0 +1,35 @@
+<resources>
+    <string name="phase_met">Met</string>
+    <string name="phase_pending">Pending</string>
+    <string name="phase_missing">Benchmark or protocol version unavailable on this device.</string>
+    <string name="phase_no_results">No attempts with this version yet.</string>
+    <string name="phase_best">Best matching attempt · %1$s %2$s on %3$s</string>
+    <string name="phase_remove_rule">Remove condition</string>
+    <string name="phase_add_rule">Add benchmark condition</string>
+    <string name="phase_need_benchmark">Create a benchmark first.</string>
+    <string name="phase_rule_help">The best result across all attempts with this version counts. You decide when to change phase.</string>
+    <string name="phase_at_least">At least</string>
+    <string name="phase_at_most">At most</string>
+    <string name="phase_target">Target in %1$s</string>
+    <string name="phase_apply_rule">Add condition</string>
+    <string name="friel_sport">Choose running or cycling for Friel zones.</string>
+    <string name="friel_anchor">Friel threshold zones</string>
+    <string name="friel_help">Enter your threshold heart rate for this sport. Joe Friel defines seven zones up to 5c for running and cycling.</string>
+    <string name="friel_lthr">Threshold heart rate (LTHR) in bpm</string>
+    <string name="h10_title">H10 memory</string>
+    <string name="h10_source">Heart rate recorded on the strap once per second. No GPS, RR, ECG or motion data.</string>
+    <string name="h10_help">The strap stores one session with heart rate every second. Only the sport selection applies. GPS and intervals are off. Connect to start, stop and import.</string>
+    <string name="h10_connect">Wear and connect the H10. Wait for the memory to become available.</string>
+    <string name="h10_blocked">Finish the current measurement or recording first.</string>
+    <string name="h10_busy">Checking the H10 and transferring data…</string>
+    <string name="h10_failure">Status unknown. Reconnect your H10 and check the memory before continuing.</string>
+    <string name="h10_start">Start %1$s on H10</string>
+    <string name="h10_running">The H10 is recording. You can leave your phone behind now. Reconnect the strap after training.</string>
+    <string name="h10_stop">Stop recording on H10</string>
+    <string name="h10_import">Import session from H10</string>
+    <string name="h10_open">Open imported session</string>
+    <string name="h10_erase">Delete from H10</string>
+    <string name="h10_confirm">The session stays in Athlete. The copy on the H10 will be permanently deleted after comparing the data.</string>
+    <string name="h10_unknown">Memory occupied. Athlete cannot identify this recording. Open it in the app that started it.</string>
+    <string name="h10_refresh">Check memory</string>
+</resources>

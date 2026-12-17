@@ -79,6 +79,7 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
         if (uri != null) scope.launch { message = if (vm.saveGpx(d, uri)) R.string.export_saved else R.string.export_failed }
     }
+    val fromMemory = d.events.firstOrNull()?.detail == malteish.athlete.recording.H10_SOURCE
     val zone = runCatching { ZoneId.of(d.session.timeZone) }.getOrDefault(ZoneId.systemDefault())
     // One time axis for all session charts: zooming one zooms them all (spec 3.8).
     val viewport = rememberChartViewport(d.session.startUtcMs, chartEndMs(d), minSpan = MIN_VISIBLE_MS)
@@ -89,9 +90,10 @@ fun SessionDetailScreen(sessionId: String, app: AppViewModel, onDeleted: () -> U
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "${stringResource(Format.sportLabel(d.sport))} · ${stringResource(if (d.session.outdoor) R.string.env_outdoor else R.string.env_indoor)}",
+                "${stringResource(Format.sportLabel(d.sport))} · ${stringResource(if (fromMemory) R.string.h10_title else if (d.session.outdoor) R.string.env_outdoor else R.string.env_indoor)}",
                 style = MaterialTheme.typography.headlineSmall,
             )
+            if (fromMemory) Muted(stringResource(R.string.h10_source))
             Muted(Format.dateTime(d.session.startUtcMs, zone) + if (zone != ZoneId.systemDefault()) " (${zone.id})" else "")
             when {
                 isLive -> SignalLabel(Signal.READY, stringResource(R.string.detail_live))

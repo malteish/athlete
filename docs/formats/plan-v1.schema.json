@@ -145,7 +145,38 @@
                 },
                 "done": {
                     "type": "boolean"
+                },
+                "rule": {
+                    "type": "object",
+                    "required": [
+                        "benchmarkId",
+                        "version",
+                        "atLeast",
+                        "target"
+                    ],
+                    "properties": {
+                        "benchmarkId": {
+                            "$ref": "#/$defs/key"
+                        },
+                        "version": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "atLeast": {
+                            "type": "boolean"
+                        },
+                        "target": {
+                            "type": "number"
+                        }
+                    },
+                    "additionalProperties": false
                 }
+            },
+            "not": {
+                "required": [
+                    "done",
+                    "rule"
+                ]
             },
             "additionalProperties": false
         },
@@ -243,14 +274,14 @@
                     "maximum": 520
                 },
                 "entryCriteria": {
-                    "description": "Conditions for entering the phase, ticked off by hand.",
+                    "description": "Conditions for entering the phase, manual or based on a benchmark result.",
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/criterion"
                     }
                 },
                 "exitCriteria": {
-                    "description": "Conditions for leaving the phase, ticked off by hand.",
+                    "description": "Conditions for leaving the phase, manual or based on a benchmark result.",
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/criterion"

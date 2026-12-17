@@ -348,7 +348,7 @@ class MigrationTest {
         connection.execSQL("INSERT INTO strength_workout (id, state, start_utc_ms, end_utc_ms, time_zone, local_date, template_id, note, body_weight_g, manual) VALUES ('w', 'finished', 1, 2, 'Europe/Berlin', '2026-12-11', NULL, NULL, NULL, 0)")
         connection.execSQL("INSERT INTO plan_link VALUES ('l', 'w', 'strength', 'p', 'strength-a1', 'i', '{}', 1, NULL)")
 
-        AppDatabase.MIGRATIONS.filter { it.startVersion >= 10 }.forEach { it.migrate(connection) }
+        AppDatabase.MIGRATIONS.filter { it.startVersion in 10..11 }.forEach { it.migrate(connection) }
 
         assertSchema(connection, version = 12)
         connection.prepare("SELECT blind_note, feeling, blind_feeling FROM morning_measurement WHERE id = 'm'").use { row ->
@@ -363,6 +363,19 @@ class MigrationTest {
         connection.prepare("SELECT COUNT(*) FROM plan_week").use { row ->
             check(row.step())
             assertEquals(0, row.getLong(0))
+        }
+    }
+
+    @Test
+    fun migration12To13KeepsExistingEntriesWithoutASource() = withConnection { connection ->
+        createFromSchema(connection, version = 12)
+        connection.execSQL("INSERT INTO strength_entry VALUES ('e', 'w', 0, 'athlete:bench-press', 1, 'note')")
+        AppDatabase.MIGRATION_12_13.migrate(connection)
+        assertSchema(connection, version = 13)
+        connection.prepare("SELECT note, source_entry_id FROM strength_entry WHERE id = 'e'").use { row ->
+            check(row.step())
+            assertEquals("note", row.getText(0))
+            check(row.isNull(1))
         }
     }
 

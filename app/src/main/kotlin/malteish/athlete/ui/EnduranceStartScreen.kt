@@ -116,6 +116,7 @@ fun EnduranceStartScreen(app: AppViewModel, navigator: Navigator) {
         }
 
         SectionHeading(stringResource(R.string.ux_other_options))
+        H10Memory(sensor, sport, live.sessionId != null || morningRunning, navigator)
         NavigationRow(stringResource(R.string.manual_title), icon = R.drawable.ic_note) { navigator.push(Route.ManualEntry) }
         NavigationRow(stringResource(R.string.tests_title), icon = R.drawable.ic_pulse) { navigator.push(Route.Tests) }
     }

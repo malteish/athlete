@@ -71,7 +71,7 @@
     <string name="ux_morning_compare">Compare with notes</string>
     <string name="ux_next_set">Confirm set %1$d</string>
     <string name="ux_set_pause">Rest since last set</string>
-    <string name="ux_live_zone">Zone %1$d · %2$s</string>
+    <string name="ux_live_zone">Zone %1$s · %2$s</string>
     <string name="ux_live_controls">Recording details</string>
     <string name="ux_sensor_help">Strap help</string>
     <string name="ux_attempt_start">Start</string>

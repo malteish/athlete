@@ -13,6 +13,7 @@ import com.polar.sdk.api.PolarBleApi.PolarDeviceDataType
 import com.polar.sdk.api.PolarBleApiCallback
 import com.polar.sdk.api.PolarBleApiDefaultImpl
 import com.polar.sdk.api.PolarBleDisconnectInfo
+import com.polar.sdk.api.PolarH10OfflineExerciseApi
 import com.polar.sdk.api.model.EcgSample
 import com.polar.sdk.api.model.PolarHealthThermometerData
 import com.polar.sdk.api.model.PolarHrData
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -59,7 +61,7 @@ import malteish.athlete.data.SensorDeviceEntity
 class PolarHeartRateSensor @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val dao: SensorDeviceDao,
-) : HeartRateSensor {
+) : HeartRateSensor, H10Device {
     private val confined = Dispatchers.Default.limitedParallelism(1)
     private val crashGuard: CoroutineExceptionHandler = CoroutineExceptionHandler { _, e ->
         Log.e(TAG, "sensor", e)
@@ -221,6 +223,43 @@ class PolarHeartRateSensor @Inject constructor(
         api = it
     }
 
+    private fun memory(id: String): PolarH10OfflineExerciseApi {
+        val s = status.value
+        check(s.device?.id == id && s.memoryReady && s.connection in setOf(SensorConnection.CONNECTED, SensorConnection.STREAMING))
+        return checkNotNull(api)
+    }
+
+    override suspend fun slot(id: String): H10Slot {
+        val status = memory(id).requestRecordingStatus(id)
+        check(status.supported)
+        if (status.ongoing) return H10Slot(true, status.entryId)
+        val entries = memory(id).listExercises(id).toList()
+        return H10Slot(false, if (entries.isEmpty()) null else entries.singleOrNull()?.identifier.orEmpty())
+    }
+
+    override suspend fun startMemory(id: String, key: String) {
+        memory(id).startRecording(id, key, PolarH10OfflineExerciseApi.RecordingInterval.INTERVAL_1S, PolarH10OfflineExerciseApi.SampleType.HR)
+    }
+
+    override suspend fun stopMemory(id: String) {
+        memory(id).stopRecording(id)
+    }
+
+    private suspend fun storedEntry(id: String, key: String) =
+        memory(id).listExercises(id).toList().single().also { check(it.identifier == key) }
+
+    override suspend fun readMemory(id: String, key: String): List<Int> {
+        val entry = storedEntry(id, key)
+        val data = memory(id).fetchExercise(id, entry)
+        check(data.recordingInterval == 1)
+        return data.hrSamples
+    }
+
+    override suspend fun clearMemory(id: String, key: String) {
+        val entry = storedEntry(id, key)
+        memory(id).removeExercise(id, entry)
+    }
+
     private val callback = object : PolarBleApiCallback() {
         override fun blePowerStateChanged(powered: Boolean) {
             scope.launch {
@@ -277,6 +316,8 @@ class PolarHeartRateSensor @Inject constructor(
                 if (!isOurs(identifier)) return@launch
                 when (feature) {
                     PolarBleSdkFeature.FEATURE_HR -> startHrWatchdog()
+                    PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING ->
+                        _status.update { it.copy(memoryReady = true) }
                     PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING -> {
                         onlineStreamingReady = true
                         updateRawStreams(identifier)
@@ -450,7 +491,7 @@ class PolarHeartRateSensor @Inject constructor(
         hrWatchdog = null
         rawJobs.values.forEach { it.cancel() }
         rawJobs.clear()
-        _status.update { it.copy(streams = emptySet(), contact = null) }
+        _status.update { it.copy(streams = emptySet(), contact = null, memoryReady = false) }
     }
 
     private fun hasPermissions(): Boolean = PERMISSIONS.all {
@@ -468,6 +509,7 @@ class PolarHeartRateSensor @Inject constructor(
         val PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         private val FEATURES = setOf(
             PolarBleSdkFeature.FEATURE_HR,
+            PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING,
             PolarBleSdkFeature.FEATURE_BATTERY_INFO,
             PolarBleSdkFeature.FEATURE_DEVICE_INFO,
             PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING,

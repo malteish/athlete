@@ -67,6 +67,7 @@ fun zoneRangeText(zones: Zones, i: Int): String {
 @Composable
 fun zoneProblemText(p: ZoneProblem): String = stringResource(
     when (p) {
+        ZoneProblem.FRIEL_SPORT -> R.string.friel_sport
         ZoneProblem.NO_THRESHOLD -> R.string.zone_problem_no_threshold
         ZoneProblem.THRESHOLD_IMPLAUSIBLE -> R.string.zone_problem_threshold
         ZoneProblem.THRESHOLDS_NOT_ASCENDING -> R.string.zone_problem_order
@@ -95,6 +96,7 @@ fun schemeName(s: FiveZoneScheme): String = stringResource(
 fun anchorName(a: ZoneAnchor): String = stringResource(
     when (a) {
         ZoneAnchor.THRESHOLDS -> R.string.zone_anchor_thresholds
+        ZoneAnchor.FRIEL_LTHR -> R.string.friel_anchor
         ZoneAnchor.HEART_RATE_RESERVE -> R.string.zone_anchor_reserve
         ZoneAnchor.PERCENT_MAX -> R.string.zone_anchor_max
     },
@@ -122,7 +124,7 @@ fun ZoneSetBody(set: ZoneSet) {
         is ZoneResult.Ok -> {
             if (r.onlyOneThreshold) Text(stringResource(R.string.zone_only_one_threshold))
             if (r.estimated) Text(stringResource(R.string.zone_estimated))
-            for (i in 0 until r.zones.count) Text(stringResource(R.string.zone_line, i + 1, zoneRangeText(r.zones, i)))
+            for (i in 0 until r.zones.count) Text(stringResource(R.string.zone_line, r.zones.label(i), zoneRangeText(r.zones, i)))
             Muted(stringResource(if (r.zones.upperInclusive) R.string.zone_bounds_upper else R.string.zone_bounds_lower))
         }
     }
@@ -220,19 +222,20 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
     val date = runCatching { LocalDate.parse(validFrom.trim()) }.getOrNull()
     val tanakaMax = if (tanaka) intOrNull(age)?.let(HrZones::tanakaMax) else null
     val effectiveScheme = scheme?.takeIf { it.anchor == anchor }
-    val ownPercentages = anchor != ZoneAnchor.THRESHOLDS && effectiveScheme == null
+    val friel = anchor == ZoneAnchor.FRIEL_LTHR
+    val ownPercentages = anchor != ZoneAnchor.THRESHOLDS && !friel && effectiveScheme == null
     val p1 = decimal(percent1)
     val p2 = decimal(percent2)
     val badP1 = ownPercentages && percent1.isNotBlank() && p1 == null
     val badP2 = ownPercentages && percent2.isNotBlank() && p2 == null
     val draft = ZoneSet(
         id = "", sport = sport, validFrom = date ?: vm.today(), anchor = anchor,
-        threshold1Bpm = intOrNull(t1), threshold2Bpm = intOrNull(t2), restBpm = intOrNull(rest),
+        threshold1Bpm = if (friel) null else intOrNull(t1), threshold2Bpm = intOrNull(t2), restBpm = intOrNull(rest),
         maxBpm = if (tanaka) tanakaMax else intOrNull(max),
         maxSource = if (tanaka) MaxSource.TANAKA else intOrNull(max)?.let { MaxSource.ENTERED },
         ageYears = if (tanaka) intOrNull(age) else null,
         scheme = effectiveScheme, percents = if (ownPercentages) listOfNotNull(p1, p2) else emptyList(),
-        upperInclusive = upperInclusive, source = source.trim(), protocol = protocol.trim().ifEmpty { null },
+        upperInclusive = !friel && upperInclusive, source = source.trim(), protocol = protocol.trim().ifEmpty { null },
     )
     val result = if (badP1 || badP2) ZoneResult.NotAvailable(ZoneProblem.PERCENTS_NOT_ASCENDING) else HrZones.zones(draft)
 
@@ -254,7 +257,12 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
         }
         Muted(stringResource(R.string.zone_edit_intro))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Sport.entries.forEach { s -> ChoiceChip(sport == s, onClick = { sport = s }, label = { Text(stringResource(Format.sportLabel(s))) }) }
+            Sport.entries.forEach { s ->
+                ChoiceChip(sport == s, onClick = {
+                    if (s != sport && friel) t2 = ""
+                    sport = s
+                }, label = { Text(stringResource(Format.sportLabel(s))) })
+            }
         }
         DateField(stringResource(R.string.zone_valid_from), validFrom, { validFrom = it })
         Text(stringResource(R.string.zone_anchor), style = MaterialTheme.typography.titleSmall)
@@ -262,6 +270,10 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
             ZoneAnchor.entries.forEach { a -> ChoiceChip(anchor == a, onClick = { anchor = a }, label = { Text(anchorName(a)) }) }
         }
         when (anchor) {
+            ZoneAnchor.FRIEL_LTHR -> {
+                Muted(stringResource(R.string.friel_help))
+                PlanTextField(stringResource(R.string.friel_lthr), t2, { t2 = it.take(3) }, number = true)
+            }
             ZoneAnchor.THRESHOLDS -> {
                 Muted(stringResource(R.string.zone_thresholds_hint))
                 PlanTextField(stringResource(R.string.zone_t1), t1, { t1 = it.take(3) }, number = true)
@@ -305,10 +317,12 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
         } else {
             PlanTextField(stringResource(R.string.zone_max), max, { max = it.take(3) }, number = true)
         }
-        Text(stringResource(R.string.zone_bounds), style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceChip(!upperInclusive, onClick = { upperInclusive = false }, label = { Text(stringResource(R.string.zone_bounds_lower_short)) })
-            ChoiceChip(upperInclusive, onClick = { upperInclusive = true }, label = { Text(stringResource(R.string.zone_bounds_upper_short)) })
+        if (!friel) {
+            Text(stringResource(R.string.zone_bounds), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoiceChip(!upperInclusive, onClick = { upperInclusive = false }, label = { Text(stringResource(R.string.zone_bounds_lower_short)) })
+                ChoiceChip(upperInclusive, onClick = { upperInclusive = true }, label = { Text(stringResource(R.string.zone_bounds_upper_short)) })
+            }
         }
         PlanTextField(stringResource(R.string.zone_source), source, { source = it.take(200) })
         PlanTextField(stringResource(R.string.zone_protocol), protocol, { protocol = it.take(500) }, singleLine = false)
@@ -318,7 +332,7 @@ fun ZoneEditScreen(baseId: String, offer: String, vm: TrainingViewModel, navigat
                 is ZoneResult.Ok -> {
                     if (result.onlyOneThreshold) Text(stringResource(R.string.zone_only_one_threshold))
                     if (result.estimated) Text(stringResource(R.string.zone_estimated))
-                    for (i in 0 until result.zones.count) Text(stringResource(R.string.zone_line, i + 1, zoneRangeText(result.zones, i)))
+                    for (i in 0 until result.zones.count) Text(stringResource(R.string.zone_line, result.zones.label(i), zoneRangeText(result.zones, i)))
                 }
             }
         }

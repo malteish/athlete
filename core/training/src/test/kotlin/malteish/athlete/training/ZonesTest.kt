@@ -80,6 +80,19 @@ class ZonesTest {
     }
 
     @Test
+    fun frielZonesUseTheCorrectSportAndStrictFinalCut() {
+        val base = set(ZoneAnchor.FRIEL_LTHR, t1 = null, t2 = 150)
+        val run = ok(HrZones.zones(base)).zones
+        val bike = ok(HrZones.zones(base.copy(sport = Sport.CYCLING))).zones
+        assertEquals(listOf(128, 135, 143, 150, 155, 160), (1..6).map { run.wholeBpmRange(it).first })
+        assertEquals(listOf(122, 135, 141, 150, 155, 160), (1..6).map { bike.wholeBpmRange(it).first })
+        assertEquals("5b", run.label(run.zoneOf(159)))
+        assertEquals("5c", run.label(run.zoneOf(160)))
+        assertEquals(ZoneProblem.FRIEL_SPORT, assertIs<ZoneResult.NotAvailable>(HrZones.zones(base.copy(sport = Sport.WALKING))).problem)
+        assertIs<ZoneResult.NotAvailable>(HrZones.zones(base.copy(threshold2Bpm = null)))
+    }
+
+    @Test
     fun thresholdProblems() {
         assertEquals(ZoneProblem.NO_THRESHOLD, (HrZones.zones(set(t1 = null, t2 = null)) as ZoneResult.NotAvailable).problem)
         assertEquals(ZoneProblem.THRESHOLDS_NOT_ASCENDING, (HrZones.zones(set(t1 = 165, t2 = 140)) as ZoneResult.NotAvailable).problem)

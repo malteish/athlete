@@ -36,6 +36,8 @@ data class WorkoutEntry(
     /** Free text note on the exercise in this workout (spec 3.2). */
     val note: String? = null,
     val sets: List<LoggedSet> = emptyList(),
+    /** Exercise entry chosen for comparison when repeating a workout. May outlive the source. */
+    val sourceEntryId: String? = null,
 )
 
 /** A strength workout (spec 7, Protokoll). Times as in spec 3.3: UTC, IANA zone and local training date apart. */

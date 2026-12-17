@@ -60,14 +60,15 @@ import malteish.athlete.strength.StrengthCorrections
 import malteish.athlete.strength.StrengthField
 import malteish.athlete.strength.Workout
 import malteish.athlete.strength.WorkoutState
+import malteish.athlete.strength.comparison
 import malteish.athlete.strength.effectiveEntries
-import malteish.athlete.strength.lastTime
 import malteish.athlete.strength.loadDurationMs
 import malteish.athlete.strength.parseMilli
 import malteish.athlete.strength.prefill
 import malteish.athlete.strength.rating
 import malteish.athlete.strength.rpe
 import malteish.athlete.strength.sinceLastSetMs
+import malteish.athlete.strength.suggestedFlags
 import malteish.athlete.training.LoadParams
 import malteish.athlete.training.SubjectiveLoads
 import malteish.athlete.ui.Disclosure
@@ -180,10 +181,12 @@ fun WorkoutScreen(workoutId: String, vm: StrengthViewModel, navigator: Navigator
                     SectionCard(e.exerciseRef) { Muted(stringResource(R.string.strength_unknown_exercise)) }
                     return@items
                 }
-                val last = remember(d, e.exerciseRef) { lastTime(e.exerciseRef, d.workouts, workout.id, workout.startUtcMs) }
+                val last = remember(d, e.entry.id) { e.comparison(d.workouts, workout) }
                 val templateItem = prefillTemplate?.items?.getOrNull(index)?.takeIf { it.exerciseRef == e.entry.exerciseRef }
                 val counted = e.sets.filter { it.counts }
-                val draft = drafts[e.entry.id] ?: SetDraft.of(prefill(counted.size, last, templateItem, e.sets), loc)
+                val draft = drafts[e.entry.id] ?: SetDraft.of(
+                    prefill(counted.size, last, templateItem, e.sets), loc, flags = last.suggestedFlags(counted.size),
+                )
                 val inputOpen = live || addingLater == e.entry.id
                 EntryCard(
                     index = index,
@@ -366,20 +369,26 @@ private fun EntryCard(
             }
             Text(stringResource(R.string.strength_history_short), style = MaterialTheme.typography.labelLarge)
         }
-        if (last != null) {
+        val counted = entry.sets.filter { it.counts }
+        val comparisonLabel = if (last?.selected == true) R.string.strength_repeat_value else R.string.strength_last_time_short
+        if (last?.selected == true) {
+            Muted(stringResource(R.string.strength_repeat_source, last.localDate, counted.size, last.sets.size))
+            last.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        } else if (last != null) {
             Muted(stringResource(R.string.strength_last_time, last.localDate, last.sets.map { setText(it.values, exercise.profile) }.joinToString("; ").ifEmpty { "–" }))
             last.note?.let { Text(stringResource(R.string.strength_last_note, it), style = MaterialTheme.typography.bodyMedium) }
         }
         entry.sets.forEach { s ->
-            SetRow(s, exercise, last?.sets?.getOrNull(entry.sets.filter { it.counts }.indexOf(s)), live && s.set.id == lastConfirmed && s.counts,
+            SetRow(s, exercise, last?.sets?.getOrNull(counted.indexOf(s)), live && s.set.id == lastConfirmed && s.counts, comparisonLabel,
                 onUndo = { onUndo(s) }, onRestore = { onRestore(s) }, onEdit = { onEdit(s) })
         }
         if (inputOpen) {
             HorizontalDivider()
-            val n = entry.sets.count { it.counts } + 1
+            val n = counted.size + 1
             val previous = last?.sets?.getOrNull(n - 1)
+            val nextLabel = if (last?.selected == true && previous == null) R.string.strength_repeat_extra else R.string.strength_next_set
             Text(
-                stringResource(R.string.strength_next_set, n) + (previous?.let { " · " + stringResource(R.string.strength_last_time_short, setText(it.values, exercise.profile)) } ?: ""),
+                stringResource(nextLabel, n) + (previous?.let { " · " + stringResource(comparisonLabel, setText(it.values, exercise.profile)) } ?: ""),
                 style = MaterialTheme.typography.titleSmall,
             )
             SetFields(draft, exercise, showRir, onDraft)
@@ -412,7 +421,7 @@ private fun EntryCard(
 }
 
 @Composable
-private fun SetRow(s: EffectiveSet, exercise: Exercise, previous: EffectiveSet?, undoable: Boolean, onUndo: () -> Unit, onRestore: () -> Unit, onEdit: () -> Unit) {
+private fun SetRow(s: EffectiveSet, exercise: Exercise, previous: EffectiveSet?, undoable: Boolean, comparisonLabel: Int, onUndo: () -> Unit, onRestore: () -> Unit, onEdit: () -> Unit) {
     val flags = buildList {
         if (s.flags.warmup) add(stringResource(R.string.strength_flag_warmup))
         if (s.flags.drop) add(stringResource(R.string.strength_flag_drop))
@@ -434,7 +443,7 @@ private fun SetRow(s: EffectiveSet, exercise: Exercise, previous: EffectiveSet?,
             )
             if (s.withdrawn) Muted(stringResource(R.string.strength_withdrawn))
             if (flags.isNotEmpty()) Muted(flags.joinToString(" · "))
-            previous?.let { Muted(stringResource(R.string.strength_last_time_short, setText(it.values, exercise.profile))) }
+            previous?.let { Muted(stringResource(comparisonLabel, setText(it.values, exercise.profile))) }
         }
         when {
             s.withdrawn -> TextButton(onClick = onRestore) { Text(stringResource(R.string.strength_restore)) }

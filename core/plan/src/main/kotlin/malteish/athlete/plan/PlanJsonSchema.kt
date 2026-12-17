@@ -18,8 +18,8 @@ val FIELD_DOCS: Map<String, String> = mapOf(
     "phase.objective" to "What the phase is for. Free text.",
     "phase.minWeeks" to "Shortest planned duration in weeks.",
     "phase.maxWeeks" to "Longest planned duration in weeks.",
-    "phase.entryCriteria" to "Conditions for entering the phase, ticked off by hand.",
-    "phase.exitCriteria" to "Conditions for leaving the phase, ticked off by hand.",
+    "phase.entryCriteria" to "Conditions for entering the phase, manual or based on a benchmark result.",
+    "phase.exitCriteria" to "Conditions for leaving the phase, manual or based on a benchmark result.",
     "phase.order" to "Position among the phases, starting at 0. Implied by list position in a snapshot.",
     "week.startDate" to "Local date of the first day of the week.",
     "week.type" to "Kind of week.",
@@ -229,7 +229,19 @@ fun planJsonSchema(): JsonObject = buildJsonObject {
                 put("key", ref("key"))
                 putJsonObject("text") { put("type", "string"); put("minLength", 1) }
                 putJsonObject("done") { put("type", "boolean") }
+                putJsonObject("rule") {
+                    put("type", "object")
+                    put("required", strings(listOf("benchmarkId", "version", "atLeast", "target")))
+                    putJsonObject("properties") {
+                        put("benchmarkId", ref("key"))
+                        putJsonObject("version") { put("type", "integer"); put("minimum", 1) }
+                        putJsonObject("atLeast") { put("type", "boolean") }
+                        putJsonObject("target") { put("type", "number") }
+                    }
+                    put("additionalProperties", false)
+                }
             }
+            putJsonObject("not") { put("required", strings(listOf("done", "rule"))) }
             put("additionalProperties", false)
         }
         for (kind in EntityKind.entries) put(kind.id, entitySchema(kind))

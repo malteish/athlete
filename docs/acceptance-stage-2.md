@@ -46,3 +46,16 @@ version. Use only invented values. Put results in a copy of this file under `doc
    reachable without scrolling sideways.
 2. With TalkBack: every −/+ button, the confirm button, Undo and the set rows are announced with a meaning.
 3. Gloves or wet fingers: the confirm and −/+ buttons hit reliably.
+
+## 5. Repeat a selected workout
+
+1. Finish five workouts with different loads for the same exercise. Include a warm-up, a superset, a corrected
+   set, a withdrawn set and a note in the second most recent workout. Leave one exercise unused.
+2. From Start → Strength → Repeat a workout, check the dates of 1–4, then use Older and Newer to reach 5 and
+   return. Select 2. Compare the preview with the recorded values. Cancel and check that no new workout exists.
+3. Select 2 again and start. Expect the performed exercises in order, the superset and the note for reference.
+   No sets should be logged yet. Check the warm-up flag and corrected values against workout 2. The withdrawn
+   set and unused exercise should be absent. Change and confirm a load. Reopen the app and continue. Check the
+   next proposal still comes from 2 and that an extra set is available after the suggested sets.
+4. Finish and repeat 1. Its proposals should reflect the new values. The previous workouts and saved templates
+   should be unchanged. Check that the old dated plan assignment was not copied.

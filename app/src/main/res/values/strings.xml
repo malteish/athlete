@@ -749,6 +749,16 @@
     <string name="strength_since_last_set_info">Time since the last set of this workout was confirmed, across exercises, so switching within a superset keeps it. It is not called a rest between sets because the app does not record when a set starts.</string>
     <string name="strength_source_line">Text: %1$s, %2$s, licence %3$s</string>
     <string name="strength_source_own">Your own text</string>
+    <string name="strength_repeat">Repeat a workout</string>
+    <string name="strength_repeat_hint">Preview a past workout and use it as a template</string>
+    <string name="strength_repeat_newer">Newer</string>
+    <string name="strength_repeat_older">Older</string>
+    <string name="strength_repeat_order">1 is your latest workout, 2 the one before.</string>
+    <string name="strength_repeat_start">Start from workout</string>
+    <string name="strength_repeat_source">Workout on %1$s · Sets %2$d/%3$d</string>
+    <string name="strength_repeat_counts">Exercises %1$d · Sets %2$d</string>
+    <string name="strength_repeat_extra">Extra set %1$d</string>
+    <string name="strength_repeat_value">Template %1$s</string>
     <string name="strength_start_empty">Start strength workout</string>
     <string name="strength_start_template">Start: %1$s</string>
     <string name="strength_step_less">%1$s less</string>

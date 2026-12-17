@@ -100,7 +100,16 @@ says when or how often things are done, in two ways that can be mixed:
 | `name` | yes | string | |
 | `objective` | no | text | What the phase is for. |
 | `minWeeks`, `maxWeeks` | no | integer 1 to 520 | Planned duration range. `minWeeks` is not larger than `maxWeeks`. |
-| `entryCriteria`, `exitCriteria` | no | list of `{"key", "text", "done"}` | Conditions the user ticks off by hand. `done` is optional. |
+| `entryCriteria`, `exitCriteria` | no | list of criteria | Each has a unique `key`, `text` and optionally either manual `done` (boolean) or an automatic `rule`. |
+
+An automatic condition holds when at least one result from the referenced benchmark and protocol version
+meets the inclusive threshold. Set `atLeast` to true for ≥ and false for ≤. Use the benchmark's unit, a
+positive integer version, a finite numeric target and the local benchmark ID in key format. A plan carries
+the rule alone. Missing results or references leave the condition open. An example exit condition follows.
+
+```json
+{"key":"hang-time","text":"Hang for 40 seconds","rule":{"benchmarkId":"hang","version":1,"atLeast":true,"target":40}}
+```
 
 ### `week`
 

@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,10 +45,14 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import malteish.athlete.R
+import malteish.athlete.strength.Catalogue
 import malteish.athlete.strength.Template
 import malteish.athlete.strength.TemplateItem
+import malteish.athlete.strength.Workout
 import malteish.athlete.strength.WorkoutState
 import malteish.athlete.strength.effectiveEntries
+import malteish.athlete.strength.repeatEntries
+import malteish.athlete.strength.repeatableWorkouts
 import malteish.athlete.strength.weeklyWorkingSets
 import malteish.athlete.ui.AppViewModel
 import malteish.athlete.ui.ChoiceChip
@@ -59,7 +64,6 @@ import malteish.athlete.ui.Navigator
 import malteish.athlete.ui.Route
 import malteish.athlete.ui.SectionCard
 import malteish.athlete.ui.SectionHeading
-import malteish.athlete.ui.SensorIndicator
 import malteish.athlete.ui.rememberKeepAboveKeyboard
 
 /** Start free or from a template and retain access to manual workouts and the exercise catalogue. */
@@ -67,8 +71,9 @@ import malteish.athlete.ui.rememberKeepAboveKeyboard
 fun StrengthStartScreen(app: AppViewModel, vm: StrengthViewModel, navigator: Navigator) {
     val data by vm.data.collectAsStateWithLifecycle()
     val morning by app.morningLive.collectAsStateWithLifecycle()
-    val sensor by app.sensorStatus.collectAsStateWithLifecycle()
     val active = vm.active(data)
+    val history = remember(data) { repeatableWorkouts(data?.workouts.orEmpty()) }
+    var previewId by rememberSaveable { mutableStateOf<String?>(null) }
     var manual by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val templates = data?.templates.orEmpty().filterNot { it.archived }
@@ -95,7 +100,6 @@ fun StrengthStartScreen(app: AppViewModel, vm: StrengthViewModel, navigator: Nav
                 }
             }
         }
-        SensorIndicator(sensor) { navigator.push(Route.Sensor) }
         when {
             active != null -> BigButton(stringResource(R.string.strength_continue), onClick = { navigator.push(Route.Workout(active.id)) })
             blocked -> NavigationRow(
@@ -107,15 +111,96 @@ fun StrengthStartScreen(app: AppViewModel, vm: StrengthViewModel, navigator: Nav
                 modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
             ) { Text(selected?.let { stringResource(R.string.strength_start_template, it.name) } ?: free, style = MaterialTheme.typography.titleMedium) }
         }
+        if (active == null && !blocked && history.isNotEmpty()) {
+            NavigationRow(
+                stringResource(R.string.strength_repeat), stringResource(R.string.strength_repeat_hint),
+                R.drawable.ic_clock, emphasized = true,
+            ) { previewId = history.first().id }
+        }
         SectionHeading(stringResource(R.string.ux_other_options))
         NavigationRow(stringResource(R.string.strength_templates), icon = R.drawable.ic_plan) { navigator.push(Route.Templates) }
         NavigationRow(stringResource(R.string.strength_catalogue), icon = R.drawable.ic_book) { navigator.push(Route.Catalogue) }
         NavigationRow(stringResource(R.string.strength_add_past), icon = R.drawable.ic_note) { manual = true }
     }
+    if (active == null && !blocked) history.firstOrNull { it.id == previewId }?.let { source ->
+        RepeatWorkoutDialog(
+            history, source, catalogue, onSelect = { previewId = it.id }, onDismiss = { previewId = null },
+            onStart = {
+                previewId = null
+                if (app.morningLive.value.measurementId == null) {
+                    vm.start(template = null, repeat = source) { navigator.push(Route.Workout(it)) }
+                }
+            },
+        )
+    }
     if (manual) ManualWorkoutDialog(onDismiss = { manual = false }) { date, time, minutes ->
         manual = false
         vm.createManual(date, time, minutes) { navigator.push(Route.Workout(it)) }
     }
+}
+
+@Composable
+private fun RepeatWorkoutDialog(
+    history: List<Workout>,
+    source: Workout,
+    catalogue: Catalogue,
+    onSelect: (Workout) -> Unit,
+    onDismiss: () -> Unit,
+    onStart: () -> Unit,
+) {
+    val entries = remember(source) { source.repeatEntries() }
+    val zone = runCatching { ZoneId.of(source.timeZone) }.getOrDefault(ZoneId.systemDefault())
+    val lang = catalogueLanguage()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.strength_repeat)) },
+        text = {
+            key(source.id) {
+                val pageSize = 4
+                val first = history.indexOfFirst { it.id == source.id } / pageSize * pageSize
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Muted(stringResource(R.string.strength_repeat_order))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (index in first until minOf(first + pageSize, history.size)) {
+                            val workout = history[index]
+                            ChoiceChip(source.id == workout.id, { onSelect(workout) }, { Text((index + 1).toString()) })
+                        }
+                    }
+                    if (history.size > pageSize) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(enabled = first > 0, onClick = { onSelect(history[first - pageSize]) }) {
+                                Text(stringResource(R.string.strength_repeat_newer))
+                            }
+                            TextButton(enabled = first + pageSize < history.size, onClick = { onSelect(history[first + pageSize]) }) {
+                                Text(stringResource(R.string.strength_repeat_older))
+                            }
+                        }
+                    }
+                    Text(Format.dateTime(source.startUtcMs, zone), style = MaterialTheme.typography.titleMedium)
+                    Muted(stringResource(R.string.strength_repeat_counts, entries.size, entries.sumOf { it.sets.size }))
+                    source.note?.let { Text(it) }
+                    entries.forEachIndexed { index, e ->
+                        HorizontalDivider()
+                        val exercise = catalogue[e.exerciseRef]
+                        Text("${index + 1}. ${exercise?.name(lang) ?: e.exerciseRef}", style = MaterialTheme.typography.titleSmall)
+                        e.entry.supersetGroup?.let { Muted(stringResource(R.string.strength_superset_label, it)) }
+                        if (exercise != null) e.sets.forEach { set ->
+                            val parts = buildList {
+                                add(setText(set.values, exercise.profile))
+                                if (set.flags.warmup) add(stringResource(R.string.strength_flag_warmup))
+                                if (set.flags.drop) add(stringResource(R.string.strength_flag_drop))
+                                if (set.flags.failure) add(stringResource(R.string.strength_flag_failure))
+                            }
+                            Text(parts.joinToString(" · "))
+                        }
+                        e.entry.note?.let { Muted(it) }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onStart) { Text(stringResource(R.string.strength_repeat_start)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @Composable

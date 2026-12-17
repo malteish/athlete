@@ -109,7 +109,10 @@ fun StrengthRows.toData(): StrengthData {
             bodyWeightG = w.bodyWeightG,
             manual = w.manual,
             entries = entriesByWorkout[w.id].orEmpty().sortedBy { it.position }.map { e ->
-                WorkoutEntry(e.id, e.exerciseRef, e.supersetGroup, e.note, setsByEntry[e.id].orEmpty().sortedBy { it.position }.map { it.toLoggedSet() })
+                WorkoutEntry(
+                    e.id, e.exerciseRef, e.supersetGroup, e.note,
+                    setsByEntry[e.id].orEmpty().sortedBy { it.position }.map { it.toLoggedSet() }, e.sourceEntryId,
+                )
             },
             corrections = correctionsByWorkout[w.id].orEmpty().mapNotNull { it.toCorrection() },
         )
@@ -141,7 +144,7 @@ fun StrengthData.toRows(): StrengthRows {
     return StrengthRows(
         exercises = exercises.map { it.toEntity() },
         workouts = workouts.map { it.toEntity() },
-        entries = workouts.flatMap { w -> w.entries.mapIndexed { i, e -> StrengthEntryEntity(e.id, w.id, i, e.exerciseRef, e.supersetGroup, e.note) } },
+        entries = workouts.flatMap { w -> w.entries.mapIndexed { i, e -> StrengthEntryEntity(e.id, w.id, i, e.exerciseRef, e.supersetGroup, e.note, e.sourceEntryId) } },
         sets = workouts.flatMap { w -> w.entries.flatMap { e -> e.sets.mapIndexed { i, s -> s.toEntity(w.id, e.id, i) } } },
         corrections = workouts.flatMap { w -> w.corrections.map { it.toEntity(w.id) } },
         templates = templateRows.map { it.first },

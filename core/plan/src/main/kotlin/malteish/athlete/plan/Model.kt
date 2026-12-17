@@ -76,7 +76,13 @@ data class Plan(
 )
 
 @Serializable
-data class Criterion(val key: String, val text: String, val done: Boolean = false)
+data class Criterion(val key: String, val text: String, val done: Boolean = false, val rule: BenchmarkRule? = null)
+
+/** Evaluated against recorded results. The derived check mark never becomes a plan revision. */
+@Serializable
+data class BenchmarkRule(val benchmarkId: String, val version: Int, val atLeast: Boolean, val target: Double) {
+    fun metBy(value: Double): Boolean = if (atLeast) value >= target else value <= target
+}
 
 @Serializable
 data class Phase(

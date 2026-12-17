@@ -9,5 +9,8 @@ import dagger.hilt.components.SingletonComponent
 @InstallIn(SingletonComponent::class)
 abstract class SensorModule {
     @Binds
+    abstract fun memory(impl: PolarHeartRateSensor): H10Device
+
+    @Binds
     abstract fun heartRateSensor(impl: PolarHeartRateSensor): HeartRateSensor
 }

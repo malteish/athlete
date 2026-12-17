@@ -72,6 +72,7 @@ data class SensorStatus(
     val recoveryAction: String? = null,
     /** Contact reported by the latest live heart-rate sample, if supported. */
     val contact: Boolean? = null,
+    val memoryReady: Boolean = false,
 )
 
 /**

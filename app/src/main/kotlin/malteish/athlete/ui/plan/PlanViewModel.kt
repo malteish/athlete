@@ -93,6 +93,7 @@ class PlanViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Days marked as a pause (spec 3.4, 3.11), as ISO dates: open sessions on them count as paused. */
+    val benchmarks = days.observeBenchmarks().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val pausedDays: StateFlow<Set<String>> = days.observePausedDays().map { set -> set.map { it.toString() }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 

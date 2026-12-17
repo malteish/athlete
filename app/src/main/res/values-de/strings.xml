@@ -747,6 +747,16 @@
     <string name="strength_since_last_set_info">Zeit seit der letzten Satzbestätigung in diesem Training, über alle Übungen, damit ein Wechsel im Supersatz sie nicht verliert. Es heißt nicht Satzpause, weil die App den Beginn eines Satzes nicht erfasst.</string>
     <string name="strength_source_line">Text: %1$s, %2$s, Lizenz %3$s</string>
     <string name="strength_source_own">Dein eigener Text</string>
+    <string name="strength_repeat">Früheres Training wiederholen</string>
+    <string name="strength_repeat_hint">Training ansehen und als Vorlage verwenden</string>
+    <string name="strength_repeat_newer">Neuere</string>
+    <string name="strength_repeat_older">Ältere</string>
+    <string name="strength_repeat_order">1 ist dein letztes Training, 2 das vorletzte.</string>
+    <string name="strength_repeat_start">Mit Vorlage starten</string>
+    <string name="strength_repeat_source">Vorlage vom %1$s · Sätze %2$d/%3$d</string>
+    <string name="strength_repeat_counts">Übungen %1$d · Sätze %2$d</string>
+    <string name="strength_repeat_extra">Zusätzlicher Satz %1$d</string>
+    <string name="strength_repeat_value">Vorlage %1$s</string>
     <string name="strength_start_empty">Krafttraining starten</string>
     <string name="strength_start_template">Starten: %1$s</string>
     <string name="strength_step_less">%1$s verringern</string>

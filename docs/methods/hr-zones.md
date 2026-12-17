@@ -6,7 +6,7 @@ research report [01](../research/01-endurance-physiology.md), sections 1.1 and 3
 
 | Part | Version | Constant |
 |---|---|---|
-| Zones and time in zones | 2 | `ZoneParams.VERSION` |
+| Zones and time in zones | 3 | `ZoneParams.VERSION` |
 
 Changing a rule below requires bumping the version and updating this sheet.
 
@@ -25,6 +25,7 @@ source and protocol in words, and whether boundaries are lower or upper limits.
 
 | Input | Unit | Allowed | Needed for |
 |---|---|---|---|
+| Sport-specific lactate threshold heart rate (LTHR) | bpm, whole | 60–230 | Friel, stored in the threshold 2 field |
 | Threshold 1 (e.g. LT1/VT1, talk test) | bpm, whole | 60–230 | threshold zones |
 | Threshold 2 (e.g. LT2, 30-min time trial) | bpm, whole | 60–230, above threshold 1 | threshold zones |
 | Resting heart rate | bpm, whole | 30–100 | heart-rate reserve |
@@ -32,7 +33,7 @@ source and protocol in words, and whether boundaries are lower or upper limits.
 | Source of the maximum | entered (lab, own value, observed peak) or Tanaka estimate | – | – |
 | Age (only for the Tanaka estimate) | years | 18–81 (laboratory cross-validation cohort) | Tanaka |
 | Scheme, or own percentages | % of the anchor, ascending, > 0 and ≤ 100; own percentages: one or two values | – | reserve and % maximum |
-| Boundaries are | lower limits (default) or upper limits | – | all |
+| Boundaries are | lower limits (default) or upper limits | – | all except Friel |
 | Source, protocol | text | – | shown with the zones |
 | Valid from | local date | – | which sessions use the set |
 
@@ -47,7 +48,8 @@ itself.
 
 | Anchor | Zones | Rule |
 |---|---|---|
-| Two thresholds | 3: below threshold 1, between, from threshold 2 | Seiler & Kjerland 2006; Seiler 2010 |
+| Two thresholds | 3 zones below, between and above the two thresholds | [Seiler & Kjerland 2006](https://pubmed.ncbi.nlm.nih.gov/16430681/) |
+| Friel | 7 zones for running or cycling | [Joe Friel, A Quick Guide to Setting Zones](https://www.trainingpeaks.com/learn/articles/joe-friel-s-quick-guide-to-setting-zones/) |
 | One threshold | 2, shown as "only one threshold known" | – |
 | Heart-rate reserve (Karvonen) | boundary = rest + p · (max − rest) | only with a plausible resting value and an *entered* plausible maximum; an estimated maximum is refused |
 | Percent of maximum | boundary = p · max | entered maximum, or the Tanaka estimate marked as estimate with its date |
@@ -69,8 +71,17 @@ five through; version 2 closes that (`ZonesTest.fiveZonesRequireANamedScheme`).
 A scheme names the four inner boundaries. Zone 1 also holds everything below its first boundary and zone 5
 everything above its last, so every value falls into exactly one zone (Edwards' lower edge of 50 % is therefore
 not a separate zone). The threshold-anchored five-zone split proposed in research report 01, 3 is a design
-proposal, not a published scheme, and is not offered. Friel's % LTHR zones are not offered because their
-percentages were not verified against the source.
+proposal and is omitted.
+
+**Friel zones** use a separate LTHR for each sport. For running, zones 2, 3, 4, 5a and 5b begin at
+85, 90, 95, 100 and 103 percent. For cycling the corresponding values are 81, 90, 94, 100 and 103 percent.
+Zone 1 covers all lower values. Zone 5c begins strictly above 106 percent for both sports. To cover whole bpm
+without gaps, compare each pulse against the unrounded lower boundary, with the final boundary set to the
+first integer strictly above 1.06 × LTHR. These boundaries are fixed for the scheme.
+
+For example, at 150 bpm LTHR the first whole bpm in each successive zone after 1 is 128, 135, 143, 150,
+155 and 160 for running, or 122, 135, 141, 150, 155 and 160 for cycling. 159 bpm still falls in 5b.
+See `ZonesTest.frielZonesUseTheCorrectSportAndStrictFinalCut`.
 
 **Tanaka estimate.** HRmax = 208 − 0.7 · age (Tanaka, Monahan & Seals 2001, *J Am Coll Cardiol* 37:153;
 meta-analysis of 351 studies, 18 712 people, cross-validated in 514 apparently healthy adults aged 18–81).

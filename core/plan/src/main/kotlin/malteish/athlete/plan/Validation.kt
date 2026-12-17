@@ -243,10 +243,29 @@ fun checkValue(spec: FieldSpec, value: JsonElement, path: String, catalog: Catal
                 val obj = item as? JsonObject
                 val key = (obj?.get("key") as? JsonPrimitive)?.takeIf { it.isString }?.content
                 val label = (obj?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.content
+                val rule = obj?.get("rule")
+                if (rule != null) {
+                    val fields = rule as? JsonObject
+                    fun field(name: String) = fields?.get(name) as? JsonPrimitive
+                    val benchmark = field("benchmarkId")?.takeIf { it.isString }?.content
+                    val version = field("version")?.takeUnless { it.isString }?.intOrNull
+                    val atLeast = field("atLeast")?.takeUnless { it.isString }?.booleanOrNull
+                    val target = field("target")?.takeUnless { it.isString }?.doubleOrNull
+                    if (fields?.size != 4 || benchmark == null || !KEY_PATTERN.matches(benchmark) ||
+                        version == null || version < 1 || atLeast == null || target == null || !target.isFinite() ||
+                        "done" in obj
+                    ) {
+                        errors += PlanError(
+                            "$path/$index/rule", ErrorCode.INVALID_VALUE, "Invalid automatic benchmark criterion.",
+                            rule, expected = "benchmarkId, positive version, boolean atLeast and finite target, without done",
+                        )
+                        return null
+                    }
+                }
                 val done = obj?.get("done").orNullIfJsonNull()
                 val doneFlag = (done as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
                 if (obj == null || key == null || !KEY_PATTERN.matches(key) || label.isNullOrBlank() ||
-                    (done != null && doneFlag == null) || !setOf("key", "text", "done").containsAll(obj.keys) || !keys.add(key)
+                    (done != null && doneFlag == null) || !setOf("key", "text", "done", "rule").containsAll(obj.keys) || !keys.add(key)
                 ) {
                     errors += PlanError(
                         "$path/$index", ErrorCode.INVALID_VALUE, "A criterion needs a unique 'key', a 'text' and optionally 'done'.",
@@ -257,6 +276,7 @@ fun checkValue(spec: FieldSpec, value: JsonElement, path: String, catalog: Catal
                 JsonObject(buildMap {
                     put("key", JsonPrimitive(key))
                     put("text", JsonPrimitive(label))
+                    if (rule != null) put("rule", rule)
                     if (doneFlag == true) put("done", JsonPrimitive(true))
                 })
             }

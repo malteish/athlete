@@ -238,6 +238,15 @@ token (so `50000000000000001e-16` is refused, not rounded to 5); a REAL column a
 as `2`. A backup of an older version is
 migrated as usual, `formatVersion` stays 1.
 
+The `setting` entry `h10.start.<device ID>` retains the most recent H10 recording reference for that strap.
+It stores the session UUIDv7 generated at start, the sport name and the IANA time zone, separated by vertical
+bars. The start time is the UUID timestamp. A backup includes the reference and any sessions already imported.
+It cannot include samples that still reside only on the strap. Restoring a backup from before the start can
+therefore leave an unrecognised recording on the strap. Athlete leaves that recording untouched.
+
+Schema version 13 adds the nullable `strength_entry.source_entry_id`. It selects the comparison exercise when repeating
+a workout. Existing entries have no selection. If the source is gone the usual most recent comparison applies.
+
 Schema version 12 (weekly quotas, decided 2026-12-13) added `plan_link.target_type` (`session` or `quota`; links of
 an older backup become `session`) and the table `plan_week`: one row per finished week of a plan. Its `content`
 (JSON) is the record of that week, and the source of its quota totals and of its weekly balance (spec 3.4 says what

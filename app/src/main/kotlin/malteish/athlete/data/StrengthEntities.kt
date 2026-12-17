@@ -54,6 +54,7 @@ data class StrengthEntryEntity(
     @ColumnInfo(name = "exercise_ref") val exerciseRef: String,
     @ColumnInfo(name = "superset_group") val supersetGroup: Int?,
     val note: String?,
+    @ColumnInfo(name = "source_entry_id") val sourceEntryId: String? = null,
 )
 
 /** A confirmed set as entered; never updated (spec 1.2). Changes are rows in `strength_correction`. */

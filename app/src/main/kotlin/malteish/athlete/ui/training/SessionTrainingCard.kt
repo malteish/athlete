@@ -107,7 +107,7 @@ fun SessionTrainingCard(d: SessionDetails) {
                         val explain = stringResource(R.string.explain_time_in_zone, (ZoneParams.MAX_SPACING_MS / 1000).toInt(), ZoneParams.VERSION)
                         t.zoneMs.forEachIndexed { i, ms ->
                             MetricRow(
-                                stringResource(R.string.zone_line, i + 1, zoneRangeText(r.zones, i)),
+                                stringResource(R.string.zone_line, r.zones.label(i), zoneRangeText(r.zones, i)),
                                 Format.duration(ms) + share(ms, t.activeMs, locale),
                                 stringResource(R.string.origin_calculated), explain,
                             )

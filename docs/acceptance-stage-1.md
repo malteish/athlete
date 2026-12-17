@@ -174,3 +174,13 @@ offline engine from F-Droid) and once without any.
 
 Expect: all six step changes and "intervals done" announced on time with the screen locked; without a voice,
 tone and vibration still come; the session keeps recording after the program ends.
+
+## 8. Pulse between screen ticks
+
+1. Start indoor endurance recording with an H10. Watch the pulse and active time together for at least 30 seconds.
+   With valid readings arriving each second the number should stay visible between updates and the time should stay
+   in position. Repeat with zones configured.
+2. Trigger reported contact loss, then restore contact. The number and zone should clear and return with a fresh
+   reading. Repeat with a disconnect. If notifications stop silently, the first refresh at or after five seconds
+   without a reading should show a missing pulse.
+3. Compare the saved session with what the strap delivered. A gap must remain a gap in the recorded series.

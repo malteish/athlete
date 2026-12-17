@@ -12,6 +12,11 @@ implementation is `core/recording` (`RawStreamCodec`) and `app/.../recording/Raw
 | ECG | 130 Hz | file `files/raw/<session id>/ecg.athraw` | ~11,000 samples/min; one row per sample would bloat the database and its indices |
 | Accelerometer | 50 Hz × 3 axes | file `files/raw/<session id>/acc.athraw` | same reason |
 
+An [H10 memory import](../acceptance-stage-4.md) has `H10_MEMORY` in the START event detail.
+Only heart rate is recorded at one-second intervals. RR and contact stay null. The sample at index i has
+sequence i + 2, UTC time start + i × 1000 ms, and elapsed time i × 10⁹ ns relative to the recording start.
+The phone clock at the start command supplies the time origin. There are no raw files or GPS fixes.
+
 Each raw file has one row in the Room table `raw_stream` (channel, relative file name, codec, sensor
 settings, frame/sample/byte counts), so the database knows what exists and the storage figure shown in the
 app is measured, not estimated. Deleting a session deletes its directory.

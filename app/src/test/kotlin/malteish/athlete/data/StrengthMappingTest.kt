@@ -20,6 +20,7 @@ import malteish.athlete.strength.TemplateItem
 import malteish.athlete.strength.Workout
 import malteish.athlete.strength.WorkoutEntry
 import malteish.athlete.strength.WorkoutState
+import malteish.athlete.strength.entriesForRepeat
 import malteish.athlete.strength.exportStrength
 import malteish.athlete.strength.importStrength
 import malteish.athlete.strength.ownInstruction
@@ -71,6 +72,21 @@ class StrengthMappingTest {
             ),
         ),
     )
+
+    @Test
+    fun repeatedWorkoutKeepsItsSourceOnReopenAndExchange() {
+        val source = data.workouts.single()
+        var i = 0
+        val active = Workout(
+            "repeat", WorkoutState.ACTIVE, t0 + 5_000_000, null, "Europe/Berlin", "2026-11-30",
+            entries = source.entriesForRepeat { "repeat-${i++}" },
+        )
+        val stored = data.copy(workouts = listOf(source, active)).toRows().toData()
+        assertEquals(active, stored.workouts.last())
+        val text = exportStrength(stored, Catalogue(data.exercises), t0 + 6_000_000)
+        val result = assertIs<StrengthImport.Ready>(importStrength(text, StrengthData(), t0 + 7_000_000))
+        assertEquals(active, result.toAdd.workouts.last())
+    }
 
     @Test
     fun rowsRoundTrip() {
