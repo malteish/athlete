@@ -2,77 +2,82 @@ package malteish.athlete.ui
 
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 
-private fun c(argb: Long) = Color(argb)
+internal val LocalTheme = staticCompositionLocalOf { AppTheme.DARK }
+internal val LocalSetTheme = staticCompositionLocalOf<(AppTheme) -> Unit> { {} }
 
-/**
- * Dark only (spec 6), no dynamic colour. Every Material 3 role is set explicitly so no default (purple-tinted) value
- * shows up in any component; the values and their contrast ratios are documented in [AthletePalette].
- */
-private val AthleteDarkColors = darkColorScheme(
-    primary = c(AthletePalette.MINT),
-    onPrimary = c(AthletePalette.BACKGROUND),
-    primaryContainer = c(AthletePalette.SELECTED),
-    onPrimaryContainer = c(AthletePalette.TEXT),
-    inversePrimary = c(AthletePalette.SELECTED),
-    secondary = c(AthletePalette.SECONDARY),
-    onSecondary = c(AthletePalette.BACKGROUND),
-    secondaryContainer = c(AthletePalette.SELECTED),
-    onSecondaryContainer = c(AthletePalette.TEXT),
-    tertiary = c(AthletePalette.AMBER),
-    onTertiary = c(AthletePalette.BACKGROUND),
-    tertiaryContainer = c(AthletePalette.SELECTED),
-    onTertiaryContainer = c(AthletePalette.TEXT),
-    background = c(AthletePalette.BACKGROUND),
-    onBackground = c(AthletePalette.TEXT),
+// Set every role explicitly, including the fixed roles, to avoid Material's default purple tones.
+private fun AthletePalette.scheme() = ColorScheme(
+    primary = primary,
+    onPrimary = background,
+    primaryContainer = selected,
+    onPrimaryContainer = text,
+    inversePrimary = selected,
+    secondary = secondary,
+    onSecondary = background,
+    secondaryContainer = selected,
+    onSecondaryContainer = text,
+    tertiary = warning,
+    onTertiary = background,
+    tertiaryContainer = selected,
+    onTertiaryContainer = text,
+    background = background,
+    onBackground = text,
     // The plain surface is the page itself (top bar, full-screen dialogs); tiles use surfaceContainer.
-    surface = c(AthletePalette.BACKGROUND),
-    onSurface = c(AthletePalette.TEXT),
-    surfaceVariant = c(AthletePalette.CONTAINER_HIGHEST),
-    onSurfaceVariant = c(AthletePalette.TEXT_MUTED),
-    surfaceTint = c(AthletePalette.TEXT),
-    inverseSurface = c(AthletePalette.INVERSE_SURFACE),
-    inverseOnSurface = c(AthletePalette.CARD),
-    error = c(AthletePalette.ERROR),
-    onError = c(AthletePalette.ON_ERROR),
-    errorContainer = c(AthletePalette.ERROR_CONTAINER),
-    onErrorContainer = c(AthletePalette.ON_ERROR_CONTAINER),
-    outline = c(AthletePalette.OUTLINE),
-    outlineVariant = c(AthletePalette.BORDER),
+    surface = background,
+    onSurface = text,
+    surfaceVariant = containerHighest,
+    onSurfaceVariant = textMuted,
+    surfaceTint = text,
+    inverseSurface = inverseSurface,
+    inverseOnSurface = card,
+    error = error,
+    onError = onError,
+    errorContainer = errorContainer,
+    onErrorContainer = onErrorContainer,
+    outline = outline,
+    outlineVariant = border,
     scrim = Color.Black,
-    surfaceBright = c(AthletePalette.SURFACE_BRIGHT),
-    surfaceDim = c(AthletePalette.BACKGROUND),
-    surfaceContainerLowest = c(AthletePalette.CONTAINER_LOWEST),
-    surfaceContainerLow = c(AthletePalette.CONTAINER_LOW),
-    surfaceContainer = c(AthletePalette.CARD),
-    surfaceContainerHigh = c(AthletePalette.CONTAINER_HIGH),
-    surfaceContainerHighest = c(AthletePalette.CONTAINER_HIGHEST),
-    // Fixed roles keep the same tone in light and dark schemes; here light neutral fills with dark text.
-    primaryFixed = c(AthletePalette.INVERSE_SURFACE),
-    primaryFixedDim = c(AthletePalette.SECONDARY),
-    onPrimaryFixed = c(AthletePalette.BACKGROUND),
-    onPrimaryFixedVariant = c(AthletePalette.CARD),
-    secondaryFixed = c(AthletePalette.INVERSE_SURFACE),
-    secondaryFixedDim = c(AthletePalette.SECONDARY),
-    onSecondaryFixed = c(AthletePalette.BACKGROUND),
-    onSecondaryFixedVariant = c(AthletePalette.CARD),
-    tertiaryFixed = c(AthletePalette.INVERSE_SURFACE),
-    tertiaryFixedDim = c(AthletePalette.SECONDARY),
-    onTertiaryFixed = c(AthletePalette.BACKGROUND),
-    onTertiaryFixedVariant = c(AthletePalette.CARD),
+    surfaceBright = surfaceBright,
+    surfaceDim = if (this === AppTheme.DARK.palette) background else containerHighest,
+    surfaceContainerLowest = containerLowest,
+    surfaceContainerLow = containerLow,
+    surfaceContainer = card,
+    surfaceContainerHigh = containerHigh,
+    surfaceContainerHighest = containerHighest,
+    // Fixed roles keep the same light neutral fills and dark text across themes.
+    primaryFixed = AppTheme.DARK.palette.inverseSurface,
+    primaryFixedDim = AppTheme.DARK.palette.secondary,
+    onPrimaryFixed = AppTheme.DARK.palette.background,
+    onPrimaryFixedVariant = AppTheme.DARK.palette.card,
+    secondaryFixed = AppTheme.DARK.palette.inverseSurface,
+    secondaryFixedDim = AppTheme.DARK.palette.secondary,
+    onSecondaryFixed = AppTheme.DARK.palette.background,
+    onSecondaryFixedVariant = AppTheme.DARK.palette.card,
+    tertiaryFixed = AppTheme.DARK.palette.inverseSurface,
+    tertiaryFixedDim = AppTheme.DARK.palette.secondary,
+    onTertiaryFixed = AppTheme.DARK.palette.background,
+    onTertiaryFixedVariant = AppTheme.DARK.palette.card,
 )
 
 @Composable
-fun AthleteTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = AthleteDarkColors) {
-        // Screens that draw their own background instead of a Surface (e.g. the live screen) would otherwise
-        // inherit the default black content colour and show black text on black.
-        CompositionLocalProvider(LocalContentColor provides AthleteDarkColors.onBackground, content = content)
+fun AthleteTheme(theme: AppTheme, onThemeChange: (AppTheme) -> Unit, content: @Composable () -> Unit) {
+    val colors = remember(theme) { theme.palette.scheme() }
+    MaterialTheme(colorScheme = colors) {
+        // Live screens draw their own backgrounds without a Material Surface.
+        CompositionLocalProvider(
+            LocalTheme provides theme,
+            LocalSetTheme provides onThemeChange,
+            LocalContentColor provides colors.onBackground,
+            content = content,
+        )
     }
 }
 

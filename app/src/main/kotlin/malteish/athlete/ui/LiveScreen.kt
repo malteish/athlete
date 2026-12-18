@@ -32,7 +32,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -91,7 +90,7 @@ fun LiveScreen(app: AppViewModel, onClose: () -> Unit, onFinished: (String?) -> 
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(AthletePalette.LIVE_BACKGROUND))
+            .background(LocalTheme.current.palette.liveBackground)
             .safeDrawingPadding(),
     ) {
         if (live.sessionId == null) {

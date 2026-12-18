@@ -32,7 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import malteish.athlete.R
 import malteish.athlete.morning.Feeling
-import malteish.athlete.ui.AthletePalette
+import malteish.athlete.ui.LocalTheme
 import malteish.athlete.ui.tabular
 
 /*
@@ -60,15 +60,16 @@ fun feelingText(res: Resources, feeling: Int?): String = when (feeling) {
 @Composable
 fun FeelingPicker(stored: Int?, onPick: (Int?) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val palette = LocalTheme.current.palette
     Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().selectableGroup()) {
             Feeling.RANGE.forEach { v ->
                 val selected = stored == v
-                val accent = Color(AthletePalette.PERIWINKLE)
+                val accent = palette.enduranceAccent
                 val ink = if (selected) accent else colors.onSurface
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(if (selected) Color(AthletePalette.RATING_SELECTION) else Color.Transparent)
+                        .background(if (selected) palette.ratingSelection else Color.Transparent)
                         .selectable(selected, role = Role.RadioButton) { if (!selected) onPick(v) }
                         .heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),

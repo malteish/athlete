@@ -35,6 +35,10 @@
     <string name="ux_chart_help">Diagramm verstehen</string>
     <string name="ux_protocol_help">Hinweise zum Protokoll</string>
     <string name="ux_load_help">Last verstehen</string>
+    <string name="theme_choose">Design auswählen, aktuell %1$s</string>
+    <string name="theme_dark">Dunkel</string>
+    <string name="theme_light">Hell</string>
+    <string name="theme_pink">Pink</string>
     <string name="tab_start">Start</string>
     <string name="ux_resume_activity">Aktivität fortsetzen</string>
     <string name="ux_today_at">Heute um %1$s</string>

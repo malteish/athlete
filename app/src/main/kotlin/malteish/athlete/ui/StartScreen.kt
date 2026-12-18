@@ -126,6 +126,7 @@ fun StartScreen(app: AppViewModel, navigator: Navigator, vm: MorningViewModel = 
         else -> sensor.signal
     }
     val colors = MaterialTheme.colorScheme
+    val palette = LocalTheme.current.palette
 
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(ScreenPadding),
@@ -133,7 +134,7 @@ fun StartScreen(app: AppViewModel, navigator: Navigator, vm: MorningViewModel = 
     ) {
         StartEntry(
             stringResource(R.string.morning_title), primarySubtitle,
-            R.drawable.ic_sunrise, Color(AthletePalette.MINT), Color(AthletePalette.MORNING_TILE),
+            R.drawable.ic_sunrise, palette.primary, palette.morningTile,
             statusIcon = when (signal) {
                 Signal.READY -> R.drawable.ic_check
                 Signal.WAITING -> R.drawable.ic_clock
@@ -148,11 +149,11 @@ fun StartScreen(app: AppViewModel, navigator: Navigator, vm: MorningViewModel = 
         }
         StartEntry(
             stringResource(R.string.training_endurance), stringResource(R.string.ux_endurance_subtitle),
-            R.drawable.ic_endurance, Color(AthletePalette.PERIWINKLE), Color(AthletePalette.ENDURANCE_TILE),
+            R.drawable.ic_endurance, palette.enduranceAccent, palette.enduranceTile,
         ) { navigator.push(Route.EnduranceStart) }
         StartEntry(
             stringResource(R.string.ux_strength_workout), stringResource(R.string.ux_strength_subtitle),
-            R.drawable.ic_dumbbell, Color(AthletePalette.LAVENDER), Color(AthletePalette.STRENGTH_TILE),
+            R.drawable.ic_dumbbell, palette.strengthAccent, palette.strengthTile,
         ) { navigator.push(Route.StrengthStart) }
 
         TodayAppointments(now, navigator)

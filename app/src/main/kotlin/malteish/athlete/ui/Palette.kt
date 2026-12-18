@@ -1,43 +1,145 @@
 package malteish.athlete.ui
 
-/** Shared dark palette. Contrast is checked in PaletteContrastTest, including the status and action colours. */
-object AthletePalette {
-    const val BACKGROUND = 0xFF0B0C0E
-    const val CONTAINER_LOWEST = 0xFF070809
-    const val CONTAINER_LOW = 0xFF15171A
-    const val CARD = 0xFF22262B
-    const val CONTAINER_HIGH = 0xFF2B2F35
-    const val CONTAINER_HIGHEST = 0xFF363A41
-    const val SURFACE_BRIGHT = 0xFF3C4148
-    const val SELECTED = 0xFF474D56
+import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.Color
+import malteish.athlete.R
 
-    const val BORDER = 0xFF7A808A
-    const val OUTLINE = 0xFF8E949D
+/** Stable keys are stored locally, independently of the display language. */
+enum class AppTheme(val key: String, @StringRes val label: Int, val palette: AthletePalette) {
+    DARK("dark", R.string.theme_dark, darkPalette),
+    LIGHT("light", R.string.theme_light, lightPalette),
+    PINK("pink", R.string.theme_pink, pinkPalette);
 
-    const val TEXT = 0xFFF2F3F5
-    const val TEXT_MUTED = 0xFFB8BDC5
-    const val SECONDARY = 0xFFD4D8DE
-    const val INVERSE_SURFACE = 0xFFE3E5E9
-
-    const val MINT = 0xFF73EDB6
-    const val PERIWINKLE = 0xFFBDC8FF
-    const val RATING_SELECTION = 0xFF2C344B
-    const val LAVENDER = 0xFFE0C3FC
-    const val MORNING_TILE = 0xFF162522
-    const val ENDURANCE_TILE = 0xFF1C2334
-    const val STRENGTH_TILE = 0xFF252032
-    const val AMBER = 0xFFFFC372
-    const val ERROR = 0xFFFFB4A9
-    const val ON_ERROR = 0xFF3A0D08
-    const val ERROR_CONTAINER = 0xFF5C1A12
-    const val ON_ERROR_CONTAINER = 0xFFFFDAD4
-
-    /** Second line in a chart, e.g. a comparison. */
-    const val CHART_SECONDARY = 0xFF8AB4F8
-
-    /** Markers in a chart, e.g. where a protocol changed. */
-    const val CHART_MARKER = 0xFFFFB74D
-
-    /** The live screen's page: pure black for OLED and sunlight. */
-    const val LIVE_BACKGROUND = 0xFF000000
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: DARK
+    }
 }
+
+/** Material roles and the additional colours used by the start tiles, measurements and charts. */
+class AthletePalette(
+    val background: Color,
+    val containerLowest: Color,
+    val containerLow: Color,
+    val card: Color,
+    val containerHigh: Color,
+    val containerHighest: Color,
+    val surfaceBright: Color,
+    val selected: Color,
+    val border: Color,
+    val outline: Color,
+    val text: Color,
+    val textMuted: Color,
+    val secondary: Color,
+    val inverseSurface: Color,
+    val primary: Color,
+    val enduranceAccent: Color,
+    val ratingSelection: Color,
+    val strengthAccent: Color,
+    val morningTile: Color,
+    val enduranceTile: Color,
+    val strengthTile: Color,
+    val warning: Color,
+    val error: Color,
+    val onError: Color,
+    val errorContainer: Color,
+    val onErrorContainer: Color,
+    val chartSecondary: Color,
+    val chartMarker: Color,
+    val liveBackground: Color,
+)
+
+private val darkPalette = AthletePalette(
+    background = Color(0xFF0B0C0E),
+    containerLowest = Color(0xFF070809),
+    containerLow = Color(0xFF15171A),
+    card = Color(0xFF22262B),
+    containerHigh = Color(0xFF2B2F35),
+    containerHighest = Color(0xFF363A41),
+    surfaceBright = Color(0xFF3C4148),
+    selected = Color(0xFF474D56),
+    border = Color(0xFF7A808A),
+    outline = Color(0xFF8E949D),
+    text = Color(0xFFF2F3F5),
+    textMuted = Color(0xFFB8BDC5),
+    secondary = Color(0xFFD4D8DE),
+    inverseSurface = Color(0xFFE3E5E9),
+    primary = Color(0xFF73EDB6),
+    enduranceAccent = Color(0xFFBDC8FF),
+    ratingSelection = Color(0xFF2C344B),
+    strengthAccent = Color(0xFFE0C3FC),
+    morningTile = Color(0xFF162522),
+    enduranceTile = Color(0xFF1C2334),
+    strengthTile = Color(0xFF252032),
+    warning = Color(0xFFFFC372),
+    error = Color(0xFFFFB4A9),
+    onError = Color(0xFF3A0D08),
+    errorContainer = Color(0xFF5C1A12),
+    onErrorContainer = Color(0xFFFFDAD4),
+    chartSecondary = Color(0xFF8AB4F8),
+    chartMarker = Color(0xFFFFB74D),
+    liveBackground = Color(0xFF000000),
+)
+
+private val lightPalette = AthletePalette(
+    background = Color(0xFFF9FBFD),
+    containerLowest = Color(0xFFFFFFFF),
+    containerLow = Color(0xFFEEF3F7),
+    card = Color(0xFFDCE2E9),
+    containerHigh = Color(0xFFD3DBE4),
+    containerHighest = Color(0xFFC9D3DE),
+    surfaceBright = Color(0xFFFFFFFF),
+    selected = Color(0xFFBFCCDA),
+    border = Color(0xFF6D7884),
+    outline = Color(0xFF596673),
+    text = Color(0xFF121C28),
+    textMuted = Color(0xFF394858),
+    secondary = Color(0xFF263B50),
+    inverseSurface = Color(0xFF1D2C3B),
+    primary = Color(0xFF005939),
+    enduranceAccent = Color(0xFF244490),
+    ratingSelection = Color(0xFFDCE6FF),
+    strengthAccent = Color(0xFF63339B),
+    morningTile = Color(0xFFDCF4E9),
+    enduranceTile = Color(0xFFE5EDFF),
+    strengthTile = Color(0xFFF0E7FC),
+    warning = Color(0xFF794100),
+    error = Color(0xFF9B1918),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD5),
+    onErrorContainer = Color(0xFF580F0A),
+    chartSecondary = Color(0xFF235CA1),
+    chartMarker = Color(0xFF904600),
+    liveBackground = Color(0xFFFFFFFF),
+)
+
+private val pinkPalette = AthletePalette(
+    background = Color(0xFFFFF7FB),
+    containerLowest = Color(0xFFFFFFFF),
+    containerLow = Color(0xFFFFEAF4),
+    card = Color(0xFFFBD3E7),
+    containerHigh = Color(0xFFF7C8DF),
+    containerHighest = Color(0xFFF4BBD8),
+    surfaceBright = Color(0xFFFFFFFF),
+    selected = Color(0xFFEEB2D2),
+    border = Color(0xFF995976),
+    outline = Color(0xFF83435E),
+    text = Color(0xFF330D25),
+    textMuted = Color(0xFF592741),
+    secondary = Color(0xFF541734),
+    inverseSurface = Color(0xFF41112C),
+    primary = Color(0xFF9F005B),
+    enduranceAccent = Color(0xFF6B258C),
+    ratingSelection = Color(0xFFEECFF7),
+    strengthAccent = Color(0xFF9B2446),
+    morningTile = Color(0xFFFFD9EB),
+    enduranceTile = Color(0xFFF4E1FF),
+    strengthTile = Color(0xFFFFE0E2),
+    warning = Color(0xFF773800),
+    error = Color(0xFF991711),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD5),
+    onErrorContainer = Color(0xFF580F0A),
+    chartSecondary = Color(0xFF632EAA),
+    chartMarker = Color(0xFF924300),
+    liveBackground = Color(0xFFFFF7FB),
+)

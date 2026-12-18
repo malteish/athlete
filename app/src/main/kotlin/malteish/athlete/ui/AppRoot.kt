@@ -32,7 +32,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -362,7 +361,7 @@ private fun Route.showsHrvValues(): Boolean = when (this) {
 @Composable
 private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route, states: SaveableStateHolder) {
     val morning by app.morningLive.collectAsStateWithLifecycle()
-    val background = if (route == Route.Morning && morning.measurementId != null) Color(AthletePalette.LIVE_BACKGROUND)
+    val background = if (route == Route.Morning && morning.measurementId != null) LocalTheme.current.palette.liveBackground
         else MaterialTheme.colorScheme.background
     Scaffold(
         containerColor = background,
@@ -388,6 +387,7 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route, 
                         if (route.showsHrvValues()) HrvEye()
                         if (route is Route.MorningResult) MorningResultMenu(route, viewModel(), navigator)
                         if (route is Route.Main) {
+                            if (route.tab == Tab.START) ThemeMenu()
                             IconButton(onClick = { navigator.push(Route.Profile) }) {
                                 Icon(painterResource(R.drawable.ic_profile), contentDescription = stringResource(R.string.title_profile))
                             }
@@ -408,7 +408,6 @@ private fun MainScaffold(app: AppViewModel, navigator: Navigator, route: Route, 
                                 onClick = { navigator.selectTab(tab) },
                                 icon = { Icon(painterResource(tab.icon), contentDescription = null) },
                                 label = { Text(stringResource(tab.title)) },
-                                // The active tab is a light pill with a dark icon, not a shade near the bar's grey.
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                                     selectedTextColor = MaterialTheme.colorScheme.onSurface,

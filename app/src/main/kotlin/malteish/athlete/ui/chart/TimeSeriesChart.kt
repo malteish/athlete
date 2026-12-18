@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import malteish.athlete.R
-import malteish.athlete.ui.AthletePalette
+import malteish.athlete.ui.LocalTheme
 import malteish.athlete.ui.tabular
 
 /**
@@ -105,11 +105,6 @@ fun rememberChartViewport(start: Long, end: Long, minSpan: Long): ChartViewport 
     return viewport
 }
 
-private object ChartColors {
-    val secondary = Color(AthletePalette.CHART_SECONDARY)
-    val marker = Color(AthletePalette.CHART_MARKER)
-}
-
 /**
  * A time-series chart drawn on a Canvas (spec 3.8). Several [series] share one y axis in [yUnit] and the time
  * axis, labelled by [xAxis]. Lines are reduced per pixel column at the visible range, so zooming in reveals
@@ -138,6 +133,7 @@ fun TimeSeriesChart(
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val shade = MaterialTheme.colorScheme.surfaceVariant
+    val palette = LocalTheme.current.palette
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = muted)
     var selection by remember { mutableStateOf<ChartSelection?>(null) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -258,7 +254,7 @@ fun TimeSeriesChart(
                 },
         ) {
             Canvas(Modifier.fillMaxWidth().height(height)) {
-                drawnScale[0] = drawChart(series, bands, viewport.visible, xAxis, yUnit, selection, layout, measurer, labelStyle, onSurface, muted, shade, markers)
+                drawnScale[0] = drawChart(series, bands, viewport.visible, xAxis, yUnit, selection, layout, measurer, labelStyle, onSurface, muted, shade, palette.chartSecondary, palette.chartMarker, markers)
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -320,6 +316,8 @@ private fun DrawScope.drawChart(
     onSurface: Color,
     muted: Color,
     shade: Color,
+    secondary: Color,
+    marker: Color,
     markers: List<Long> = emptyList(),
 ): YScale {
     val left = layout.left
@@ -357,7 +355,7 @@ private fun DrawScope.drawChart(
         }
         val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
         for (m in markers) {
-            if (m in from..to) drawLine(ChartColors.marker, Offset(x(m), top), Offset(x(m), bottom), 1.5.dp.toPx(), pathEffect = dash)
+            if (m in from..to) drawLine(marker, Offset(x(m), top), Offset(x(m), bottom), 1.5.dp.toPx(), pathEffect = dash)
         }
     }
     // Y grid and labels; the unit above the axis.
@@ -388,8 +386,8 @@ private fun DrawScope.drawChart(
         series.forEachIndexed { si, s ->
             val color = when (s.emphasis) {
                 SeriesEmphasis.PRIMARY -> onSurface
-                SeriesEmphasis.SECONDARY -> ChartColors.secondary
-                SeriesEmphasis.MARKER -> ChartColors.marker
+                SeriesEmphasis.SECONDARY -> secondary
+                SeriesEmphasis.MARKER -> marker
             }
             for (run in reduced[si]) {
                 when (s.style) {

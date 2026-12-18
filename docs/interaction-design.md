@@ -7,7 +7,9 @@
 | Insights | Open the timeline, latest completed training, morning trend and comparison with notes. | Strength progress, endurance history, tests, benchmarks, training load and day records. |
 | Profile | Check the chest strap, heart rate zones and backup status. | Morning protocol, permissions, storage, strength data and help. |
 
-Profile opens from the top right of each tab. A shared control above the tabs resumes an active recording, workout or morning measurement. If activities overlap, one control reveals the available choices. Returning from a linked screen preserves the parent screen's selection.
+Profile opens from the top right of each tab. On Start, the palette beside Profile opens a menu with Dark, Light and Pink. The selection applies immediately and stays on this device. Dark is the default.
+
+A shared control above the tabs resumes an active recording, workout or morning measurement. If activities overlap, one control reveals the available choices. Returning from a linked screen preserves the parent screen's selection.
 
 ## Morning measurement
 

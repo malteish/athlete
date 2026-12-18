@@ -1,16 +1,19 @@
 package malteish.athlete
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import android.graphics.Color
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dagger.Lazy
@@ -18,6 +21,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import malteish.athlete.sensor.HeartRateSensor
 import malteish.athlete.ui.AppRoot
+import malteish.athlete.ui.AppTheme
 import malteish.athlete.ui.AppViewModel
 import malteish.athlete.ui.AthleteTheme
 import malteish.athlete.ui.rememberNavigator
@@ -36,12 +40,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The app is always dark, so the system bars need light icons regardless of the system theme.
-        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        var theme by mutableStateOf(AppTheme.fromKey(prefs.getString("theme", null)))
+        fun applySystemBars(value: AppTheme) {
+            val style = if (value == AppTheme.DARK) SystemBarStyle.dark(Color.TRANSPARENT)
+                else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            enableEdgeToEdge(style, style)
+        }
+        applySystemBars(theme)
         if (savedInstanceState == null && intent?.action == ACTION_OPEN_LIVE) openLive.intValue++
         if (savedInstanceState == null && intent?.action == ACTION_OPEN_MORNING) openMorning.intValue++
         setContent {
-            AthleteTheme {
+            AthleteTheme(theme, onThemeChange = {
+                prefs.edit().putString("theme", it.key).apply()
+                theme = it
+                applySystemBars(it)
+            }) {
                 if (athlete.restoreBlocked) {
                     AlertDialog(
                         onDismissRequest = { finish() },

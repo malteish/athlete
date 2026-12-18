@@ -60,8 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import malteish.athlete.ui.AthletePalette
-import androidx.compose.ui.graphics.Color
+import malteish.athlete.ui.LocalTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -360,7 +359,7 @@ private fun Running(vm: MorningViewModel, live: MorningLive) {
     val total = (live.windowEndUtcMs - live.startUtcMs).coerceAtLeast(1)
     val protocol = live.protocol
 
-    Column(Modifier.fillMaxSize().background(Color(AthletePalette.LIVE_BACKGROUND))) {
+    Column(Modifier.fillMaxSize().background(LocalTheme.current.palette.liveBackground)) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

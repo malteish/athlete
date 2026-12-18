@@ -35,6 +35,10 @@
     <string name="ux_chart_help">Reading the chart</string>
     <string name="ux_protocol_help">About the protocol</string>
     <string name="ux_load_help">Understanding load</string>
+    <string name="theme_choose">Choose theme, currently %1$s</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_pink">Pink</string>
     <string name="tab_start">Start</string>
     <string name="ux_resume_activity">Resume activity</string>
     <string name="ux_today_at">Today at %1$s</string>

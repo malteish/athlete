@@ -62,7 +62,7 @@ fun SectionHeading(title: String) {
 
 /**
  * A choice among a few options; use instead of FilterChip. A selected chip is filled with the primary colour, carries
- * dark text and a checkmark, so the selection is visible without telling two greys apart (contrast in AthletePalette).
+ * contrasting text and a checkmark, so the selection is visible without telling two greys apart (contrast in AthletePalette).
  */
 @Composable
 fun ChoiceChip(
